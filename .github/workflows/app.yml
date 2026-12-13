@@ -1,0 +1,82 @@
+name: App
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Lint, type-check, test and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+
+  api-types:
+    name: Generated API types are up to date
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt -p api-types --check
+      - run: cargo clippy -p api-types --all-targets -- -D warnings
+      - name: Generate the TypeScript types from the Rust types
+        run: cargo test -p api-types
+      - name: Fail if they differ from the committed ones
+        run: |
+          git add -N app/src/lib/api/generated
+          git diff --exit-code -- app/src/lib/api/generated \
+            || { echo "::error::Run 'cargo test -p api-types' and commit app/src/lib/api/generated"; exit 1; }
+
+  tauri:
+    name: Tauri shell (desktop)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the webview libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Build the web app the shell embeds
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+      - working-directory: app/src-tauri
+        run: cargo fmt --check
+      - working-directory: app/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
