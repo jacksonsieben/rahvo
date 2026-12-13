@@ -20,11 +20,26 @@
     <main class="content stack-lg">
       <p class="topbar__sub only-b">1–31 DEC · CALENDAR MONTH</p>
 
-      <section class="card" aria-labelledby="free-now">
+      <section class="card hero" aria-labelledby="free-now">
         <p class="overline" id="free-now">Free now</p>
-        <p style="margin-top: 12px"><span class="figure" data-amount=""></span></p>
+        <p style="margin-top: 12px"><span class="figure figure--hero" data-amount=""></span></p>
         <p class="small muted" style="margin-top: 12px">Rahvo works this out from your transactions and your plan. Connect a bank to start.</p>
       </section>
+
+      <section class="only-a" aria-label="The month, step by step">
+        <dl class="ledger">
+          <div class="ledger__row"><span class="ledger__op"></span><dt>Money in<small>Salary and other income</small></dt><dd>—</dd></div>
+          <div class="ledger__row"><span class="ledger__op">−</span><dt>Fixed costs<small>Rent, bills, savings</small></dt><dd>—</dd></div>
+          <div class="ledger__row"><span class="ledger__op">−</span><dt>Spending so far<small>Food, transport and the rest</small></dt><dd>—</dd></div>
+          <div class="ledger__row ledger__row--total"><span class="ledger__op">=</span><dt>Free now</dt><dd>—</dd></div>
+        </dl>
+      </section>
+
+      <section class="card only-b" aria-label="The month, step by step">
+        <div class="dmc" data-dm-cascade=""></div>
+      </section>
+
+      <div class="dm-rule only-b" data-dm-rule aria-hidden="true"></div>
 
       <section class="card lattice">
         <div class="empty">
@@ -61,6 +76,8 @@
           <li>The place keeps its real shape, with the "Free now" figure on top, so the first sync fills the screen without anything moving. The empty figure is drawn as a dash, never as €0.00: zero would be a false number.</li>
           <li>Until a salary is confirmed, the period is the calendar month (spec 04), and the subtitle says so.</li>
           <li>Steps unlock in order. The list hides itself when all four are done.</li>
+          <li class="only-a">Under the figure, the cascade is written as a ledger: each line, a rule, and the double rule of a total. Dashes until the first sync.</li>
+          <li class="only-b">The cascade is a chart made of the matrix: ● money in, ■ fixed, ▲ spending, ◗ free now. Before any bank, the rows are unlit cells.</li>
         </ul>
       </div>
     </main>

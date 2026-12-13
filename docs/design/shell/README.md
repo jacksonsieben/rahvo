@@ -20,11 +20,14 @@ python3 docs/design/shell-src/build.py
 
 | | A · Vuo | B · Piste |
 |---|---|---|
-| Idea | Calm, numbers first | A display made of shapes |
-| Figures | System typeface, tabular numerals | 5×7 dot-matrix whose cells are squares, circles, diamonds and triangles (`assets/dotmatrix.js`) |
-| Colour | Deep teal, green in, red for bad figures | Monochrome, cobalt accent, orange for bad figures |
-| Shape | Rounded, soft cards | Square, hairlines, a lattice of shapes behind empty states |
-| Dark | Deep green-black | True black |
+| Idea | The ledger: paper, ink, ruled sections | A display made of shapes, in colour |
+| Figures | Book serif with tabular numerals, marigold highlighter on the hero | Matrix whose cells are squares, circles, diamonds and triangles (`assets/dotmatrix.js`) |
+| Colour | Oxblood brand, marigold accent, dark spine for the navigation | Ink plus five signal colours, each tied to one shape |
+| Shape | Rules, not cards; square corners | Nine cell shapes in titles, charts, icons, dividers, chips and empty states |
+| Dark | Deep brown | True black |
+
+The logo is chosen apart from the direction: the current one and three new
+options are shown side by side on each Foundations page.
 
 Both directions share the same screens, navigation and flows: only the look
 differs. On any screen, the pill at the top right switches direction (A/B),

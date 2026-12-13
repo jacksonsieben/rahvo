@@ -18,38 +18,49 @@
       <span class="only-a">Direction A · Vuo</span>
       <span class="only-b">Direction B · Piste</span>
     </h1>
-    <p class="lead only-a">Vuo is Finnish for "flow", the second half of the name. This direction is calm and legible, with numbers first: one deep teal, the system typeface with tabular figures, soft rounded surfaces. It stays out of the way so the amounts do the talking.</p>
-    <p class="lead only-b">Piste is Finnish for "point" or "dot". This is the minimal direction: ink on paper, or on true black, with one cobalt accent. Figures and titles are set in a dot-matrix whose cells are squares, circles, diamonds and triangles. The shapes also carry meaning: ■ fine, ▲ attention, ◆ wrong.</p>
+    <p class="lead only-a">Vuo is Finnish for "flow", the second half of the name. Redrawn after the first review, it now takes the oldest interface for money as its model: the ledger. Warm paper and dark-brown ink, one oxblood for Rahvo, a marigold highlighter for the one figure that matters. Titles and figures are set in a book serif. Sections are ruled, not boxed, and totals get the accountant's double rule.</p>
+    <p class="lead only-b">Piste is Finnish for "point" or "dot". Redrawn after the first review with more colour, and with shapes that work across the whole interface. Ink on paper, or on true black, plus five signal colours, each tied to one shape: ● green, ■ blue, ▲ orange, ◗ yellow, ◆ red. Figures and titles are set in a matrix of those shapes, and so are the charts, icons, dividers and empty states.</p>
     <p class="small muted" style="margin-top: 12px">Each specimen is shown in the light and the dark theme. The switch at the top right swaps direction and theme.</p>
   </header>
 
   <section>
     <h2>Logo</h2>
-    <p class="intro only-a">A rounded square with two waves, money flowing in and out, and a point that stays: what is free. The wordmark is lowercase and set tight.</p>
-    <p class="intro only-b">The wordmark in the matrix, one shape per letter: R square, A circle, H diamond, V triangle, O square. The same five letters show the full set of shapes. No separate symbol: on its own (as an app icon), the matrix "R" stands for it.</p>
-    <div class="duo" data-mirror><div class="row" style="gap: 32px; flex-wrap: wrap"><span data-logo="lg"></span><span data-logo></span></div></div>
+    <p class="intro">Four options to compare, the same in both directions; only the colours follow the direction. Number 1 is the current logo, kept as it is. Numbers 2 to 4 are new, each shown as the app icon, the favicon (16 px) and the logo with the name. The logo and the direction can be picked separately.</p>
+    <div class="duo" data-mirror>
+      <div class="lg-grid">
+        <div data-logo-opt="current"></div>
+        <div data-logo-opt="cascade"></div>
+        <div data-logo-opt="shapes"></div>
+        <div data-logo-opt="coin"></div>
+      </div>
+    </div>
   </section>
 
   <section>
     <h2>Colour</h2>
-    <p class="intro only-a">Neutrals with a hint of green, so the teal belongs. Red is kept for figures that are wrong for you: spending is not an error, so money out is plain ink.</p>
-    <p class="intro only-b">Almost no colour. Cobalt marks Rahvo and money coming in; burnt orange marks a wrong figure; amber marks attention. Everything else is ink. Dark mode is true black: cheap on OLED phones, and the matrix glows on it.</p>
-    <div class="duo" data-mirror><div class="swatches" data-swatches="--bg --surface --surface-2 --line --ink --ink-2 --ink-3 --brand --brand-soft --pos --neg --warn"></div></div>
+    <p class="intro only-a">Paper, not white: a warm off-white page and dark-brown ink, so the screen reads like print. Oxblood marks Rahvo (buttons, links, the current place). Marigold is a highlighter, used once a screen, behind the figure that matters. Green and vermilion only when a sign matters; spending is not an error, so money out is plain ink. On wide screens the navigation sits on a dark spine. The dark theme is the same book at night: a deep brown page, rose instead of oxblood.</p>
+    <p class="intro only-b">Ink and paper (true black in the dark theme, cheap on OLED phones), plus five signal colours. Each colour belongs to a shape, and the pair means the same thing everywhere. Colour comes in solid blocks, such as the yellow "Free now" card and the banners, never as tints or gradients. Text on a coloured block is ink or white, whichever reads better.</p>
+    <div class="duo" data-mirror>
+      <div class="swatches only-a" data-swatches="--bg --surface --surface-2 --line --ink --ink-2 --ink-3 --brand --brand-soft --accent --spine --pos --neg --warn"></div>
+      <div class="swatches only-b" data-swatches="--bg --surface --line --ink --ink-2 --ink-3 --c-green --c-blue --c-orange --c-yellow --c-red"></div>
+    </div>
   </section>
 
   <section>
     <h2>Type</h2>
-    <p class="intro only-a">The system typeface (Roboto on Android, San Francisco on Apple devices, Segoe on Windows): nothing to download, and it opens instantly (VISION 6). Every figure uses tabular numerals.</p>
-    <p class="intro only-b">Three voices. The <b>matrix</b> sets figures and titles, drawn as inline SVG by <code>assets/dotmatrix.js</code>, with no font file. <b>Monospace capitals</b> for labels, chips and buttons. The <b>system sans</b> for anything read as a sentence. Body text is never set in the matrix.</p>
+    <p class="intro only-a">Two voices. A <b>book serif</b> for titles, figures and labels: the one each platform ships (Noto Serif on Android, New York or Iowan on Apple devices, Georgia elsewhere), so nothing is downloaded and the app still opens instantly (VISION 6). Labels are set in italic, sentence case, like ledger headings. The <b>system sans</b> is for working text: rows, fields and buttons. Every figure uses lining, tabular numerals.</p>
+    <p class="intro only-b">Three voices. The <b>matrix</b> sets figures and titles, drawn as inline SVG by <code>assets/dotmatrix.js</code>, with no font file. In titles each letter takes the next shape, so a word shows the set; figures stay in squares, the most legible. <b>Monospace capitals</b> are for labels, chips and buttons. The <b>system sans</b> is for anything read as a sentence. Body text is never set in the matrix.</p>
     <div class="duo" data-mirror>
       <div class="specimen">
         <div class="only-b stack-sm">
           <div class="wrap" style="gap: 16px"><span data-dm-sample="0123456789" data-dm-shape="square"></span></div>
-          <div class="wrap" style="gap: 16px"><span data-dm-sample="ABC" data-dm-shape="square"></span><span data-dm-sample="ABC" data-dm-shape="circle"></span><span data-dm-sample="ABC" data-dm-shape="diamond"></span><span data-dm-sample="ABC" data-dm-shape="triangle"></span></div>
-          <div><span data-dm-sample="MONTH" data-dm-shape="mix" data-dm-ghost data-dm-height="40px"></span></div>
-          <p class="caption">Square for figures, so they stay crisp at small sizes. Circle, diamond and triangle for titles and art. "Mix" for decoration only.</p>
+          <div class="wrap" style="gap: 16px"><span data-dm-sample="ABC" data-dm-shape="square"></span><span data-dm-sample="ABC" data-dm-shape="circle"></span><span data-dm-sample="ABC" data-dm-shape="diamond"></span><span data-dm-sample="ABC" data-dm-shape="triangle"></span><span data-dm-sample="ABC" data-dm-shape="half"></span><span data-dm-sample="ABC" data-dm-shape="ring"></span><span data-dm-sample="ABC" data-dm-shape="bar"></span></div>
+          <div><span data-dm-sample="REVIEW" data-dm-shape="perglyph" data-dm-height="40px"></span></div>
+          <div><span data-dm-sample="MONTH" data-dm-shape="mix" data-dm-ghost data-dm-tint data-dm-height="40px"></span></div>
+          <p class="caption">Squares for figures, so they stay crisp at small sizes. One shape per letter for titles. All shapes, in colour, for art only.</p>
         </div>
-        <div class="scale-row only-a"><code>44 · hero</code><span style="font-size: var(--t-3xl); font-weight: 680; letter-spacing: -.02em">1,234</span></div>
+        <div class="scale-row only-a"><code>56 · hero</code><span class="figure figure--hero" data-amount="1234"></span></div>
+        <div class="scale-row only-a"><code>16 · label</code><p class="overline">Free now</p></div>
         <div class="scale-row"><code>24 · title</code><h1>Transactions</h1></div>
         <div class="scale-row"><code>20 · section</code><h2>Bank connections</h2></div>
         <div class="scale-row"><code>16 · body</code><p>Money moving between your own accounts is a transfer.</p></div>
@@ -83,9 +94,56 @@
     </div>
   </section>
 
+  <section class="only-a">
+    <h2>The ledger</h2>
+    <p class="intro">The signature of this direction. The month's cascade is written the way an accountant would: one line per step with its sign in the margin, a rule under the last line, and the double rule of a total. The same rules organise every screen: a heavy rule opens each section, and sections are numbered.</p>
+    <div class="duo" data-mirror>
+      <div>
+        <dl class="ledger">
+          <div class="ledger__row"><span class="ledger__op"></span><dt>Money in<small>Salary, 27 Nov</small></dt><dd style="color: var(--ink)">2,150.00</dd></div>
+          <div class="ledger__row"><span class="ledger__op">−</span><dt>Fixed costs<small>Rent, bills, savings</small></dt><dd style="color: var(--ink)">1,240.00</dd></div>
+          <div class="ledger__row"><span class="ledger__op">−</span><dt>Spending so far<small>Food, transport and the rest</small></dt><dd style="color: var(--ink)">597.60</dd></div>
+          <div class="ledger__row ledger__row--total"><span class="ledger__op">=</span><dt>Free now</dt><dd>312.40</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="only-b">
+    <h2>Shapes</h2>
+    <p class="intro">Nine cells, one grid. Five shapes have a colour and a meaning; the other four are structure. The same pairs are used in the cascade, in states, in icons and in dividers, so the shape alone says it when the colours can't be told apart (colour blindness, a grey screen, print).</p>
+    <div class="duo" data-mirror>
+      <div class="specimen">
+        <ul class="shape-key">
+          <li><span data-dm-cell="circle"></span><b>Green circle</b><span>Money in · connected</span></li>
+          <li><span data-dm-cell="square"></span><b>Blue square</b><span>Fixed · fine · Rahvo</span></li>
+          <li><span data-dm-cell="triangle"></span><b>Orange triangle</b><span>Spending</span></li>
+          <li><span data-dm-cell="half"></span><b>Yellow half-moon</b><span>Free now · needs attention</span></li>
+          <li><span data-dm-cell="diamond"></span><b>Red diamond</b><span>Wrong · expired · over</span></li>
+          <li><span data-dm-cell="bar"></span><b>Bar</b><span>Transfers · off · rules</span></li>
+          <li><span data-dm-cell="vbar"></span><b>Upright bar</b><span>Columns, sliders</span></li>
+          <li><span data-dm-cell="quarter"></span><b>Quarter</b><span>Corners, art</span></li>
+          <li><span data-dm-cell="ring"></span><b>Ring</b><span>Empty, to come</span></li>
+        </ul>
+        <div>
+          <p class="overline" style="margin-bottom: 12px">The cascade, as a chart</p>
+          <div class="dmc" data-dm-cascade="in:24 fixed:13 spent:7" data-v0="2,150" data-v1="1,240" data-v2="598" data-v3="312"></div>
+        </div>
+        <div>
+          <p class="overline" style="margin-bottom: 12px">Divider</p>
+          <div class="dm-rule" data-dm-rule></div>
+        </div>
+        <div>
+          <p class="overline" style="margin-bottom: 12px">Empty-state art</p>
+          <div class="wrap" style="gap: 24px"><span data-dm-art="bank" data-dm-height="56px"></span><span data-dm-art="list" data-dm-height="56px"></span><span data-dm-art="pair" data-dm-height="56px"></span><span data-dm-art="month" data-dm-height="56px"></span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section>
     <h2>Spacing and shape</h2>
-    <p class="intro">A 4 px grid. Touch targets are at least 48 px. Lists are the main layout and each row is one tap target.<span class="only-a"> Corners: 8 / 12 / 16.</span><span class="only-b"> Corners: 2 / 3 / 4, close to square.</span></p>
+    <p class="intro">A 4 px grid. Touch targets are at least 48 px. Lists are the main layout and each row is one tap target.<span class="only-a"> Corners: square. Sections are ruled, not boxed; no shadows.</span><span class="only-b"> Corners: 2 / 3 / 4, close to square.</span></p>
     <div class="duo" data-mirror>
       <div class="specimen">
         <div class="space-row"><i style="width: 4px"></i>4</div>
@@ -107,10 +165,12 @@
         <div class="wrap"><button class="btn btn--ghost">Not a transfer</button><button class="btn btn--danger">Sign out</button><button class="btn" disabled>Disabled</button></div>
         <label class="field"><span class="field__label">Email</span><input class="input" value="alex@example.com"></label>
         <label class="field"><span class="field__label">Password</span><input class="input input--error" type="password" value="short"><span class="field__error">At least 12 characters.</span></label>
-        <div class="wrap"><span class="chip chip--ok">Active</span><span class="chip chip--warn">Expiring</span><span class="chip chip--bad">Expired</span><span class="chip">Pending</span><span class="badge">3</span></div>
+        <div class="wrap"><span class="chip chip--ok">Active</span><span class="chip chip--warn">Expiring</span><span class="chip chip--bad">Expired</span><span class="chip">Revoked</span><span class="badge">3</span></div>
         <div class="banner"><span data-icon="info"></span><div>Your salary usually arrives around the 27th.</div></div>
         <div class="banner banner--warn"><span data-icon="info"></span><div>The bank connection expires in 9 days. <a href="#">Renew</a></div></div>
+        <div class="banner banner--bad"><span data-icon="info"></span><div>The bank connection expired. <a href="#">Connect again</a></div></div>
         <div class="row row--between"><div class="seg" role="radiogroup" aria-label="Theme"><label><input type="radio" name="t-demo" checked><span>System</span></label><label><input type="radio" name="t-demo"><span>Light</span></label><label><input type="radio" name="t-demo"><span>Dark</span></label></div><span class="switch"><input type="checkbox" checked aria-label="Demo switch"><span></span></span></div>
+        <div class="card hero"><p class="overline">Free now</p><p style="margin-top: 8px"><span class="figure figure--md figure--hero" data-amount="312.40"></span></p></div>
         <div class="card"><ol class="steps"><li class="is-next"><div><b>Connect a bank</b></div></li><li class="is-locked"><div><b>Confirm your salary</b></div></li></ol></div>
       </div>
     </div>
@@ -118,8 +178,8 @@
 
   <section>
     <h2>Icons</h2>
-    <p class="intro only-a">Line icons on a 24 grid, 1.75 stroke, round ends. Drawn for Rahvo; any open set in the same weight (Lucide, for instance) can replace them.</p>
-    <p class="intro only-b">Icons drawn in the matrix (7 × 7 cells): the month is the cascade, a stair of bars; review is a diamond, a pair to decide; accounts is a block of cells. They share the grid of the type, so icons and figures line up.</p>
+    <p class="intro only-a">Line icons on a 24 grid, 1.75 stroke, round ends. Drawn for Rahvo; any open set in the same weight (Lucide, for instance) can replace them. On the dark spine they are paper; the current place is marigold.</p>
+    <p class="intro only-b">Icons drawn in the matrix (7 × 7 cells), with the same shapes and colours. The month is the cascade, bars that step down to a yellow half-moon. Transactions are a dot and a bar per row. Review is a red diamond, a pair to decide. Accounts are four blocks, one per shape. Settings are two sliders. In the navigation, only the current place shows its colours; the others are ink.</p>
     <div class="duo" data-mirror>
       <div class="wrap" style="gap: 20px; font-size: 0">
         <span data-icon="month" class="icon-specimen"></span>

@@ -85,6 +85,7 @@ a { color: var(--brand); text-underline-offset: 2px; }
 .row { display: flex; align-items: center; gap: var(--s-3); }
 .row--between { justify-content: space-between; }
 .grow { flex: 1; min-width: 0; }
+[hidden] { display: none !important; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap;
@@ -517,61 +518,321 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
 .navdiag figcaption { font-size: var(--t-sm); color: var(--ink-2); margin-top: var(--s-2); }
 .icon-specimen { display: inline-grid; place-items: center; width: 32px; height: 32px; color: var(--ink); }
 .icon-specimen svg { width: 28px !important; height: 28px !important; }
+
+/* Logo options (Foundations). Colours come from --m1..3 and --tile* in each
+   direction's sheet. */
+.lg-grid { display: grid; gap: var(--s-4); }
+.lg-opt { margin: 0; }
+.lg-opt + .lg-opt, .lg-grid > * + * { border-top: 1px solid var(--line); padding-top: var(--s-4); }
+.lg-opt__row { display: flex; align-items: center; gap: var(--s-5); flex-wrap: wrap; min-height: 72px; }
+.lg-opt figcaption { margin-top: var(--s-3); font-size: var(--t-sm); color: var(--ink-2); max-width: 52ch; }
+.lg-opt figcaption b { color: var(--ink); margin-right: 4px; }
+.lg-mark { display: block; width: 100%; height: 100%; }
+.lg-tile {
+  width: 64px; height: 64px; padding: 10px; border-radius: 15px; flex: none; background: var(--tile);
+  --m1: var(--tile-m1); --m2: var(--tile-m2); --m3: var(--tile-m3);
+}
+.lg-fav { width: 16px; height: 16px; flex: none; }
+.lg-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
+.lg-lockup .lg-mark { width: 40px; height: 40px; }
+.lg-word { font-size: 2rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1; }
+:where(:root:not([data-dir="b"])) .lg-word { font-family: var(--font-display); font-weight: 600; }
+:where(:root[data-dir="b"]) .lg-word { font-family: var(--font-mono); font-weight: 700; letter-spacing: -0.04em; }
+
+/* Shape key (Foundations, B) */
+.shape-key { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px 16px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.shape-key li { display: grid; grid-template-columns: 22px 1fr; column-gap: 12px; align-items: center; }
+.shape-key li > span:first-child { grid-row: span 2; color: var(--ink); }
+.shape-key b { font-size: var(--t-sm); }
+.shape-key li > span:last-child { font-size: var(--t-xs); color: var(--ink-2); }
 </style>
 <style>/* assets/a-vuo.css */
 /*
- * Direction A — "Vuo" (flow). Calm, legible, numbers first.
- * Tokens only: the components in base.css are drawn for this direction.
+ * Direction A — "Vuo" (flow). Redrawn after the first review: the first
+ * version (teal, soft rounded cards) read as a generic template.
+ *
+ * The idea now is a ledger, the oldest interface for money:
+ * - Warm paper and dark-brown ink, not white and grey. One deep oxblood
+ *   for Rahvo, a marigold highlighter for the one figure that matters.
+ * - A serif with real character for titles and figures (the platform's own
+ *   book serif: Noto Serif on Android, New York / Iowan on Apple, Georgia
+ *   elsewhere; nothing to download). Sans only for small working text.
+ * - Ruled sections instead of floating cards: a heavy rule on top, a number,
+ *   a title. Totals get the accountant's double rule.
+ * - The navigation is a dark spine on wide screens, a ruled tab bar on phones.
+ * - Square corners, no shadows, no gradients.
  */
 
 :root:where(:not([data-dir="b"])) {
-  /* Surfaces */
-  --bg:         light-dark(#f4f6f5, #0c1211);
-  --surface:    light-dark(#ffffff, #141b1a);
-  --surface-2:  light-dark(#edf1ef, #1b2422);
-  --line:       light-dark(#dde3e0, #27322f);
+  /* Paper and ink */
+  --bg:         light-dark(#f1ebe0, #16110e);
+  --surface:    light-dark(#f8f4ec, #1e1814);
+  --surface-2:  light-dark(#e8e0d2, #2a221c);
+  --line:       light-dark(#d6cbb8, #3a2f27);
+  --rule:       light-dark(#221b16, #f1e7da);   /* the heavy rule above a section */
 
-  /* Text */
-  --ink:        light-dark(#13201d, #e6ecea);
-  --ink-2:      light-dark(#4e5b57, #a3b0ac);
-  --ink-3:      light-dark(#77847f, #74827d);
+  --ink:        light-dark(#221b16, #f1e7da);
+  --ink-2:      light-dark(#5e5248, #bfaf9e);
+  --ink-3:      light-dark(#8a7d70, #8d7e70);
 
-  /* Brand: "vuo", the flow. A deep teal, calm, not a bank blue. */
-  --brand:      light-dark(#0e6b62, #55c2b3);
-  --brand-ink:  light-dark(#ffffff, #04201c);
-  --brand-soft: light-dark(#ddf0ec, #123631);
+  /* Oxblood: Rahvo's colour. Rose on the dark page. */
+  --brand:      light-dark(#6e1f3b, #e39ab0);
+  --brand-ink:  light-dark(#fff6ec, #2a0c17);
+  --brand-soft: light-dark(#ead3d6, #3a1a25);
 
-  /* Meaning. Used for money only when the sign matters (see Numbers). */
-  --pos:        light-dark(#17794a, #5bcb8c);
-  --pos-soft:   light-dark(#e1f3e8, #10301f);
-  --neg:        light-dark(#b42318, #ff8b7e);
-  --neg-soft:   light-dark(#fde7e4, #3a1714);
-  --warn:       light-dark(#8a5a00, #e9b949);
-  --warn-soft:  light-dark(#fdf1d8, #2e2410);
+  /* Marigold: the highlighter. Only behind the figure the screen is about. */
+  --accent:     light-dark(#f2c14e, #e9b949);
+  --accent-ink: #221b16;
+
+  /* The spine: navigation on tablets and desktop */
+  --spine:      light-dark(#2a1f1a, #0e0a08);
+  --spine-ink:  #efe4d4;
+  --spine-ink-2:#a8988a;
+
+  /* Meaning. Money out stays ink; colour only when the sign matters. */
+  --pos:        light-dark(#3f6b2a, #9cc46b);
+  --pos-soft:   light-dark(#dfe6cf, #233019);
+  --neg:        light-dark(#b3361c, #ff8a65);
+  --neg-soft:   light-dark(#f2d6cb, #3a1a12);
+  --warn:       light-dark(#8a5800, #e9b949);
+  --warn-soft:  light-dark(#f3e2b8, #33270f);
 
   --focus:      var(--brand);
-  --scrim:      light-dark(rgb(19 32 29 / .40), rgb(0 0 0 / .60));
-  --shadow:     light-dark(0 1px 2px rgb(19 32 29 / .06), 0 1px 2px rgb(0 0 0 / .4));
-  --shadow-lg:  light-dark(0 12px 32px rgb(19 32 29 / .16), 0 12px 32px rgb(0 0 0 / .5));
+  --scrim:      light-dark(rgb(34 27 22 / .45), rgb(0 0 0 / .65));
+  --shadow:     none;
+  --shadow-lg:  0 0 0 1px var(--rule);
 
-  /* Type: the system stack. Nothing to download, opens instantly (VISION 6).
-     Every figure uses tabular numerals so columns of amounts line up. */
+  /* Logo options: shapes on the page, and on the app-icon tile */
+  --m1: var(--brand); --m2: var(--ink); --m3: light-dark(#d08a00, #e9b949);
+  --tile: var(--brand); --tile-m1: var(--brand-ink); --tile-m2: var(--brand-ink); --tile-m3: var(--accent);
+
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Iowan Old Style", "New York", ui-serif, "Noto Serif", Charter, "Bitstream Charter", Georgia, Cambria, serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, monospace;
+
+  --r-sm: 0; --r-md: 2px; --r-lg: 0;
   --dm-shape: none;
 }
+
+/* ------------------------------------------------------------------- type */
+:where(:root:not([data-dir="b"])) h1,
+:where(:root:not([data-dir="b"])) h2,
+:where(:root:not([data-dir="b"])) .topbar__title,
+:where(:root:not([data-dir="b"])) .figure,
+:where(:root:not([data-dir="b"])) .amount,
+:where(:root:not([data-dir="b"])) .steps li::before,
+:where(:root:not([data-dir="b"])) .lrow__lead,
+:where(:root:not([data-dir="b"])) .avatar {
+  font-family: var(--font-display);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+:where(:root:not([data-dir="b"])) h1 { font-weight: 500; letter-spacing: -0.015em; }
+:where(:root:not([data-dir="b"])) h2 { font-weight: 600; letter-spacing: -0.005em; }
+:where(:root:not([data-dir="b"])) .topbar__title { font-size: 2rem; font-weight: 500; letter-spacing: -0.02em; line-height: 1.1; }
+:where(:root:not([data-dir="b"])) .topbar__sub { font-family: var(--font-display); font-style: italic; font-size: 1rem; }
+@media (min-width: 720px) {
+  :where(:root:not([data-dir="b"])) .topbar__title { font-size: 2.75rem; }
+}
+
+/* Labels: italic serif, sentence case. Reads like a ledger heading, not a UI tag. */
+:where(:root:not([data-dir="b"])) .overline {
+  font-family: var(--font-display); font-style: italic; font-weight: 400;
+  font-size: 1rem; letter-spacing: 0; text-transform: none; color: var(--ink-2);
+}
+:where(:root:not([data-dir="b"])) .caption { font-variant-numeric: tabular-nums; letter-spacing: .04em; text-transform: uppercase; font-size: 11px; font-weight: 600; }
+:where(:root:not([data-dir="b"])) a { color: var(--brand); text-decoration-thickness: 1px; }
+
+/* --------------------------------------------------------------- numbers */
+:where(:root:not([data-dir="b"])) .figure { font-size: 3.5rem; font-weight: 500; letter-spacing: -0.03em; }
+:where(:root:not([data-dir="b"])) .figure__cur { font-weight: 400; font-style: italic; color: var(--ink-2); }
+:where(:root:not([data-dir="b"])) .figure__dec { font-weight: 400; color: var(--ink-2); font-size: .42em; align-self: flex-start; margin-top: .14em; margin-left: .06em; }
+:where(:root:not([data-dir="b"])) .figure--md { font-size: 2.25rem; }
+:where(:root:not([data-dir="b"])) .figure--sm { font-size: 1.5rem; }
+:where(:root:not([data-dir="b"])) .figure--empty { color: var(--ink-3); }
+/* The one figure that matters on a screen: marigold highlighter, a hard band */
+:where(:root:not([data-dir="b"])) .figure--hero .figure__int {
+  background: linear-gradient(transparent 58%, var(--accent) 58%, var(--accent) 92%, transparent 92%);
+  padding: 0 .08em; margin: 0 -.04em; color: var(--accent-ink);
+}
+/* Before there is a figure: a blank on the line, waiting to be filled in */
+:where(:root:not([data-dir="b"])) .figure--hero.figure--empty .figure__int {
+  background: none; color: transparent; min-width: 3.2em; border-bottom: 5px solid var(--accent); padding: 0; margin: 0; height: .9em;
+}
+:where(:root:not([data-dir="b"])) .amount { font-size: 1.0625rem; font-weight: 500; }
+
+/* -------------------------------------------- sections instead of cards */
+:where(:root:not([data-dir="b"])) .content { counter-reset: sec; }
+:where(:root:not([data-dir="b"])) .card {
+  background: transparent; border: 0; border-top: 2px solid var(--rule); border-radius: 0;
+  padding: var(--s-4) 0 0;
+}
+:where(:root:not([data-dir="b"])) .card--flush { padding: 0; }
+:where(:root:not([data-dir="b"])) .lrow { padding-inline: 0; }
+:where(:root:not([data-dir="b"])) a.lrow:hover, :where(:root:not([data-dir="b"])) button.lrow:hover { background: var(--surface-2); box-shadow: -8px 0 0 var(--surface-2), 8px 0 0 var(--surface-2); }
+:where(:root:not([data-dir="b"])) .card__head { padding-inline: 0; }
+
+/* Section titles carry a number, like the chapters of a ledger */
+:where(:root:not([data-dir="b"])) .section-title { align-items: baseline; justify-content: flex-start; gap: var(--s-3); padding: 0 0 var(--s-2); }
+:where(:root:not([data-dir="b"])) .section-title h2 { font-size: 1.375rem; }
+:where(:root:not([data-dir="b"])) .section-title h2::before {
+  counter-increment: sec; content: counter(sec, decimal-leading-zero);
+  font: 600 11px/1 var(--font); letter-spacing: .08em; color: var(--brand);
+  vertical-align: .45em; margin-right: 10px;
+}
+:where(:root:not([data-dir="b"])) .section-title .caption { margin-left: auto; }
+
+:where(:root:not([data-dir="b"])) .lrow__lead {
+  border-radius: 50%; background: transparent; border: 1px solid var(--ink-3);
+  font-style: italic; font-weight: 500; font-size: 15px; color: var(--ink);
+}
+:where(:root:not([data-dir="b"])) .lrow__title { font-weight: 600; }
+
+/* ---------------------------------------------------------------- ledger
+ * The cascade as an accountant writes it: lines, a rule, a double rule. */
+.ledger { margin: 0; font-variant-numeric: lining-nums tabular-nums; }
+.ledger__row { display: flex; align-items: baseline; gap: var(--s-3); padding: 10px 0; border-bottom: 1px solid var(--line); }
+.ledger__row dt { flex: 1; font-family: var(--font-display); font-size: 1.0625rem; }
+.ledger__row dt small { display: block; font-family: var(--font); font-size: var(--t-sm); color: var(--ink-2); }
+.ledger__row dd { margin: 0; font-family: var(--font-display); font-size: 1.25rem; color: var(--ink-3); min-width: 6ch; text-align: right; }
+.ledger__op { width: 1.2em; font-family: var(--font-display); color: var(--ink-3); }
+.ledger__row--total { border-top: 1px solid var(--rule); border-bottom: 4px double var(--rule); margin-top: -1px; }
+.ledger__row--total dt { font-style: italic; }
+.ledger__row--total dd { color: var(--ink); }
+
+/* --------------------------------------------------------------- buttons */
+:where(:root:not([data-dir="b"])) .btn { border-radius: 2px; font-weight: 650; letter-spacing: .01em; }
+:where(:root:not([data-dir="b"])) .btn--secondary { background: transparent; border: 1.5px solid var(--ink); color: var(--ink); }
+:where(:root:not([data-dir="b"])) .btn--ghost { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+:where(:root:not([data-dir="b"])) .btn--danger { border: 1.5px solid var(--neg); }
+
+:where(:root:not([data-dir="b"])) .input {
+  border-radius: 0; background: var(--surface); border: 1px solid var(--line); border-bottom: 2px solid var(--ink-2);
+}
+:where(:root:not([data-dir="b"])) .input:focus { outline: 0; border-bottom-color: var(--brand); box-shadow: 0 2px 0 var(--brand); }
+:where(:root:not([data-dir="b"])) .icon-btn { border-radius: 2px; }
+
+:where(:root:not([data-dir="b"])) .chip {
+  border-radius: 2px; background: transparent; border: 1px solid currentColor; height: 22px;
+  text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px;
+}
+:where(:root:not([data-dir="b"])) .chip::before { border-radius: 0; width: 5px; height: 5px; }
+:where(:root:not([data-dir="b"])) .chip--warn { color: var(--warn); }
+:where(:root:not([data-dir="b"])) .badge { border-radius: 2px; background: var(--brand); color: var(--brand-ink); }
+
+:where(:root:not([data-dir="b"])) .banner { border-radius: 0; background: var(--surface-2); border-left: 3px solid var(--brand); }
+:where(:root:not([data-dir="b"])) .banner--warn { background: var(--warn-soft); border-left-color: var(--warn); }
+:where(:root:not([data-dir="b"])) .banner--bad { background: var(--neg-soft); border-left-color: var(--neg); }
+
+/* Steps: serif numerals, the next one underlined in marigold */
+:where(:root:not([data-dir="b"])) .steps li::before {
+  background: none; border-radius: 0; width: 28px; height: auto; display: block;
+  font-size: 1.375rem; font-weight: 500; line-height: 1.1; color: var(--ink-3); text-align: left;
+}
+:where(:root:not([data-dir="b"])) .steps li.is-next::before { background: none; color: var(--brand); box-shadow: inset 0 -5px 0 var(--accent); width: auto; padding: 0 4px; margin-right: 6px; height: 1.3em; }
+
+:where(:root:not([data-dir="b"])) .seg { border-radius: 0; background: transparent; border: 1.5px solid var(--ink); padding: 0; gap: 0; }
+:where(:root:not([data-dir="b"])) .seg span { border-radius: 0; }
+:where(:root:not([data-dir="b"])) .seg input:checked + span { background: var(--ink); color: var(--bg); box-shadow: none; }
+
+:where(:root:not([data-dir="b"])) .switch span { border-radius: 2px; }
+:where(:root:not([data-dir="b"])) .switch span::after { border-radius: 1px; }
+
+:where(:root:not([data-dir="b"])) .sheet__panel { border-radius: 0; border-top: 2px solid var(--rule); }
+:where(:root:not([data-dir="b"])) .sheet__grip { border-radius: 0; background: var(--ink-3); }
+@media (min-width: 720px) { :where(:root:not([data-dir="b"])) .sheet__panel { border: 2px solid var(--rule); } }
+
+:where(:root:not([data-dir="b"])) .avatar { border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-style: italic; font-weight: 600; }
+
+/* ------------------------------------------------------------ empty state
+ * Left-aligned, like a page of a notebook not yet written. */
+:where(:root:not([data-dir="b"])) .empty { text-align: left; padding: var(--s-5) 0 var(--s-4); }
+:where(:root:not([data-dir="b"])) .empty__art { margin: 0 0 var(--s-4); width: 96px; height: 64px; color: var(--brand); }
+:where(:root:not([data-dir="b"])) .empty h2 { font-size: 1.75rem; font-weight: 500; letter-spacing: -0.015em; line-height: 1.15; }
+:where(:root:not([data-dir="b"])) .empty p { margin: 0; max-width: 40ch; }
+:where(:root:not([data-dir="b"])) .empty__actions { margin-inline: 0; flex-direction: row; flex-wrap: wrap; max-width: none; align-items: center; }
+
+/* Ledger paper behind the sign-in and the empty states: ruled lines and the red margin */
+:where(:root:not([data-dir="b"])) .auth,
+:where(:root:not([data-dir="b"])) .lattice {
+  background-image:
+    linear-gradient(90deg, transparent 23px, color-mix(in srgb, var(--neg) 45%, transparent) 23px, color-mix(in srgb, var(--neg) 45%, transparent) 24px, transparent 24px),
+    repeating-linear-gradient(transparent 0 31px, var(--line) 31px 32px);
+}
+:where(:root:not([data-dir="b"])) .lattice { padding-left: 40px; background-color: transparent; }
+:where(:root:not([data-dir="b"])) .auth { background-color: var(--bg); background-position: 0 0, 0 12px; }
+:where(:root:not([data-dir="b"])) .auth__box { background: var(--bg); padding: var(--s-5) var(--s-4); border-top: 2px solid var(--rule); }
+@media (min-width: 720px) { :where(:root:not([data-dir="b"])) .auth__box { padding: var(--s-6); border: 2px solid var(--rule); } }
+:where(:root:not([data-dir="b"])) .auth__head h1 { font-size: 2.5rem; line-height: 1.05; }
+:where(:root:not([data-dir="b"])) .server-pill { border-radius: 2px; background: transparent; border: 1px solid var(--line); }
+
+/* ------------------------------------------------------------- navigation */
+:where(:root:not([data-dir="b"])) .topbar { background: color-mix(in srgb, var(--bg) 92%, transparent); }
+@media (min-width: 720px) {
+  :where(:root:not([data-dir="b"])) .topbar { background: transparent; border-bottom: 0; }
+}
+/* Phones: a ruled tab bar. The current place is marked by a bar on the rule. */
+:where(:root:not([data-dir="b"])) .nav { background: var(--bg); border-top: 2px solid var(--rule); }
+:where(:root:not([data-dir="b"])) .nav__item { position: relative; font-weight: 600; }
+:where(:root:not([data-dir="b"])) .nav__icon { border-radius: 0; height: 26px; }
+:where(:root:not([data-dir="b"])) .nav__item[aria-current="page"] { color: var(--brand); }
+:where(:root:not([data-dir="b"])) .nav__item[aria-current="page"] .nav__icon { background: none; color: var(--brand); }
+:where(:root:not([data-dir="b"])) .nav__item[aria-current="page"]::before {
+  content: ""; position: absolute; top: -2px; left: 22%; right: 22%; height: 5px; background: var(--brand);
+}
+/* Tablets and desktop: a dark spine, paper text, the current place in marigold */
+@media (min-width: 720px) {
+  :where(:root:not([data-dir="b"])) .nav { background: var(--spine); color: var(--spine-ink); border: 0; }
+  :where(:root:not([data-dir="b"])) .nav__item { color: var(--spine-ink-2); }
+  :where(:root:not([data-dir="b"])) .nav__item:hover { color: var(--spine-ink); }
+  :where(:root:not([data-dir="b"])) .nav__item[aria-current="page"],
+  :where(:root:not([data-dir="b"])) .nav__item[aria-current="page"] .nav__icon { color: var(--accent); }
+  :where(:root:not([data-dir="b"])) .nav__item[aria-current="page"]::before { top: 6px; bottom: 6px; left: 0; right: auto; width: 4px; height: auto; background: var(--accent); }
+  :where(:root:not([data-dir="b"])) .nav__logo .logo { color: var(--spine-ink); }
+  :where(:root:not([data-dir="b"])) .nav__logo .logo__mark rect { fill: var(--accent); }
+  :where(:root:not([data-dir="b"])) .nav__logo .logo__mark path { stroke: var(--accent-ink); }
+  :where(:root:not([data-dir="b"])) .nav__logo .logo__mark circle { fill: var(--accent-ink); }
+}
+@media (min-width: 1100px) {
+  :where(:root:not([data-dir="b"])) .nav__item { border-radius: 0; font-family: var(--font-display); font-size: 1.0625rem; font-weight: 500; }
+  :where(:root:not([data-dir="b"])) .nav__item:hover { background: rgb(255 255 255 / .06); }
+  :where(:root:not([data-dir="b"])) .nav__item[aria-current="page"] { background: rgb(255 255 255 / .07); color: var(--accent); font-style: italic; }
+  :where(:root:not([data-dir="b"])) .nav__item[aria-current="page"]::before { left: calc(-1 * var(--s-3)); }
+  :where(:root:not([data-dir="b"])) .nav__user { border-top-color: rgb(255 255 255 / .14); }
+  :where(:root:not([data-dir="b"])) .nav__user .muted { color: var(--spine-ink-2); }
+}
+
+:where(:root:not([data-dir="b"])) .logo__word { font-family: var(--font-display); font-weight: 600; letter-spacing: -0.02em; }
+
+/* ------------------------------------------------------- foundations pages */
+:where(:root:not([data-dir="b"])) .doc h1 { font-size: 3rem; line-height: 1.05; }
+:where(:root:not([data-dir="b"])) .doc > section { border-top: 2px solid var(--rule); padding-top: var(--s-4); counter-increment: sec; }
+:where(:root:not([data-dir="b"])) .doc { counter-reset: sec; }
+:where(:root:not([data-dir="b"])) .doc > section > h2 { font-size: 1.75rem; font-weight: 500; }
+:where(:root:not([data-dir="b"])) .doc > section > h2::before {
+  content: counter(sec, decimal-leading-zero); font: 600 12px/1 var(--font); letter-spacing: .08em;
+  color: var(--brand); vertical-align: .6em; margin-right: 12px;
+}
+:where(:root:not([data-dir="b"])) .panel { border-radius: 0; }
+:where(:root:not([data-dir="b"])) .swatch { border-radius: 0; }
+:where(:root:not([data-dir="b"])) .dir { border-radius: 0; }
+:where(:root:not([data-dir="b"])) .phone { border-radius: 20px; }
 </style>
 <style>/* assets/b-piste.css */
 /*
- * Direction B — "Piste" (Finnish: point, dot). Minimal, monochrome,
- * a display made of shapes.
+ * Direction B — "Piste" (Finnish: point, dot). A display made of shapes.
+ * Redrawn after the first review: more colour, and the shapes do work all
+ * over the interface, not only in the titles.
  *
- * - Ink on paper (or on true black), one cobalt accent, one warning colour.
- * - Figures and titles in a 5×7 matrix whose cells are squares, circles,
- *   diamonds and triangles (assets/dotmatrix.js), not only dots.
- * - Shape carries meaning beside colour: ■ fine, ▲ needs attention, ◆ wrong.
- * - Labels in monospace capitals; body text stays in the system sans so long
- *   reading is comfortable.
+ * - Ink on paper (or on true black) plus five signal colours, each tied to
+ *   one shape: ● green, ■ blue, ▲ orange, ◗ yellow (half-moon), ◆ red.
+ *   Bars, quarters and rings complete the set.
+ * - The pairs carry meaning in the cascade (● in, ■ fixed, ▲ spending,
+ *   ◗ free now) and in states (■ fine, ◗ attention, ◆ wrong, ▬ off), so the
+ *   shape alone says it when the colour can't be told apart.
+ * - Figures and titles in a 5×7 matrix (assets/dotmatrix.js); charts, icons,
+ *   dividers and empty states are drawn with the same cells.
+ * - Colour comes in solid blocks (the hero card, banners), never as tints
+ *   or gradients. Labels in monospace capitals; body text in the system sans.
  * - Square corners, hairlines, no shadows.
  */
 
@@ -586,22 +847,36 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
   --ink-2:      light-dark(#55554f, #a0a09a);
   --ink-3:      light-dark(#8f8f88, #66665f);
 
-  /* Cobalt: the only colour that means "this is Rahvo" */
-  --brand:      light-dark(#2440e6, #8095ff);
-  --brand-ink:  light-dark(#ffffff, #000000);
+  /* Five signal colours, one per shape. On true black they get brighter. */
+  --c-green:    light-dark(#0e9f5a, #3ddc84);
+  --c-blue:     light-dark(#2d4bf0, #7088ff);
+  --c-orange:   light-dark(#ff6a13, #ff8a3d);
+  --c-yellow:   light-dark(#f5b800, #ffd23f);
+  --c-red:      light-dark(#e0283a, #ff5a65);
+  /* Text on a solid block of that colour */
+  --on-blue:    light-dark(#ffffff, #000000);
+  --on-red:     light-dark(#ffffff, #000000);
+  --on-color:   #0b0b0a;
+
+  --brand:      var(--c-blue);
+  --brand-ink:  var(--on-blue);
   --brand-soft: light-dark(#e3e7fd, #141a3d);
 
-  --pos:        var(--brand);
-  --pos-soft:   var(--brand-soft);
-  --neg:        light-dark(#c2410c, #ff7a45);
-  --neg-soft:   light-dark(#fbe6db, #2d1206);
-  --warn:       light-dark(#8a5d00, #f5c04a);
-  --warn-soft:  light-dark(#f6ecd2, #262009);
+  --pos:        light-dark(#0b8a4d, #3ddc84);
+  --pos-soft:   light-dark(#dcf3e6, #0b2617);
+  --neg:        light-dark(#d0202f, #ff5a65);
+  --neg-soft:   light-dark(#fbe0e2, #2e0a0d);
+  --warn:       light-dark(#8a6300, #ffd23f);
+  --warn-soft:  light-dark(#fbefc8, #2a2208);
 
-  --focus:      var(--brand);
+  --focus:      var(--c-blue);
   --scrim:      light-dark(rgb(11 11 10 / .45), rgb(0 0 0 / .7));
   --shadow:     none;
   --shadow-lg:  none;
+
+  /* Logo options */
+  --m1: var(--c-blue); --m2: var(--c-orange); --m3: var(--c-yellow);
+  --tile: light-dark(#0b0b0a, #1f1f1f); --tile-m1: #7088ff; --tile-m2: #ff8a3d; --tile-m3: #ffd23f;
 
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", "Noto Sans Mono", Menlo, monospace;
@@ -638,7 +913,7 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
 :where(:root[data-dir="b"]) .amount { font-family: var(--font-mono); font-weight: 500; letter-spacing: -0.01em; }
 
 /* Buttons: ink slabs, square */
-:where(:root[data-dir="b"]) .btn { background: var(--ink); color: var(--bg); font-size: 13px; font-weight: 600; border-radius: var(--r-md); }
+:where(:root[data-dir="b"]) .btn { background: var(--c-blue); color: var(--on-blue); font-size: 13px; font-weight: 600; border-radius: var(--r-md); }
 :where(:root[data-dir="b"]) .btn--secondary { background: transparent; color: var(--ink); border-color: var(--ink); }
 :where(:root[data-dir="b"]) .btn--ghost { background: transparent; color: var(--ink); text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
 :where(:root[data-dir="b"]) .btn--danger { background: transparent; color: var(--neg); border-color: var(--neg); }
@@ -649,30 +924,36 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
 
 :where(:root[data-dir="b"]) .card { border-radius: var(--r-lg); background: var(--surface); }
 :where(:root[data-dir="b"]) .lrow__lead { border-radius: 0; background: transparent; border: 1px solid var(--line); color: var(--ink); }
-:where(:root[data-dir="b"]) .avatar { border-radius: 0; background: var(--ink); color: var(--bg); font-family: var(--font-mono); }
+:where(:root[data-dir="b"]) .avatar { border-radius: 50%; background: var(--c-orange); color: var(--on-color); font-family: var(--font-mono); }
 
-/* Status chips: the marker's shape says it as well as its colour */
-:where(:root[data-dir="b"]) .chip { border-radius: 0; background: transparent; border: 1px solid currentColor; height: 22px; padding: 0 8px; font-size: 10px; }
-:where(:root[data-dir="b"]) .chip::before { border-radius: 0; width: 6px; height: 6px; }
-:where(:root[data-dir="b"]) .chip--warn::before { width: 8px; height: 7px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-:where(:root[data-dir="b"]) .chip--bad::before { transform: rotate(45deg); }
-:where(:root[data-dir="b"]) .chip--brand::before, :where(:root[data-dir="b"]) .chip--ok::before { border-radius: 0; }
+/* Status chips: ink text, a marker whose shape says it as well as its colour:
+   ■ fine, ◗ attention, ◆ wrong, ▬ off or waiting */
+:where(:root[data-dir="b"]) .chip { border-radius: 0; background: transparent; border: 1px solid var(--line); color: var(--ink); height: 22px; padding: 0 8px; font-size: 10px; }
+:where(:root[data-dir="b"]) .chip::before { border-radius: 0; width: 9px; height: 3px; background: var(--ink-2); }
+:where(:root[data-dir="b"]) .chip--ok::before, :where(:root[data-dir="b"]) .chip--brand::before { width: 7px; height: 7px; background: var(--c-green); }
+:where(:root[data-dir="b"]) .chip--warn::before { width: 10px; height: 5px; border-radius: 5px 5px 0 0; background: var(--c-yellow); }
+:where(:root[data-dir="b"]) .chip--bad::before { width: 6px; height: 6px; transform: rotate(45deg); background: var(--c-red); }
 
-:where(:root[data-dir="b"]) .badge { border-radius: 0; background: var(--brand); color: var(--brand-ink); font-family: var(--font-mono); }
+:where(:root[data-dir="b"]) .badge { border-radius: 0; background: var(--c-red); color: var(--on-red); font-family: var(--font-mono); }
 
-:where(:root[data-dir="b"]) .banner { border-radius: 0; background: transparent; border: 1px solid var(--line); border-left: 3px solid var(--brand); }
-:where(:root[data-dir="b"]) .banner--warn { border-left-color: var(--warn); }
-:where(:root[data-dir="b"]) .banner--bad { border-left-color: var(--neg); }
+/* Banners: solid blocks of colour, the matrix icon on it */
+:where(:root[data-dir="b"]) .banner { border-radius: 0; background: var(--c-blue); color: var(--on-blue); }
+:where(:root[data-dir="b"]) .banner .dm * { fill: currentColor; }
+:where(:root[data-dir="b"]) .banner svg, :where(:root[data-dir="b"]) .banner--warn svg, :where(:root[data-dir="b"]) .banner--bad svg { color: currentColor; }
+:where(:root[data-dir="b"]) .banner a { color: inherit; font-weight: 600; }
+:where(:root[data-dir="b"]) .banner--warn { background: var(--c-yellow); color: var(--on-color); }
+:where(:root[data-dir="b"]) .banner--bad { background: var(--c-red); color: var(--on-red); }
 
 :where(:root[data-dir="b"]) .steps li::before { border-radius: 0; font-family: var(--font-mono); background: transparent; border: 1px solid var(--line); }
-:where(:root[data-dir="b"]) .steps li.is-next::before { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+:where(:root[data-dir="b"]) .steps li.is-next::before { background: var(--c-blue); color: var(--on-blue); border-color: var(--c-blue); }
+:where(:root[data-dir="b"]) .steps li.is-locked::before { border-style: dashed; }
 
 :where(:root[data-dir="b"]) .seg { border-radius: 0; background: transparent; border: 1px solid var(--line); padding: 2px; }
 :where(:root[data-dir="b"]) .seg span { border-radius: 0; font-size: 11px; }
 :where(:root[data-dir="b"]) .seg input:checked + span { background: var(--ink); color: var(--bg); }
 
 :where(:root[data-dir="b"]) .switch span, :where(:root[data-dir="b"]) .switch span::after { border-radius: 0; }
-:where(:root[data-dir="b"]) .switch input:checked + span { background: var(--ink); }
+:where(:root[data-dir="b"]) .switch input:checked + span { background: var(--c-green); }
 :where(:root[data-dir="b"]) .switch input:checked + span::after { background: var(--bg); }
 
 :where(:root[data-dir="b"]) .sheet__panel { border-radius: 0; border-top: 1px solid var(--line); }
@@ -683,9 +964,13 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
 :where(:root[data-dir="b"]) .nav__item { font-size: 10px; }
 :where(:root[data-dir="b"]) .nav__icon { width: 40px; border-radius: 0; }
 :where(:root[data-dir="b"]) .nav__item[aria-current="page"] { color: var(--ink); }
-:where(:root[data-dir="b"]) .nav__item[aria-current="page"] .nav__icon { background: none; color: var(--brand); }
+:where(:root[data-dir="b"]) .nav__item[aria-current="page"] .nav__icon { background: none; }
+/* Icons are drawn in their shapes' colours; only the current place shows them */
+:where(:root[data-dir="b"]) .nav__item:not([aria-current="page"]) .dm-icon *,
+:where(:root[data-dir="b"]) .topbar .dm-icon *, :where(:root[data-dir="b"]) .btn .dm-icon *,
+:where(:root[data-dir="b"]) .icon-btn .dm-icon *, :where(:root[data-dir="b"]) .lrow__lead .dm-icon * { fill: currentColor; }
 :where(:root[data-dir="b"]) .nav__item[aria-current="page"]::after {
-  content: ""; width: 4px; height: 4px; background: var(--brand); margin-top: 1px;
+  content: ""; width: 10px; height: 5px; border-radius: 5px 5px 0 0; background: var(--c-yellow); margin-top: 1px;
 }
 :where(:root[data-dir="b"]) .nav__icon .badge { left: 26px; top: -4px; }
 @media (min-width: 720px) {
@@ -693,8 +978,7 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
 }
 @media (min-width: 1100px) {
   :where(:root[data-dir="b"]) .nav__item { font-size: 12px; border-radius: 0; }
-  :where(:root[data-dir="b"]) .nav__item[aria-current="page"] { background: var(--ink); color: var(--bg); }
-  :where(:root[data-dir="b"]) .nav__item[aria-current="page"] .nav__icon { color: var(--brand); }
+  :where(:root[data-dir="b"]) .nav__item[aria-current="page"] { background: var(--surface-2); color: var(--ink); box-shadow: inset 3px 0 0 var(--c-yellow); }
   :where(:root[data-dir="b"]) .nav__logo { margin-bottom: var(--s-6); }
 }
 :where(:root[data-dir="b"]) .topbar { background: color-mix(in srgb, var(--bg) 92%, transparent); }
@@ -706,30 +990,74 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
 :where(:root[data-dir="b"]) .auth::before, :where(:root[data-dir="b"]) .lattice::before {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background: var(--dot);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Crect x='3' y='3' width='3' height='3'/%3E%3Ccircle cx='28.5' cy='4.5' r='1.6'/%3E%3Cpath d='M4.5 25.5l2 2-2 2-2-2z'/%3E%3Cpath d='M28.5 26l2 3.5h-4z'/%3E%3C/svg%3E") 0 0 / 48px 48px repeat;
-          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Crect x='3' y='3' width='3' height='3'/%3E%3Ccircle cx='28.5' cy='4.5' r='1.6'/%3E%3Cpath d='M4.5 25.5l2 2-2 2-2-2z'/%3E%3Cpath d='M28.5 26l2 3.5h-4z'/%3E%3C/svg%3E") 0 0 / 48px 48px repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='48'%3E%3Crect x='3' y='3' width='3' height='3'/%3E%3Ccircle cx='28.5' cy='4.5' r='1.6'/%3E%3Cpath d='M51 6a2.5 2.5 0 0 1 5 0z'/%3E%3Cpath d='M4.5 25.5l2 2-2 2-2-2z'/%3E%3Cpath d='M28.5 26l2 3.5h-4z'/%3E%3Crect x='50.5' y='26.5' width='6' height='2'/%3E%3C/svg%3E") 0 0 / 72px 48px repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='48'%3E%3Crect x='3' y='3' width='3' height='3'/%3E%3Ccircle cx='28.5' cy='4.5' r='1.6'/%3E%3Cpath d='M51 6a2.5 2.5 0 0 1 5 0z'/%3E%3Cpath d='M4.5 25.5l2 2-2 2-2-2z'/%3E%3Cpath d='M28.5 26l2 3.5h-4z'/%3E%3Crect x='50.5' y='26.5' width='6' height='2'/%3E%3C/svg%3E") 0 0 / 72px 48px repeat;
 }
 :where(:root[data-dir="b"]) .lattice { position: relative; isolation: isolate; }
 :where(:root[data-dir="b"]) .auth__box { background: var(--bg); padding: var(--s-5) var(--s-4); outline: 1px solid var(--line); }
 @media (min-width: 720px) { :where(:root[data-dir="b"]) .auth__box { padding: var(--s-6); } }
 
 :where(:root[data-dir="b"]) .dn { border-radius: 0; }
+
+/* ------------------------------------------------------- shapes in the UI */
+
+/* Section titles get a marker; the shape and colour step through the set */
+:where(:root[data-dir="b"]) .section-title h2::before,
+:where(:root[data-dir="b"]) .doc > section > h2::before {
+  content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 10px; vertical-align: 0;
+  background: var(--c-blue);
+}
+:where(:root[data-dir="b"]) .content > section:nth-of-type(4n+2) .section-title h2::before,
+:where(:root[data-dir="b"]) .doc > section:nth-of-type(4n+2) > h2::before { background: var(--c-green); border-radius: 50%; }
+:where(:root[data-dir="b"]) .content > section:nth-of-type(4n+3) .section-title h2::before,
+:where(:root[data-dir="b"]) .doc > section:nth-of-type(4n+3) > h2::before { background: var(--c-orange); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+:where(:root[data-dir="b"]) .content > section:nth-of-type(4n) .section-title h2::before,
+:where(:root[data-dir="b"]) .doc > section:nth-of-type(4n) > h2::before { background: var(--c-yellow); height: 6px; border-radius: 6px 6px 0 0; }
+
+/* The hero card: "Free now" on a solid yellow block, in any theme */
+:where(:root[data-dir="b"]) .hero {
+  background: var(--c-yellow); color: var(--on-color); border: 0; position: relative; overflow: hidden;
+  --ink: #0b0b0a; --ink-2: #3d3a2e; --ink-3: #6b6450;
+}
+:where(:root[data-dir="b"]) .hero::after {
+  content: ""; position: absolute; right: -24px; top: -48px; width: 96px; height: 96px; border-radius: 50%;
+  background: var(--c-orange);
+}
+:where(:root[data-dir="b"]) .hero::before {
+  content: ""; position: absolute; right: 16px; bottom: 16px; width: 16px; height: 16px;
+  background: #0b0b0a; transform: rotate(45deg);
+}
+
+/* Cascade chart: label, a row of cells, the value */
+.dmc { display: grid; gap: 12px; }
+.dmc__row { display: grid; grid-template-columns: 72px 1fr 56px; align-items: center; gap: 10px; }
+.dmc__label { font: 600 10px/1.2 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
+.dmc__bar { width: 100% !important; max-width: 420px; height: auto !important; display: block; }
+.dmc__val { font: 500 13px/1 var(--font-mono); text-align: right; color: var(--ink-3); }
+.dmc__row:last-child .dmc__label { color: var(--ink); }
+
+/* Divider: a strip of every shape in its colour */
+.dm-rule { overflow: hidden; height: 10px; line-height: 0; }
+.dm-rule .dm { display: block; max-width: none; }
+
+:where(:root[data-dir="b"]) .empty__art { width: auto; height: auto; display: flex; justify-content: center; }
 </style>
 <script>/* assets/dotmatrix.js */
 /*
  * Dot-matrix type for direction B ("Piste"), drawn for Rahvo.
  *
  * A 5×7 grid per character. Each lit cell is a geometric shape, not only a
- * dot: square, circle, diamond or triangle. The shapes are what the
- * direction is about: one alphabet, four textures.
+ * dot: square, circle, diamond, triangle, bar, upright bar, half-moon,
+ * quarter-circle or ring. One alphabet, many textures.
  *
- *   rahvoDM.svg(text, { shape: "square" | "circle" | "diamond" | "triangle" | "mix",
- *                       ghost: true,   // draw unlit cells faintly, like a display
+ *   rahvoDM.svg(text, { shape: "square" | "circle" | … | "mix" | "perglyph",
+ *                       ghost: true,     // draw unlit cells faintly, like a display
+ *                       tint: true,      // colour each cell by its shape (B palette)
  *                       height: "1em" })
  *
- * Output is an inline SVG coloured with currentColor, so it takes the text
- * colour of its parent. It is decoration: callers keep the real text for
- * screen readers (aria-label or a visually hidden span).
+ * Output is an inline SVG coloured with currentColor (or the shape colours
+ * with tint), so it takes the colour of its parent. It is decoration:
+ * callers keep the real text for screen readers.
  */
 (function () {
   "use strict";
@@ -784,30 +1112,59 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
     " ": ["000","000","000","000","000","000","000"]
   };
 
-  var SHAPES = ["square", "circle", "diamond", "triangle"];
+  var SHAPES = ["square", "circle", "diamond", "triangle", "half", "bar", "quarter", "ring", "vbar"];
+  var CORE = ["square", "circle", "diamond", "triangle"];
 
-  function cell(shape, x, y) {
-    var cx = x + 0.5, cy = y + 0.5;
+  /* Each shape has a colour in B: the palette is in b-piste.css. */
+  var TINT = {
+    square: "var(--c-blue)", circle: "var(--c-green)", diamond: "var(--c-red)", triangle: "var(--c-orange)",
+    half: "var(--c-yellow)", bar: "var(--ink)", vbar: "var(--c-blue)", quarter: "var(--c-orange)", ring: "var(--c-green)"
+  };
+
+  function n(v) { return Math.round(v * 1000) / 1000; }
+
+  function cell(shape, x, y, fill) {
+    var cx = x + 0.5, cy = y + 0.5, f = fill ? ' fill="' + fill + '"' : "";
     switch (shape) {
-      case "circle":   return '<circle cx="' + cx + '" cy="' + cy + '" r=".42"/>';
-      case "diamond":  return '<path d="M' + cx + " " + (cy - .52) + "L" + (cx + .52) + " " + cy + "L" + cx + " " + (cy + .52) + "L" + (cx - .52) + " " + cy + 'Z"/>';
-      case "triangle": return '<path d="M' + cx + " " + (cy - .46) + "L" + (cx + .48) + " " + (cy + .4) + "L" + (cx - .48) + " " + (cy + .4) + 'Z"/>';
-      default:         return '<rect x="' + (x + .1) + '" y="' + (y + .1) + '" width=".8" height=".8"/>';
+      case "circle":   return '<circle cx="' + cx + '" cy="' + cy + '" r=".42"' + f + "/>";
+      case "diamond":  return '<path d="M' + cx + " " + n(cy - .52) + "L" + n(cx + .52) + " " + cy + "L" + cx + " " + n(cy + .52) + "L" + n(cx - .52) + " " + cy + 'Z"' + f + "/>";
+      case "triangle": return '<path d="M' + cx + " " + n(cy - .46) + "L" + n(cx + .48) + " " + n(cy + .4) + "L" + n(cx - .48) + " " + n(cy + .4) + 'Z"' + f + "/>";
+      case "half":     return '<path d="M' + n(x + .06) + " " + n(y + .74) + "A.44 .44 0 0 1 " + n(x + .94) + " " + n(y + .74) + 'Z"' + f + "/>";
+      case "bar":      return '<rect x="' + n(x + .02) + '" y="' + n(y + .32) + '" width=".96" height=".36"' + f + "/>";
+      case "vbar":     return '<rect x="' + n(x + .32) + '" y="' + n(y + .02) + '" width=".36" height=".96"' + f + "/>";
+      case "quarter":  return '<path d="M' + n(x + .1) + " " + n(y + .9) + "V" + n(y + .1) + "A.8 .8 0 0 1 " + n(x + .9) + " " + n(y + .9) + 'Z"' + f + "/>";
+      case "ring":     return '<path fill-rule="evenodd" d="M' + n(cx - .42) + " " + cy + "a.42 .42 0 1 0 .84 0a.42 .42 0 1 0-.84 0M" + n(cx - .2) + " " + cy + "a.2 .2 0 1 0 .4 0a.2 .2 0 1 0-.4 0" + '"' + f + "/>";
+      default:         return '<rect x="' + n(x + .1) + '" y="' + n(y + .1) + '" width=".8" height=".8"' + f + "/>";
     }
   }
 
-  /* Any bitmap (array of "0101" rows) to SVG. Used for glyphs and icons. */
+  function shapeAt(opts, x, y) {
+    if (opts.shape === "mix") return SHAPES[(x + 2 * y) % SHAPES.length];
+    if (opts.shape === "core") return CORE[(x + 2 * y) % 4];
+    if (typeof opts.shape === "function") return opts.shape(x, y);
+    return opts.shape || "square";
+  }
+
+  function wrap(w, h, body, opts, off) {
+    var height = opts.height || "1em";
+    return '<svg class="dm" viewBox="0 0 ' + w + " " + h + '" style="height:' + height + ";width:calc(" + height + " * " + (w / h).toFixed(4) + ')" fill="currentColor" aria-hidden="true">' +
+      (off ? '<g opacity="' + (opts.ghostOpacity || ".13") + '" fill="currentColor">' + off + "</g>" : "") + body + "</svg>";
+  }
+
+  /* Any bitmap (array of rows) to SVG. Used for glyphs, icons and art.
+     Rows are "0"/"1" strings; art can also use letters for a shape per cell:
+     s square, c circle, d diamond, t triangle, h half-moon, b bar, v upright
+     bar, q quarter, r ring. */
+  var LETTER = { s: "square", c: "circle", d: "diamond", t: "triangle", h: "half", b: "bar", v: "vbar", q: "quarter", r: "ring" };
   function bitmap(rows, opts) {
     opts = opts || {};
     var h = rows.length, w = rows[0].length, on = "", off = "";
     for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
-      var shape = opts.shape === "mix" ? SHAPES[(x + 2 * y) % 4] : (opts.shape || "square");
-      if (rows[y][x] === "1") on += cell(shape, x, y);
-      else if (opts.ghost) off += cell(shape, x, y);
+      var ch = rows[y][x], shape = LETTER[ch] || shapeAt(opts, x, y);
+      if (ch !== "0" && ch !== ".") on += cell(shape, x, y, opts.tint ? TINT[shape] : null);
+      else if (opts.ghost) off += cell(opts.ghostShape || shapeAt(opts, x, y), x, y);
     }
-    var height = opts.height || "1em";
-    return '<svg class="dm" viewBox="0 0 ' + w + " " + h + '" style="height:' + height + ";width:calc(" + height + " * " + (w / h).toFixed(4) + ')" fill="currentColor" aria-hidden="true">' +
-      (off ? '<g opacity=".13">' + off + "</g>" : "") + on + "</svg>";
+    return wrap(w, h, on, opts, off);
   }
 
   /* A string: glyphs side by side, one empty column between them. */
@@ -816,27 +1173,30 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
     var chars = String(str).toUpperCase().split("");
     var rows = ["", "", "", "", "", "", ""];
     var perGlyph = opts.shape === "perglyph";
+    var glyphShapes = opts.glyphShapes || CORE;
     var shapes = [];
     chars.forEach(function (c, i) {
       var g = G[c] || G[" "];
       for (var r = 0; r < 7; r++) rows[r] += g[r] + (i < chars.length - 1 ? "0" : "");
-      for (var k = 0; k < g[0].length + (i < chars.length - 1 ? 1 : 0); k++) shapes.push(SHAPES[i % 4]);
+      for (var k = 0; k < g[0].length + (i < chars.length - 1 ? 1 : 0); k++) shapes.push(glyphShapes[i % glyphShapes.length]);
     });
     if (!perGlyph) return bitmap(rows, opts);
     // One shape per letter: the wordmark.
-    var h = 7, w = rows[0].length, on = "";
-    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) if (rows[y][x] === "1") on += cell(shapes[x], x, y);
-    var height = opts.height || "1em";
-    return '<svg class="dm" viewBox="0 0 ' + w + " 7" + '" style="height:' + height + ";width:calc(" + height + " * " + (w / 7).toFixed(4) + ')" fill="currentColor" aria-hidden="true">' + on + "</svg>";
+    var w = rows[0].length, on = "", off = "";
+    for (var y = 0; y < 7; y++) for (var x = 0; x < w; x++) {
+      if (rows[y][x] === "1") on += cell(shapes[x], x, y, opts.tint ? TINT[shapes[x]] : null);
+      else if (opts.ghost) off += cell(shapes[x], x, y);
+    }
+    return wrap(w, 7, on, opts, off);
   }
 
   /* Icons for B: geometric, 7×7, built from the same cells. */
   var ICONS = {
-    month:    ["1111111","0000000","1111100","0000000","1111000","0000000","1100000"],  // the cascade
-    txs:      ["1011111","0000000","1011111","0000000","1011111","0000000","1011111"],
+    month:    ["bbbbbbb","0000000","bbbbb00","0000000","bbb0000","0000000","h000000"],  // the cascade, ending in what is free
+    txs:      ["c0bbbbb","0000000","c0bbbbb","0000000","c0bbbbb","0000000","c0bbbbb"],
     review:   ["0001000","0010100","0100010","1000001","0100010","0010100","0001000"],  // a pair, to decide
-    accounts: ["1110111","1110111","1110111","0000000","1110111","1110111","1110111"],
-    settings: ["0001000","0001000","0001000","1111111","0001000","0001000","0001000"],
+    accounts: ["sss0ccc","sss0ccc","sss0ccc","0000000","ttt0ddd","ttt0ddd","ttt0ddd"],
+    settings: ["0v00000","0v00000","0vbbbbb","0v00000","00000v0","bbbbbv0","00000v0"],  // two sliders
     plus:     ["0001000","0001000","0001000","1111111","0001000","0001000","0001000"],
     chevron:  ["0100000","0010000","0001000","0000100","0001000","0010000","0100000"],
     info:     ["0001000","0000000","0011000","0001000","0001000","0001000","0011100"],
@@ -844,15 +1204,16 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
     lock:     ["0011100","0100010","0100010","1111111","1110111","1110111","1111111"]
   };
   var ICON_SHAPE = { month: "square", txs: "square", review: "diamond", accounts: "square", settings: "square",
-    plus: "square", chevron: "square", info: "square", check: "square", lock: "square" };
+    plus: "bar", chevron: "square", info: "square", check: "square", lock: "square" };
 
   function icon(name, opts) {
     opts = opts || {};
     if (!ICONS[name]) return "";
-    return bitmap(ICONS[name], { shape: opts.shape || ICON_SHAPE[name], height: opts.height || "1em" });
+    return bitmap(ICONS[name], { shape: opts.shape || ICON_SHAPE[name], height: opts.height || "1em", tint: opts.tint });
   }
 
-  window.rahvoDM = { svg: text, bitmap: bitmap, icon: icon, hasIcon: function (n) { return !!ICONS[n]; } };
+  window.rahvoDM = { svg: text, bitmap: bitmap, icon: icon, cell: cell, shapes: SHAPES, tint: TINT,
+    hasIcon: function (k) { return !!ICONS[k]; } };
 })();
 </script>
 <script>/* assets/mockup.js */
@@ -892,7 +1253,9 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
     if (t === "light" || t === "dark") root.setAttribute("data-theme", t);
     else root.removeAttribute("data-theme");
   }
-  applyTheme(load(THEME_KEY));
+  var qt = null;
+  try { qt = new URLSearchParams(location.search).get("t"); } catch (e) {}
+  applyTheme(qt === "light" || qt === "dark" ? qt : load(THEME_KEY));
   if (load(NOTES_KEY) === "off") root.classList.add("no-notes");
 
   /* ---------------------------------------------------------------- icons
@@ -923,7 +1286,7 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
   };
   function icon(name, cls) {
     if (dir === "b" && window.rahvoDM && window.rahvoDM.hasIcon(name)) {
-      return window.rahvoDM.icon(name, { height: "18px" }).replace('class="dm"', 'class="dm dm-icon' + (cls ? " " + cls : "") + '"');
+      return window.rahvoDM.icon(name, { height: "18px", tint: true }).replace('class="dm"', 'class="dm dm-icon' + (cls ? " " + cls : "") + '"');
     }
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' +
       (cls ? ' class="' + cls + '"' : "") + ">" + I[name] + "</svg>";
@@ -935,13 +1298,46 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
     '<rect width="32" height="32" rx="9" fill="var(--brand)"/>' +
     '<path d="M7 12.5c3.2 0 4.3-3.5 9-3.5s5.8 3.5 9 3.5M7 19c3.2 0 4.3-3.5 9-3.5s5.8 3.5 9 3.5" fill="none" stroke="var(--brand-ink)" stroke-width="2.6" stroke-linecap="round"/>' +
     '<circle cx="25" cy="23.5" r="1.9" fill="var(--brand-ink)"/></svg>';
-  window.rahvoLogo = function (big) {
-    if (dir === "b") {
+  window.rahvoLogo = function (big, as) {
+    if ((as || dir) === "b") {
       return '<span class="logo' + (big ? " logo--lg" : "") + '" role="img" aria-label="Rahvo">' +
         window.rahvoDM.svg("RAHVO", { shape: "perglyph", height: big ? "36px" : "20px" }) + "</span>";
     }
     return '<span class="logo' + (big ? " logo--lg" : "") + '">' + MARK + '<span class="logo__word">rahvo</span></span>';
   };
+
+  /* ---------------------------------------------------------- logo options
+   * The current logo and three new candidates, compared on Foundations. Each
+   * is drawn once and coloured by --m1, --m2, --m3 (set per direction and
+   * per background in the sheets), so the same shapes show in both. */
+  var LOGOS = {
+    current: { name: "Current", note: "Direction A: a tile with two waves and a point. Direction B: the five letters in the matrix, one shape each." },
+    cascade: { name: "Cascade", note: "The month as Rahvo reads it: money in, minus fixed costs, minus spending, and the point that is left: free now.",
+      svg: '<rect x="7" y="9" width="34" height="7" fill="var(--m1)"/><rect x="7" y="20.5" width="24" height="7" fill="var(--m2)"/><rect x="7" y="32" width="13" height="7" fill="var(--m2)"/><circle cx="35.5" cy="35.5" r="5.5" fill="var(--m3)"/>' },
+    shapes:  { name: "Built R", note: "An R built from three parts: a bar, a half-moon and a triangle. Each part can take its own colour, or all one." ,
+      svg: '<rect x="9" y="7" width="9" height="34" fill="var(--m1)"/><path d="M18 7h4.5a10 10 0 0 1 0 20H18Z" fill="var(--m2)"/><path d="M18 27.5 39 41H18Z" fill="var(--m3)"/>' },
+    coin:    { name: "Split coin", note: "A coin cut in two and moving: money that flows. Two half-moons, readable at 16 px as a favicon.",
+      svg: '<path d="M6 22a15 15 0 0 1 30 0Z" fill="var(--m1)"/><path d="M12 26h30a15 15 0 0 1-30 0Z" fill="var(--m3)"/>' }
+  };
+  function logoMark(id) {
+    return '<svg class="lg-mark" viewBox="0 0 48 48" aria-hidden="true">' + LOGOS[id].svg + "</svg>";
+  }
+  function logoOption(id) {
+    var o = LOGOS[id];
+    if (id === "current") {
+      return '<figure class="lg-opt"><div class="lg-opt__row">' +
+        '<span class="lg-opt__lockup lg-cur-a">' + window.rahvoLogo(true, "a") + "</span>" +
+        '<span class="lg-opt__lockup">' + window.rahvoLogo(true, "b") + "</span>" +
+        '</div><figcaption><b>1 · ' + o.name + "</b> " + o.note + "</figcaption></figure>";
+    }
+    var n = { cascade: 2, shapes: 3, coin: 4 }[id];
+    return '<figure class="lg-opt"><div class="lg-opt__row">' +
+      '<span class="lg-tile">' + logoMark(id) + "</span>" +
+      '<span class="lg-fav">' + logoMark(id) + "</span>" +
+      '<span class="lg-opt__lockup lg-lockup">' + logoMark(id) + '<span class="lg-word">rahvo</span></span>' +
+      '</div><figcaption><b>' + n + " · " + o.name + "</b> " + o.note + "</figcaption></figure>";
+  }
+  window.rahvoLogoOption = logoOption;
 
   /* ------------------------------------------------------------ navigation */
   var PLACES = [
@@ -1008,12 +1404,49 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
     label();
   }
 
+  /* Empty-state art for B. Letters pick the shape (see dotmatrix.js), and
+     each shape has its colour: s blue, c green, d red, t orange, h yellow,
+     b ink, v blue, q orange, r green. */
   var ART = {
-    bank: ["00000001000000","00000111110000","00011111111100","00000000000000","00010101010100","00010101010100","00010101010100","00111111111110"],
-    list: ["1101111111111","0000000000000","1101111111100","0000000000000","1101111111110","0000000000000","1101111110000"],
-    pair: ["1110000000111","1110010000111","1110011000111","0000011100000","1110011000111","1110010000111","1110000000111"],
-    month:["1111111111111","0000000000000","1111111110000","0000000000000","1111110000000","0000000000000","1110000000000"]
+    bank: ["000000h000000","0000ttttt0000","00ttttttttt00","0000000000000","00v0v0c0v0v00","00v0v000v0v00","00v0v0s0v0v00","0bbbbbbbbbbb0"],
+    list: ["c0bbbbbbbbb00","0000000000000","s0bbbbbbb0000","0000000000000","t0bbbbbbbbbb0","0000000000000","h0bbbbb000000"],
+    pair: ["sss0000000ccc","sss000d000ccc","sss0000d00ccc","000bbbbbbt000","sss0000d00ccc","sss000d000ccc","sss0000000ccc"],
+    month:["ccccccccccccc","0000000000000","sssssssss0000","0000000000000","tttttt0000000","0000000000000","hhh0000000000"]
   };
+
+  /* The cascade as a chart in B: one row of cells per step, coloured by its
+     shape. data-dm-cascade="in:24 fixed:11 spent:8" (cells lit of 24); with
+     no values the rows are drawn unlit, as the screen before any bank. */
+  var CASCADE = [
+    { k: "in",    label: "In",        shape: "c" },
+    { k: "fixed", label: "Fixed",     shape: "s" },
+    { k: "spent", label: "Spending",  shape: "t" },
+    { k: "free",  label: "Free now",  shape: "h" }
+  ];
+  function renderCascade(el) {
+    var cols = +(el.dataset.cols || 24), vals = {};
+    (el.dataset.dmCascade || "").split(/\s+/).forEach(function (p) { var kv = p.split(":"); if (kv[1]) vals[kv[0]] = +kv[1]; });
+    var empty = !Object.keys(vals).length;
+    if (!empty) vals.free = Math.max(0, (vals["in"] || 0) - (vals.fixed || 0) - (vals.spent || 0));
+    el.innerHTML = CASCADE.map(function (r, i) {
+      var lit = empty ? 0 : (vals[r.k] || 0);
+      var start = 0;
+      if (!empty && r.k === "spent") start = vals.fixed || 0;
+      if (!empty && r.k === "free") start = (vals.fixed || 0) + (vals.spent || 0);
+      var row = "";
+      for (var x = 0; x < cols; x++) row += x >= start && x < start + lit ? r.shape : "0";
+      var svg = window.rahvoDM.bitmap([row], { tint: true, ghost: true, ghostShape: { c: "circle", s: "square", t: "triangle", h: "half" }[r.shape], ghostOpacity: ".16", height: "14px" });
+      return '<div class="dmc__row"><span class="dmc__label">' + r.label + "</span>" + svg.replace('class="dm"', 'class="dm dmc__bar" preserveAspectRatio="xMinYMid meet"') +
+        '<span class="dmc__val">' + (el.dataset["v" + i] || "—") + "</span></div>";
+    }).join("");
+  }
+
+  /* Dividers in B: a strip of every shape in its colour. */
+  function renderRule(el) {
+    var seq = el.dataset.dmRule || "scdthbqrv", row = "";
+    for (var x = 0; x < 72; x++) row += seq[x % seq.length];
+    el.innerHTML = window.rahvoDM.bitmap([row], { tint: true, height: "10px" });
+  }
 
   /* Amounts. en-IE grouping in the mockups; the app follows the user's locale. */
   function renderFigure(el) {
@@ -1047,6 +1480,9 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
         (dec ? '<span class="figure__dec">' + dec + "</span>" : "");
     }
   }
+
+  /* Titles in B: each letter takes the next shape, so a word shows the set. */
+  var TITLE_SHAPES = ["square", "circle", "diamond", "triangle"];
 
   function syncThemeRadios() {
     var t = root.getAttribute("data-theme") || "system";
@@ -1090,12 +1526,18 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
         return '<div class="swatch"><i style="background:var(' + name + ')"></i><span><b>' + name + "</b><br>" + v + "</span></div>";
       }).join("");
     });
+    document.querySelectorAll("[data-logo-opt]").forEach(function (el) { el.innerHTML = logoOption(el.dataset.logoOpt); });
     // Icons and logos again: mirrored specimens contain new placeholders
     document.querySelectorAll("[data-icon]").forEach(function (el) { el.innerHTML = icon(el.dataset.icon, el.dataset.iconClass); });
     document.querySelectorAll("[data-logo]").forEach(function (el) { el.innerHTML = window.rahvoLogo(el.dataset.logo === "lg"); });
     // Dot-matrix specimens: data-dm-sample="TEXT" data-dm-shape="diamond"
     document.querySelectorAll("[data-dm-sample]").forEach(function (el) {
-      el.innerHTML = window.rahvoDM.svg(el.dataset.dmSample, { shape: el.dataset.dmShape || "square", ghost: el.hasAttribute("data-dm-ghost"), height: el.dataset.dmHeight || "32px" });
+      el.innerHTML = window.rahvoDM.svg(el.dataset.dmSample, { shape: el.dataset.dmShape || "square", glyphShapes: TITLE_SHAPES, ghost: el.hasAttribute("data-dm-ghost"), tint: el.hasAttribute("data-dm-tint"), height: el.dataset.dmHeight || "32px" });
+    });
+    // One cell, in its colour: data-dm-cell="half"
+    document.querySelectorAll("[data-dm-cell]").forEach(function (el) {
+      var sh = el.dataset.dmCell;
+      el.innerHTML = '<svg class="dm" viewBox="0 0 1 1" style="height:22px;width:22px" aria-hidden="true">' + window.rahvoDM.cell(sh, 0, 0, window.rahvoDM.tint[sh]) + "</svg>";
     });
 
     // Figures: <span class="figure" data-amount="-1234.5" data-sign="always">
@@ -1104,7 +1546,7 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
     if (dir === "b") document.querySelectorAll("[data-dm]").forEach(function (el) {
       var t = el.getAttribute("data-dm") || el.textContent.trim();
       el.innerHTML = '<span class="sr-only">' + el.textContent.trim() + "</span>" +
-        window.rahvoDM.svg(t, { shape: el.dataset.dmShape || "square", ghost: el.hasAttribute("data-dm-ghost"), height: el.dataset.dmHeight || "1em" });
+        window.rahvoDM.svg(t, { shape: el.dataset.dmShape || "perglyph", glyphShapes: TITLE_SHAPES, ghost: el.hasAttribute("data-dm-ghost"), height: el.dataset.dmHeight || "1em" });
     });
 
     // Keep the direction when moving between screens
@@ -1118,8 +1560,10 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
     // Empty-state art for B: small compositions of mixed shapes
     document.querySelectorAll("[data-dm-art]").forEach(function (el) {
       var art = ART[el.dataset.dmArt];
-      if (art) el.innerHTML = window.rahvoDM.bitmap(art, { shape: "mix", ghost: true, height: el.dataset.dmHeight || "84px" });
+      if (art) el.innerHTML = window.rahvoDM.bitmap(art, { shape: "core", ghost: true, tint: true, height: el.dataset.dmHeight || "84px" });
     });
+    document.querySelectorAll("[data-dm-cascade]").forEach(renderCascade);
+    document.querySelectorAll("[data-dm-rule]").forEach(renderRule);
     document.querySelectorAll("form[data-next]").forEach(function (f) { f.dataset.next += "?d=" + dir; });
 
     // Forms move to the next screen (no validation in the mockup)
@@ -1189,38 +1633,49 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
       <span class="only-a">Direction A · Vuo</span>
       <span class="only-b">Direction B · Piste</span>
     </h1>
-    <p class="lead only-a">Vuo is Finnish for "flow", the second half of the name. This direction is calm and legible, with numbers first: one deep teal, the system typeface with tabular figures, soft rounded surfaces. It stays out of the way so the amounts do the talking.</p>
-    <p class="lead only-b">Piste is Finnish for "point" or "dot". This is the minimal direction: ink on paper, or on true black, with one cobalt accent. Figures and titles are set in a dot-matrix whose cells are squares, circles, diamonds and triangles. The shapes also carry meaning: ■ fine, ▲ attention, ◆ wrong.</p>
+    <p class="lead only-a">Vuo is Finnish for "flow", the second half of the name. Redrawn after the first review, it now takes the oldest interface for money as its model: the ledger. Warm paper and dark-brown ink, one oxblood for Rahvo, a marigold highlighter for the one figure that matters. Titles and figures are set in a book serif. Sections are ruled, not boxed, and totals get the accountant's double rule.</p>
+    <p class="lead only-b">Piste is Finnish for "point" or "dot". Redrawn after the first review with more colour, and with shapes that work across the whole interface. Ink on paper, or on true black, plus five signal colours, each tied to one shape: ● green, ■ blue, ▲ orange, ◗ yellow, ◆ red. Figures and titles are set in a matrix of those shapes, and so are the charts, icons, dividers and empty states.</p>
     <p class="small muted" style="margin-top: 12px">Each specimen is shown in the light and the dark theme. The switch at the top right swaps direction and theme.</p>
   </header>
 
   <section>
     <h2>Logo</h2>
-    <p class="intro only-a">A rounded square with two waves, money flowing in and out, and a point that stays: what is free. The wordmark is lowercase and set tight.</p>
-    <p class="intro only-b">The wordmark in the matrix, one shape per letter: R square, A circle, H diamond, V triangle, O square. The same five letters show the full set of shapes. No separate symbol: on its own (as an app icon), the matrix "R" stands for it.</p>
-    <div class="duo" data-mirror><div class="row" style="gap: 32px; flex-wrap: wrap"><span data-logo="lg"></span><span data-logo></span></div></div>
+    <p class="intro">Four options to compare, the same in both directions; only the colours follow the direction. Number 1 is the current logo, kept as it is. Numbers 2 to 4 are new, each shown as the app icon, the favicon (16 px) and the logo with the name. The logo and the direction can be picked separately.</p>
+    <div class="duo" data-mirror>
+      <div class="lg-grid">
+        <div data-logo-opt="current"></div>
+        <div data-logo-opt="cascade"></div>
+        <div data-logo-opt="shapes"></div>
+        <div data-logo-opt="coin"></div>
+      </div>
+    </div>
   </section>
 
   <section>
     <h2>Colour</h2>
-    <p class="intro only-a">Neutrals with a hint of green, so the teal belongs. Red is kept for figures that are wrong for you: spending is not an error, so money out is plain ink.</p>
-    <p class="intro only-b">Almost no colour. Cobalt marks Rahvo and money coming in; burnt orange marks a wrong figure; amber marks attention. Everything else is ink. Dark mode is true black: cheap on OLED phones, and the matrix glows on it.</p>
-    <div class="duo" data-mirror><div class="swatches" data-swatches="--bg --surface --surface-2 --line --ink --ink-2 --ink-3 --brand --brand-soft --pos --neg --warn"></div></div>
+    <p class="intro only-a">Paper, not white: a warm off-white page and dark-brown ink, so the screen reads like print. Oxblood marks Rahvo (buttons, links, the current place). Marigold is a highlighter, used once a screen, behind the figure that matters. Green and vermilion only when a sign matters; spending is not an error, so money out is plain ink. On wide screens the navigation sits on a dark spine. The dark theme is the same book at night: a deep brown page, rose instead of oxblood.</p>
+    <p class="intro only-b">Ink and paper (true black in the dark theme, cheap on OLED phones), plus five signal colours. Each colour belongs to a shape, and the pair means the same thing everywhere. Colour comes in solid blocks, such as the yellow "Free now" card and the banners, never as tints or gradients. Text on a coloured block is ink or white, whichever reads better.</p>
+    <div class="duo" data-mirror>
+      <div class="swatches only-a" data-swatches="--bg --surface --surface-2 --line --ink --ink-2 --ink-3 --brand --brand-soft --accent --spine --pos --neg --warn"></div>
+      <div class="swatches only-b" data-swatches="--bg --surface --line --ink --ink-2 --ink-3 --c-green --c-blue --c-orange --c-yellow --c-red"></div>
+    </div>
   </section>
 
   <section>
     <h2>Type</h2>
-    <p class="intro only-a">The system typeface (Roboto on Android, San Francisco on Apple devices, Segoe on Windows): nothing to download, and it opens instantly (VISION 6). Every figure uses tabular numerals.</p>
-    <p class="intro only-b">Three voices. The <b>matrix</b> sets figures and titles, drawn as inline SVG by <code>assets/dotmatrix.js</code>, with no font file. <b>Monospace capitals</b> for labels, chips and buttons. The <b>system sans</b> for anything read as a sentence. Body text is never set in the matrix.</p>
+    <p class="intro only-a">Two voices. A <b>book serif</b> for titles, figures and labels: the one each platform ships (Noto Serif on Android, New York or Iowan on Apple devices, Georgia elsewhere), so nothing is downloaded and the app still opens instantly (VISION 6). Labels are set in italic, sentence case, like ledger headings. The <b>system sans</b> is for working text: rows, fields and buttons. Every figure uses lining, tabular numerals.</p>
+    <p class="intro only-b">Three voices. The <b>matrix</b> sets figures and titles, drawn as inline SVG by <code>assets/dotmatrix.js</code>, with no font file. In titles each letter takes the next shape, so a word shows the set; figures stay in squares, the most legible. <b>Monospace capitals</b> are for labels, chips and buttons. The <b>system sans</b> is for anything read as a sentence. Body text is never set in the matrix.</p>
     <div class="duo" data-mirror>
       <div class="specimen">
         <div class="only-b stack-sm">
           <div class="wrap" style="gap: 16px"><span data-dm-sample="0123456789" data-dm-shape="square"></span></div>
-          <div class="wrap" style="gap: 16px"><span data-dm-sample="ABC" data-dm-shape="square"></span><span data-dm-sample="ABC" data-dm-shape="circle"></span><span data-dm-sample="ABC" data-dm-shape="diamond"></span><span data-dm-sample="ABC" data-dm-shape="triangle"></span></div>
-          <div><span data-dm-sample="MONTH" data-dm-shape="mix" data-dm-ghost data-dm-height="40px"></span></div>
-          <p class="caption">Square for figures, so they stay crisp at small sizes. Circle, diamond and triangle for titles and art. "Mix" for decoration only.</p>
+          <div class="wrap" style="gap: 16px"><span data-dm-sample="ABC" data-dm-shape="square"></span><span data-dm-sample="ABC" data-dm-shape="circle"></span><span data-dm-sample="ABC" data-dm-shape="diamond"></span><span data-dm-sample="ABC" data-dm-shape="triangle"></span><span data-dm-sample="ABC" data-dm-shape="half"></span><span data-dm-sample="ABC" data-dm-shape="ring"></span><span data-dm-sample="ABC" data-dm-shape="bar"></span></div>
+          <div><span data-dm-sample="REVIEW" data-dm-shape="perglyph" data-dm-height="40px"></span></div>
+          <div><span data-dm-sample="MONTH" data-dm-shape="mix" data-dm-ghost data-dm-tint data-dm-height="40px"></span></div>
+          <p class="caption">Squares for figures, so they stay crisp at small sizes. One shape per letter for titles. All shapes, in colour, for art only.</p>
         </div>
-        <div class="scale-row only-a"><code>44 · hero</code><span style="font-size: var(--t-3xl); font-weight: 680; letter-spacing: -.02em">1,234</span></div>
+        <div class="scale-row only-a"><code>56 · hero</code><span class="figure figure--hero" data-amount="1234"></span></div>
+        <div class="scale-row only-a"><code>16 · label</code><p class="overline">Free now</p></div>
         <div class="scale-row"><code>24 · title</code><h1>Transactions</h1></div>
         <div class="scale-row"><code>20 · section</code><h2>Bank connections</h2></div>
         <div class="scale-row"><code>16 · body</code><p>Money moving between your own accounts is a transfer.</p></div>
@@ -1254,9 +1709,56 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
     </div>
   </section>
 
+  <section class="only-a">
+    <h2>The ledger</h2>
+    <p class="intro">The signature of this direction. The month's cascade is written the way an accountant would: one line per step with its sign in the margin, a rule under the last line, and the double rule of a total. The same rules organise every screen: a heavy rule opens each section, and sections are numbered.</p>
+    <div class="duo" data-mirror>
+      <div>
+        <dl class="ledger">
+          <div class="ledger__row"><span class="ledger__op"></span><dt>Money in<small>Salary, 27 Nov</small></dt><dd style="color: var(--ink)">2,150.00</dd></div>
+          <div class="ledger__row"><span class="ledger__op">−</span><dt>Fixed costs<small>Rent, bills, savings</small></dt><dd style="color: var(--ink)">1,240.00</dd></div>
+          <div class="ledger__row"><span class="ledger__op">−</span><dt>Spending so far<small>Food, transport and the rest</small></dt><dd style="color: var(--ink)">597.60</dd></div>
+          <div class="ledger__row ledger__row--total"><span class="ledger__op">=</span><dt>Free now</dt><dd>312.40</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="only-b">
+    <h2>Shapes</h2>
+    <p class="intro">Nine cells, one grid. Five shapes have a colour and a meaning; the other four are structure. The same pairs are used in the cascade, in states, in icons and in dividers, so the shape alone says it when the colours can't be told apart (colour blindness, a grey screen, print).</p>
+    <div class="duo" data-mirror>
+      <div class="specimen">
+        <ul class="shape-key">
+          <li><span data-dm-cell="circle"></span><b>Green circle</b><span>Money in · connected</span></li>
+          <li><span data-dm-cell="square"></span><b>Blue square</b><span>Fixed · fine · Rahvo</span></li>
+          <li><span data-dm-cell="triangle"></span><b>Orange triangle</b><span>Spending</span></li>
+          <li><span data-dm-cell="half"></span><b>Yellow half-moon</b><span>Free now · needs attention</span></li>
+          <li><span data-dm-cell="diamond"></span><b>Red diamond</b><span>Wrong · expired · over</span></li>
+          <li><span data-dm-cell="bar"></span><b>Bar</b><span>Transfers · off · rules</span></li>
+          <li><span data-dm-cell="vbar"></span><b>Upright bar</b><span>Columns, sliders</span></li>
+          <li><span data-dm-cell="quarter"></span><b>Quarter</b><span>Corners, art</span></li>
+          <li><span data-dm-cell="ring"></span><b>Ring</b><span>Empty, to come</span></li>
+        </ul>
+        <div>
+          <p class="overline" style="margin-bottom: 12px">The cascade, as a chart</p>
+          <div class="dmc" data-dm-cascade="in:24 fixed:13 spent:7" data-v0="2,150" data-v1="1,240" data-v2="598" data-v3="312"></div>
+        </div>
+        <div>
+          <p class="overline" style="margin-bottom: 12px">Divider</p>
+          <div class="dm-rule" data-dm-rule></div>
+        </div>
+        <div>
+          <p class="overline" style="margin-bottom: 12px">Empty-state art</p>
+          <div class="wrap" style="gap: 24px"><span data-dm-art="bank" data-dm-height="56px"></span><span data-dm-art="list" data-dm-height="56px"></span><span data-dm-art="pair" data-dm-height="56px"></span><span data-dm-art="month" data-dm-height="56px"></span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section>
     <h2>Spacing and shape</h2>
-    <p class="intro">A 4 px grid. Touch targets are at least 48 px. Lists are the main layout and each row is one tap target.<span class="only-a"> Corners: 8 / 12 / 16.</span><span class="only-b"> Corners: 2 / 3 / 4, close to square.</span></p>
+    <p class="intro">A 4 px grid. Touch targets are at least 48 px. Lists are the main layout and each row is one tap target.<span class="only-a"> Corners: square. Sections are ruled, not boxed; no shadows.</span><span class="only-b"> Corners: 2 / 3 / 4, close to square.</span></p>
     <div class="duo" data-mirror>
       <div class="specimen">
         <div class="space-row"><i style="width: 4px"></i>4</div>
@@ -1278,10 +1780,12 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
         <div class="wrap"><button class="btn btn--ghost">Not a transfer</button><button class="btn btn--danger">Sign out</button><button class="btn" disabled>Disabled</button></div>
         <label class="field"><span class="field__label">Email</span><input class="input" value="alex@example.com"></label>
         <label class="field"><span class="field__label">Password</span><input class="input input--error" type="password" value="short"><span class="field__error">At least 12 characters.</span></label>
-        <div class="wrap"><span class="chip chip--ok">Active</span><span class="chip chip--warn">Expiring</span><span class="chip chip--bad">Expired</span><span class="chip">Pending</span><span class="badge">3</span></div>
+        <div class="wrap"><span class="chip chip--ok">Active</span><span class="chip chip--warn">Expiring</span><span class="chip chip--bad">Expired</span><span class="chip">Revoked</span><span class="badge">3</span></div>
         <div class="banner"><span data-icon="info"></span><div>Your salary usually arrives around the 27th.</div></div>
         <div class="banner banner--warn"><span data-icon="info"></span><div>The bank connection expires in 9 days. <a href="#">Renew</a></div></div>
+        <div class="banner banner--bad"><span data-icon="info"></span><div>The bank connection expired. <a href="#">Connect again</a></div></div>
         <div class="row row--between"><div class="seg" role="radiogroup" aria-label="Theme"><label><input type="radio" name="t-demo" checked><span>System</span></label><label><input type="radio" name="t-demo"><span>Light</span></label><label><input type="radio" name="t-demo"><span>Dark</span></label></div><span class="switch"><input type="checkbox" checked aria-label="Demo switch"><span></span></span></div>
+        <div class="card hero"><p class="overline">Free now</p><p style="margin-top: 8px"><span class="figure figure--md figure--hero" data-amount="312.40"></span></p></div>
         <div class="card"><ol class="steps"><li class="is-next"><div><b>Connect a bank</b></div></li><li class="is-locked"><div><b>Confirm your salary</b></div></li></ol></div>
       </div>
     </div>
@@ -1289,8 +1793,8 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
 
   <section>
     <h2>Icons</h2>
-    <p class="intro only-a">Line icons on a 24 grid, 1.75 stroke, round ends. Drawn for Rahvo; any open set in the same weight (Lucide, for instance) can replace them.</p>
-    <p class="intro only-b">Icons drawn in the matrix (7 × 7 cells): the month is the cascade, a stair of bars; review is a diamond, a pair to decide; accounts is a block of cells. They share the grid of the type, so icons and figures line up.</p>
+    <p class="intro only-a">Line icons on a 24 grid, 1.75 stroke, round ends. Drawn for Rahvo; any open set in the same weight (Lucide, for instance) can replace them. On the dark spine they are paper; the current place is marigold.</p>
+    <p class="intro only-b">Icons drawn in the matrix (7 × 7 cells), with the same shapes and colours. The month is the cascade, bars that step down to a yellow half-moon. Transactions are a dot and a bar per row. Review is a red diamond, a pair to decide. Accounts are four blocks, one per shape. Settings are two sliders. In the navigation, only the current place shows its colours; the others are ink.</p>
     <div class="duo" data-mirror>
       <div class="wrap" style="gap: 20px; font-size: 0">
         <span data-icon="month" class="icon-specimen"></span>
