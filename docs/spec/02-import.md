@@ -342,15 +342,104 @@ Two kinds of secret, kept differently:
 
 ### Session data
 
-- Encrypted at rest with **AES-256-GCM**, per value, with a fresh nonce, under
-  a key derived from `RAHVO_SECRET_KEY` (32 random bytes, given as a file like
-  the PEM). The associated data binds each ciphertext to its row (table,
-  column, id), so a value copied to another row does not decrypt.
-- A key id is stored with each value, so the key can be rotated: a new key
-  encrypts, old ones still decrypt, and a command re-encrypts everything.
-- Losing `RAHVO_SECRET_KEY` loses the sessions, not the data: every
-  connection has to be renewed, and all transactions remain.
+Envelope encryption: the values are encrypted with a **data key**, and the
+data key is stored only in wrapped (encrypted) form.
+
+- **Values.** Each secret value is encrypted with **AES-256-GCM** under the
+  data key, with a fresh random nonce. The associated data binds each
+  ciphertext to its row (table, column, id), so a value copied to another row
+  does not decrypt.
+- **Data key.** 32 random bytes, generated once per instance and stored in
+  Postgres only in wrapped form, together with a key id. How it is wrapped is
+  the [post-quantum choice](#post-quantum-protection) below. In the
+  recommended option it is wrapped with AES-256-GCM (AES key wrap) under the
+  **master key**, `RAHVO_SECRET_KEY`: 32 random bytes, given to the server as
+  a file, like the PEM.
+- **Rotation.** A key id is stored with each value. Rotating the master key
+  rewraps only the data key, which is instant. Rotating the data key
+  re-encrypts every value with a command, while old keys still decrypt until
+  it finishes.
+- Losing the master key loses the sessions, not the data: every connection
+  has to be renewed, and all transactions remain.
 - No API response ever includes a session id or `uid`. Logs redact them.
+
+### Post-quantum protection
+
+What a large quantum computer would break, and what it would not:
+
+- **Symmetric encryption holds.** Grover's algorithm at best halves a
+  symmetric key's strength, so AES-256 keeps about 128-bit security, which is
+  out of reach. That is why NSA's CNSA 2.0 suite, the US government's
+  post-quantum profile, keeps **AES-256** as its symmetric cipher.
+  AES-128 would be the weak case. Rahvo uses only 256-bit keys.
+- **Public-key cryptography breaks.** Shor's algorithm breaks RSA, ECDH and
+  X25519. The risk is "harvest now, decrypt later": someone records
+  ciphertext today and decrypts it once a quantum computer exists.
+- **So a post-quantum scheme only matters where Rahvo uses public-key
+  cryptography.** At-rest encryption as described above is all symmetric, and
+  the master key never leaves the server.
+
+Where Rahvo does use public-key cryptography:
+
+| Where | Today | Post-quantum measure |
+|---|---|---|
+| TLS between the app and the server, and between the server and Enable Banking | X25519 key exchange | Hybrid key exchange **X25519MLKEM768** in `rustls` (with the `aws-lc-rs` provider, on by default in recent 0.23 releases; to confirm at implementation). Used only when the other side supports it, otherwise it falls back to classical. This is where "harvest now, decrypt later" is a real risk: the traffic carries the bank data and the session ids. |
+| Backups of the database copied off the server, if Rahvo offers an encrypted backup command | Not specified yet | Encrypt to an **offline recipient key** with a hybrid KEM, ML-KEM-768 + X25519. The private key never touches the server, so a public-key scheme is needed, and it must be post-quantum because backups last for years. |
+| Wrapping the data key on the server | AES-256-GCM under the master key | Optional: the hybrid KEM below |
+| JWT that the server signs for Enable Banking (RS256, RSA) | RSA, chosen by Enable Banking | Not in Rahvo's hands. A forged JWT would need the private key, and it would let someone read data, not decrypt past traffic |
+
+#### Hybrid KEM for the data key (option)
+
+If the operator wants the data key itself wrapped with a post-quantum scheme:
+
+1. The instance has a **hybrid key pair**: ML-KEM-768 (FIPS 203) plus X25519.
+   The private part is the master-key file, holding a 64-byte ML-KEM seed and
+   a 32-byte X25519 secret. The public part is stored in Postgres.
+2. To wrap: encapsulate to both public keys, which gives two shared secrets
+   and two ciphertexts. Combine them as in **X-Wing**
+   (draft-connolly-cfrg-xwing-kem): SHA3-256 over both shared secrets, the
+   X25519 ciphertext, the X25519 public key and a label. The result is the
+   key-encryption key, which wraps the data key with AES-256-GCM. Stored: the
+   ML-KEM ciphertext (1088 B), the X25519 ephemeral key (32 B) and the wrapped
+   data key.
+3. To unwrap at start-up: decapsulate both, combine and unwrap. The data key
+   then stays in memory, as in the symmetric option.
+4. The result stays secure if *either* ML-KEM or X25519 holds. That is the
+   point of a hybrid: ML-KEM is new, X25519 is well studied.
+
+Crates, all in Rust:
+
+| Crate | Use | Maturity |
+|---|---|---|
+| `aws-lc-rs` (1.x) | ML-KEM-768, X25519, AES-256-GCM, HKDF, SHA3, in one library | Rust bindings to AWS-LC, the FIPS-validated library AWS maintains. Also the default crypto provider of `rustls`, so the TLS row above pulls it in anyway. Builds C code: it needs a C compiler and, on some targets, CMake |
+| `ml-kem` (RustCrypto, 0.3) + `x25519-dalek` (3.x) + `x-wing` (0.1) | The same in pure Rust | `x25519-dalek` is long established. `ml-kem` is pre-1.0 and not independently audited. `x-wing` follows a draft that is not yet an RFC |
+
+Recommended pick, if this option is chosen: **`aws-lc-rs`**, with the X-Wing
+combiner written in Rahvo and tested against the draft's test vectors.
+
+**What it protects beyond AES-256 alone: in practice, nothing for this use.**
+The server needs the data key for every sync, so the private key of the
+hybrid pair lives on the same server as the symmetric master key would. An
+attacker who has the server has either one. An attacker who has only the
+database has neither, and AES-256 already resists a quantum attacker. The
+hybrid KEM only starts to protect something when the private key is kept
+**somewhere else**, such as offline for backups, or in a separate process or
+hardware module that the database alone cannot reach. That is why it is
+recommended for backups and not required for the data key.
+
+**What it costs:**
+
+- **Complexity.** A key pair instead of one random file. A combiner that must
+  be exactly right, because a wrong combiner silently loses the hybrid
+  guarantee. Test vectors in CI. More to explain to self-hosters who rotate
+  keys or restore backups.
+- **Dependencies.** `aws-lc-rs` adds a C build step to the server. That is
+  harmless in Docker, but heavier for anyone who builds from source. The
+  pure-Rust path relies on pre-1.0 crates and a draft.
+- **Performance.** Negligible. Encapsulating and decapsulating ML-KEM-768
+  takes tens of microseconds, and the data key is unwrapped once at start-up,
+  not once per value. Each wrapped key costs about 1.1 KB more, once per key
+  rather than per value. A bank API call takes hundreds of milliseconds.
 
 ### Restricted mode
 
@@ -415,3 +504,10 @@ spec changes if another is chosen.
 9. **Where the secret key lives.** **A file given to the server (Docker
    secret)** — or an environment variable, simpler but easier to leak through
    process listings and logs.
+10. **Post-quantum protection** ([details](#post-quantum-protection)).
+    **(a) AES-256-GCM envelope at rest, plus hybrid X25519MLKEM768 in TLS,
+    plus a hybrid ML-KEM-768 + X25519 KEM for off-server backups** — or
+    (b) as (a), and also wrap the data key with the hybrid KEM on the server,
+    at the costs listed, with no practical gain while the key lives on the
+    same server — or (c) AES-256-GCM only, with no post-quantum measure in
+    TLS or backups.
