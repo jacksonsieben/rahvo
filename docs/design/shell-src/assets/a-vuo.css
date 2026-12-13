@@ -1,41 +1,269 @@
 /*
- * Direction A — "Vuo" (flow). Calm, legible, numbers first.
- * Tokens only: the components in base.css are drawn for this direction.
+ * Direction A — "Vuo" (flow). Redrawn after the first review: the first
+ * version (teal, soft rounded cards) read as a generic template.
+ *
+ * The idea now is a ledger, the oldest interface for money:
+ * - Warm paper and dark-brown ink, not white and grey. One deep oxblood
+ *   for Rahvo, a marigold highlighter for the one figure that matters.
+ * - A serif with real character for titles and figures (the platform's own
+ *   book serif: Noto Serif on Android, New York / Iowan on Apple, Georgia
+ *   elsewhere; nothing to download). Sans only for small working text.
+ * - Ruled sections instead of floating cards: a heavy rule on top, a number,
+ *   a title. Totals get the accountant's double rule.
+ * - The navigation is a dark spine on wide screens, a ruled tab bar on phones.
+ * - Square corners, no shadows, no gradients.
  */
 
 :root:where(:not([data-dir="b"])) {
-  /* Surfaces */
-  --bg:         light-dark(#f4f6f5, #0c1211);
-  --surface:    light-dark(#ffffff, #141b1a);
-  --surface-2:  light-dark(#edf1ef, #1b2422);
-  --line:       light-dark(#dde3e0, #27322f);
+  /* Paper and ink */
+  --bg:         light-dark(#f1ebe0, #16110e);
+  --surface:    light-dark(#f8f4ec, #1e1814);
+  --surface-2:  light-dark(#e8e0d2, #2a221c);
+  --line:       light-dark(#d6cbb8, #3a2f27);
+  --rule:       light-dark(#221b16, #f1e7da);   /* the heavy rule above a section */
 
-  /* Text */
-  --ink:        light-dark(#13201d, #e6ecea);
-  --ink-2:      light-dark(#4e5b57, #a3b0ac);
-  --ink-3:      light-dark(#77847f, #74827d);
+  --ink:        light-dark(#221b16, #f1e7da);
+  --ink-2:      light-dark(#5e5248, #bfaf9e);
+  --ink-3:      light-dark(#8a7d70, #8d7e70);
 
-  /* Brand: "vuo", the flow. A deep teal, calm, not a bank blue. */
-  --brand:      light-dark(#0e6b62, #55c2b3);
-  --brand-ink:  light-dark(#ffffff, #04201c);
-  --brand-soft: light-dark(#ddf0ec, #123631);
+  /* Oxblood: Rahvo's colour. Rose on the dark page. */
+  --brand:      light-dark(#6e1f3b, #e39ab0);
+  --brand-ink:  light-dark(#fff6ec, #2a0c17);
+  --brand-soft: light-dark(#ead3d6, #3a1a25);
 
-  /* Meaning. Used for money only when the sign matters (see Numbers). */
-  --pos:        light-dark(#17794a, #5bcb8c);
-  --pos-soft:   light-dark(#e1f3e8, #10301f);
-  --neg:        light-dark(#b42318, #ff8b7e);
-  --neg-soft:   light-dark(#fde7e4, #3a1714);
-  --warn:       light-dark(#8a5a00, #e9b949);
-  --warn-soft:  light-dark(#fdf1d8, #2e2410);
+  /* Marigold: the highlighter. Only behind the figure the screen is about. */
+  --accent:     light-dark(#f2c14e, #e9b949);
+  --accent-ink: #221b16;
+
+  /* The spine: navigation on tablets and desktop */
+  --spine:      light-dark(#2a1f1a, #0e0a08);
+  --spine-ink:  #efe4d4;
+  --spine-ink-2:#a8988a;
+
+  /* Meaning. Money out stays ink; colour only when the sign matters. */
+  --pos:        light-dark(#3f6b2a, #9cc46b);
+  --pos-soft:   light-dark(#dfe6cf, #233019);
+  --neg:        light-dark(#b3361c, #ff8a65);
+  --neg-soft:   light-dark(#f2d6cb, #3a1a12);
+  --warn:       light-dark(#8a5800, #e9b949);
+  --warn-soft:  light-dark(#f3e2b8, #33270f);
 
   --focus:      var(--brand);
-  --scrim:      light-dark(rgb(19 32 29 / .40), rgb(0 0 0 / .60));
-  --shadow:     light-dark(0 1px 2px rgb(19 32 29 / .06), 0 1px 2px rgb(0 0 0 / .4));
-  --shadow-lg:  light-dark(0 12px 32px rgb(19 32 29 / .16), 0 12px 32px rgb(0 0 0 / .5));
+  --scrim:      light-dark(rgb(34 27 22 / .45), rgb(0 0 0 / .65));
+  --shadow:     none;
+  --shadow-lg:  0 0 0 1px var(--rule);
 
-  /* Type: the system stack. Nothing to download, opens instantly (VISION 6).
-     Every figure uses tabular numerals so columns of amounts line up. */
+  /* Logo options: shapes on the page, and on the app-icon tile */
+  --m1: var(--brand); --m2: var(--ink); --m3: light-dark(#d08a00, #e9b949);
+  --tile: var(--brand); --tile-m1: var(--brand-ink); --tile-m2: var(--brand-ink); --tile-m3: var(--accent);
+
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Iowan Old Style", "New York", ui-serif, "Noto Serif", Charter, "Bitstream Charter", Georgia, Cambria, serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, monospace;
+
+  --r-sm: 0; --r-md: 2px; --r-lg: 0;
   --dm-shape: none;
 }
+
+/* ------------------------------------------------------------------- type */
+:where(:root:not([data-dir="b"])) h1,
+:where(:root:not([data-dir="b"])) h2,
+:where(:root:not([data-dir="b"])) .topbar__title,
+:where(:root:not([data-dir="b"])) .figure,
+:where(:root:not([data-dir="b"])) .amount,
+:where(:root:not([data-dir="b"])) .steps li::before,
+:where(:root:not([data-dir="b"])) .lrow__lead,
+:where(:root:not([data-dir="b"])) .avatar {
+  font-family: var(--font-display);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+:where(:root:not([data-dir="b"])) h1 { font-weight: 500; letter-spacing: -0.015em; }
+:where(:root:not([data-dir="b"])) h2 { font-weight: 600; letter-spacing: -0.005em; }
+:where(:root:not([data-dir="b"])) .topbar__title { font-size: 2rem; font-weight: 500; letter-spacing: -0.02em; line-height: 1.1; }
+:where(:root:not([data-dir="b"])) .topbar__sub { font-family: var(--font-display); font-style: italic; font-size: 1rem; }
+@media (min-width: 720px) {
+  :where(:root:not([data-dir="b"])) .topbar__title { font-size: 2.75rem; }
+}
+
+/* Labels: italic serif, sentence case. Reads like a ledger heading, not a UI tag. */
+:where(:root:not([data-dir="b"])) .overline {
+  font-family: var(--font-display); font-style: italic; font-weight: 400;
+  font-size: 1rem; letter-spacing: 0; text-transform: none; color: var(--ink-2);
+}
+:where(:root:not([data-dir="b"])) .caption { font-variant-numeric: tabular-nums; letter-spacing: .04em; text-transform: uppercase; font-size: 11px; font-weight: 600; }
+:where(:root:not([data-dir="b"])) a { color: var(--brand); text-decoration-thickness: 1px; }
+
+/* --------------------------------------------------------------- numbers */
+:where(:root:not([data-dir="b"])) .figure { font-size: 3.5rem; font-weight: 500; letter-spacing: -0.03em; }
+:where(:root:not([data-dir="b"])) .figure__cur { font-weight: 400; font-style: italic; color: var(--ink-2); }
+:where(:root:not([data-dir="b"])) .figure__dec { font-weight: 400; color: var(--ink-2); font-size: .42em; align-self: flex-start; margin-top: .14em; margin-left: .06em; }
+:where(:root:not([data-dir="b"])) .figure--md { font-size: 2.25rem; }
+:where(:root:not([data-dir="b"])) .figure--sm { font-size: 1.5rem; }
+:where(:root:not([data-dir="b"])) .figure--empty { color: var(--ink-3); }
+/* The one figure that matters on a screen: marigold highlighter, a hard band */
+:where(:root:not([data-dir="b"])) .figure--hero .figure__int {
+  background: linear-gradient(transparent 58%, var(--accent) 58%, var(--accent) 92%, transparent 92%);
+  padding: 0 .08em; margin: 0 -.04em; color: var(--accent-ink);
+}
+/* Before there is a figure: a blank on the line, waiting to be filled in */
+:where(:root:not([data-dir="b"])) .figure--hero.figure--empty .figure__int {
+  background: none; color: transparent; min-width: 3.2em; border-bottom: 5px solid var(--accent); padding: 0; margin: 0; height: .9em;
+}
+:where(:root:not([data-dir="b"])) .amount { font-size: 1.0625rem; font-weight: 500; }
+
+/* -------------------------------------------- sections instead of cards */
+:where(:root:not([data-dir="b"])) .content { counter-reset: sec; }
+:where(:root:not([data-dir="b"])) .card {
+  background: transparent; border: 0; border-top: 2px solid var(--rule); border-radius: 0;
+  padding: var(--s-4) 0 0;
+}
+:where(:root:not([data-dir="b"])) .card--flush { padding: 0; }
+:where(:root:not([data-dir="b"])) .lrow { padding-inline: 0; }
+:where(:root:not([data-dir="b"])) a.lrow:hover, :where(:root:not([data-dir="b"])) button.lrow:hover { background: var(--surface-2); box-shadow: -8px 0 0 var(--surface-2), 8px 0 0 var(--surface-2); }
+:where(:root:not([data-dir="b"])) .card__head { padding-inline: 0; }
+
+/* Section titles carry a number, like the chapters of a ledger */
+:where(:root:not([data-dir="b"])) .section-title { align-items: baseline; justify-content: flex-start; gap: var(--s-3); padding: 0 0 var(--s-2); }
+:where(:root:not([data-dir="b"])) .section-title h2 { font-size: 1.375rem; }
+:where(:root:not([data-dir="b"])) .section-title h2::before {
+  counter-increment: sec; content: counter(sec, decimal-leading-zero);
+  font: 600 11px/1 var(--font); letter-spacing: .08em; color: var(--brand);
+  vertical-align: .45em; margin-right: 10px;
+}
+:where(:root:not([data-dir="b"])) .section-title .caption { margin-left: auto; }
+
+:where(:root:not([data-dir="b"])) .lrow__lead {
+  border-radius: 50%; background: transparent; border: 1px solid var(--ink-3);
+  font-style: italic; font-weight: 500; font-size: 15px; color: var(--ink);
+}
+:where(:root:not([data-dir="b"])) .lrow__title { font-weight: 600; }
+
+/* ---------------------------------------------------------------- ledger
+ * The cascade as an accountant writes it: lines, a rule, a double rule. */
+.ledger { margin: 0; font-variant-numeric: lining-nums tabular-nums; }
+.ledger__row { display: flex; align-items: baseline; gap: var(--s-3); padding: 10px 0; border-bottom: 1px solid var(--line); }
+.ledger__row dt { flex: 1; font-family: var(--font-display); font-size: 1.0625rem; }
+.ledger__row dt small { display: block; font-family: var(--font); font-size: var(--t-sm); color: var(--ink-2); }
+.ledger__row dd { margin: 0; font-family: var(--font-display); font-size: 1.25rem; color: var(--ink-3); min-width: 6ch; text-align: right; }
+.ledger__op { width: 1.2em; font-family: var(--font-display); color: var(--ink-3); }
+.ledger__row--total { border-top: 1px solid var(--rule); border-bottom: 4px double var(--rule); margin-top: -1px; }
+.ledger__row--total dt { font-style: italic; }
+.ledger__row--total dd { color: var(--ink); }
+
+/* --------------------------------------------------------------- buttons */
+:where(:root:not([data-dir="b"])) .btn { border-radius: 2px; font-weight: 650; letter-spacing: .01em; }
+:where(:root:not([data-dir="b"])) .btn--secondary { background: transparent; border: 1.5px solid var(--ink); color: var(--ink); }
+:where(:root:not([data-dir="b"])) .btn--ghost { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+:where(:root:not([data-dir="b"])) .btn--danger { border: 1.5px solid var(--neg); }
+
+:where(:root:not([data-dir="b"])) .input {
+  border-radius: 0; background: var(--surface); border: 1px solid var(--line); border-bottom: 2px solid var(--ink-2);
+}
+:where(:root:not([data-dir="b"])) .input:focus { outline: 0; border-bottom-color: var(--brand); box-shadow: 0 2px 0 var(--brand); }
+:where(:root:not([data-dir="b"])) .icon-btn { border-radius: 2px; }
+
+:where(:root:not([data-dir="b"])) .chip {
+  border-radius: 2px; background: transparent; border: 1px solid currentColor; height: 22px;
+  text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px;
+}
+:where(:root:not([data-dir="b"])) .chip::before { border-radius: 0; width: 5px; height: 5px; }
+:where(:root:not([data-dir="b"])) .chip--warn { color: var(--warn); }
+:where(:root:not([data-dir="b"])) .badge { border-radius: 2px; background: var(--brand); color: var(--brand-ink); }
+
+:where(:root:not([data-dir="b"])) .banner { border-radius: 0; background: var(--surface-2); border-left: 3px solid var(--brand); }
+:where(:root:not([data-dir="b"])) .banner--warn { background: var(--warn-soft); border-left-color: var(--warn); }
+:where(:root:not([data-dir="b"])) .banner--bad { background: var(--neg-soft); border-left-color: var(--neg); }
+
+/* Steps: serif numerals, the next one underlined in marigold */
+:where(:root:not([data-dir="b"])) .steps li::before {
+  background: none; border-radius: 0; width: 28px; height: auto; display: block;
+  font-size: 1.375rem; font-weight: 500; line-height: 1.1; color: var(--ink-3); text-align: left;
+}
+:where(:root:not([data-dir="b"])) .steps li.is-next::before { background: none; color: var(--brand); box-shadow: inset 0 -5px 0 var(--accent); width: auto; padding: 0 4px; margin-right: 6px; height: 1.3em; }
+
+:where(:root:not([data-dir="b"])) .seg { border-radius: 0; background: transparent; border: 1.5px solid var(--ink); padding: 0; gap: 0; }
+:where(:root:not([data-dir="b"])) .seg span { border-radius: 0; }
+:where(:root:not([data-dir="b"])) .seg input:checked + span { background: var(--ink); color: var(--bg); box-shadow: none; }
+
+:where(:root:not([data-dir="b"])) .switch span { border-radius: 2px; }
+:where(:root:not([data-dir="b"])) .switch span::after { border-radius: 1px; }
+
+:where(:root:not([data-dir="b"])) .sheet__panel { border-radius: 0; border-top: 2px solid var(--rule); }
+:where(:root:not([data-dir="b"])) .sheet__grip { border-radius: 0; background: var(--ink-3); }
+@media (min-width: 720px) { :where(:root:not([data-dir="b"])) .sheet__panel { border: 2px solid var(--rule); } }
+
+:where(:root:not([data-dir="b"])) .avatar { border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-style: italic; font-weight: 600; }
+
+/* ------------------------------------------------------------ empty state
+ * Left-aligned, like a page of a notebook not yet written. */
+:where(:root:not([data-dir="b"])) .empty { text-align: left; padding: var(--s-5) 0 var(--s-4); }
+:where(:root:not([data-dir="b"])) .empty__art { margin: 0 0 var(--s-4); width: 96px; height: 64px; color: var(--brand); }
+:where(:root:not([data-dir="b"])) .empty h2 { font-size: 1.75rem; font-weight: 500; letter-spacing: -0.015em; line-height: 1.15; }
+:where(:root:not([data-dir="b"])) .empty p { margin: 0; max-width: 40ch; }
+:where(:root:not([data-dir="b"])) .empty__actions { margin-inline: 0; flex-direction: row; flex-wrap: wrap; max-width: none; align-items: center; }
+
+/* Ledger paper behind the sign-in and the empty states: ruled lines and the red margin */
+:where(:root:not([data-dir="b"])) .auth,
+:where(:root:not([data-dir="b"])) .lattice {
+  background-image:
+    linear-gradient(90deg, transparent 23px, color-mix(in srgb, var(--neg) 45%, transparent) 23px, color-mix(in srgb, var(--neg) 45%, transparent) 24px, transparent 24px),
+    repeating-linear-gradient(transparent 0 31px, var(--line) 31px 32px);
+}
+:where(:root:not([data-dir="b"])) .lattice { padding-left: 40px; background-color: transparent; }
+:where(:root:not([data-dir="b"])) .auth { background-color: var(--bg); background-position: 0 0, 0 12px; }
+:where(:root:not([data-dir="b"])) .auth__box { background: var(--bg); padding: var(--s-5) var(--s-4); border-top: 2px solid var(--rule); }
+@media (min-width: 720px) { :where(:root:not([data-dir="b"])) .auth__box { padding: var(--s-6); border: 2px solid var(--rule); } }
+:where(:root:not([data-dir="b"])) .auth__head h1 { font-size: 2.5rem; line-height: 1.05; }
+:where(:root:not([data-dir="b"])) .server-pill { border-radius: 2px; background: transparent; border: 1px solid var(--line); }
+
+/* ------------------------------------------------------------- navigation */
+:where(:root:not([data-dir="b"])) .topbar { background: color-mix(in srgb, var(--bg) 92%, transparent); }
+@media (min-width: 720px) {
+  :where(:root:not([data-dir="b"])) .topbar { background: transparent; border-bottom: 0; }
+}
+/* Phones: a ruled tab bar. The current place is marked by a bar on the rule. */
+:where(:root:not([data-dir="b"])) .nav { background: var(--bg); border-top: 2px solid var(--rule); }
+:where(:root:not([data-dir="b"])) .nav__item { position: relative; font-weight: 600; }
+:where(:root:not([data-dir="b"])) .nav__icon { border-radius: 0; height: 26px; }
+:where(:root:not([data-dir="b"])) .nav__item[aria-current="page"] { color: var(--brand); }
+:where(:root:not([data-dir="b"])) .nav__item[aria-current="page"] .nav__icon { background: none; color: var(--brand); }
+:where(:root:not([data-dir="b"])) .nav__item[aria-current="page"]::before {
+  content: ""; position: absolute; top: -2px; left: 22%; right: 22%; height: 5px; background: var(--brand);
+}
+/* Tablets and desktop: a dark spine, paper text, the current place in marigold */
+@media (min-width: 720px) {
+  :where(:root:not([data-dir="b"])) .nav { background: var(--spine); color: var(--spine-ink); border: 0; }
+  :where(:root:not([data-dir="b"])) .nav__item { color: var(--spine-ink-2); }
+  :where(:root:not([data-dir="b"])) .nav__item:hover { color: var(--spine-ink); }
+  :where(:root:not([data-dir="b"])) .nav__item[aria-current="page"],
+  :where(:root:not([data-dir="b"])) .nav__item[aria-current="page"] .nav__icon { color: var(--accent); }
+  :where(:root:not([data-dir="b"])) .nav__item[aria-current="page"]::before { top: 6px; bottom: 6px; left: 0; right: auto; width: 4px; height: auto; background: var(--accent); }
+  :where(:root:not([data-dir="b"])) .nav__logo .logo { color: var(--spine-ink); }
+  :where(:root:not([data-dir="b"])) .nav__logo .logo__mark rect { fill: var(--accent); }
+  :where(:root:not([data-dir="b"])) .nav__logo .logo__mark path { stroke: var(--accent-ink); }
+  :where(:root:not([data-dir="b"])) .nav__logo .logo__mark circle { fill: var(--accent-ink); }
+}
+@media (min-width: 1100px) {
+  :where(:root:not([data-dir="b"])) .nav__item { border-radius: 0; font-family: var(--font-display); font-size: 1.0625rem; font-weight: 500; }
+  :where(:root:not([data-dir="b"])) .nav__item:hover { background: rgb(255 255 255 / .06); }
+  :where(:root:not([data-dir="b"])) .nav__item[aria-current="page"] { background: rgb(255 255 255 / .07); color: var(--accent); font-style: italic; }
+  :where(:root:not([data-dir="b"])) .nav__item[aria-current="page"]::before { left: calc(-1 * var(--s-3)); }
+  :where(:root:not([data-dir="b"])) .nav__user { border-top-color: rgb(255 255 255 / .14); }
+  :where(:root:not([data-dir="b"])) .nav__user .muted { color: var(--spine-ink-2); }
+}
+
+:where(:root:not([data-dir="b"])) .logo__word { font-family: var(--font-display); font-weight: 600; letter-spacing: -0.02em; }
+
+/* ------------------------------------------------------- foundations pages */
+:where(:root:not([data-dir="b"])) .doc h1 { font-size: 3rem; line-height: 1.05; }
+:where(:root:not([data-dir="b"])) .doc > section { border-top: 2px solid var(--rule); padding-top: var(--s-4); counter-increment: sec; }
+:where(:root:not([data-dir="b"])) .doc { counter-reset: sec; }
+:where(:root:not([data-dir="b"])) .doc > section > h2 { font-size: 1.75rem; font-weight: 500; }
+:where(:root:not([data-dir="b"])) .doc > section > h2::before {
+  content: counter(sec, decimal-leading-zero); font: 600 12px/1 var(--font); letter-spacing: .08em;
+  color: var(--brand); vertical-align: .6em; margin-right: 12px;
+}
+:where(:root:not([data-dir="b"])) .panel { border-radius: 0; }
+:where(:root:not([data-dir="b"])) .swatch { border-radius: 0; }
+:where(:root:not([data-dir="b"])) .dir { border-radius: 0; }
+:where(:root:not([data-dir="b"])) .phone { border-radius: 20px; }
