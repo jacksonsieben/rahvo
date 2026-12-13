@@ -1,0 +1,9 @@
+//! Rahvo's domain rules ([spec 01](../../../docs/spec/01-domain.md)).
+//!
+//! Pure functions and types only: no database, network, file or clock access and
+//! no async runtime, so the same rules run in the API and inside the Tauri app
+//! ([ADR 0001](../../../docs/adr/0001-stack.md)). Anything that needs I/O lives in
+//! the crate that calls these.
+
+pub mod annotation;
+pub mod flow;

@@ -1,0 +1,41 @@
+//! The API without a database: routing and the JSON error shape.
+
+mod common;
+
+use std::time::Duration;
+
+use axum::http::{Method, StatusCode};
+use common::{assert_error, send};
+use rahvo_api::{AppState, app};
+use sqlx::postgres::PgPoolOptions;
+
+/// A pool that never reaches a database: port 1 on loopback refuses connections.
+fn unreachable_db() -> AppState {
+    let pool = PgPoolOptions::new()
+        .acquire_timeout(Duration::from_millis(500))
+        .connect_lazy("postgres://rahvo:rahvo@127.0.0.1:1/rahvo")
+        .unwrap();
+    AppState { pool }
+}
+
+#[tokio::test]
+async fn unknown_route_is_a_json_404() {
+    let (status, body) = send(app(unreachable_db()), Method::GET, "/nope").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_error(&body, "not_found");
+    assert_eq!(body["error"]["message"], "No route for GET /nope");
+}
+
+#[tokio::test]
+async fn wrong_method_is_a_json_405() {
+    let (status, body) = send(app(unreachable_db()), Method::POST, "/health").await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    assert_error(&body, "method_not_allowed");
+}
+
+#[tokio::test]
+async fn health_without_database_is_a_json_503() {
+    let (status, body) = send(app(unreachable_db()), Method::GET, "/health").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_error(&body, "unavailable");
+}

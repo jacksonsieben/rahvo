@@ -1,0 +1,19 @@
+[package]
+name = "rahvo-domain"
+description = "Rahvo's domain rules: pure, no I/O, shared by the API and the app"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# No I/O here: no database, network or file access, and no async runtime, so the
+# crate also builds inside the Tauri app (ADR 0001).
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true
