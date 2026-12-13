@@ -15,7 +15,7 @@ fn unreachable_db() -> AppState {
         .acquire_timeout(Duration::from_millis(500))
         .connect_lazy("postgres://rahvo:rahvo@127.0.0.1:1/rahvo")
         .unwrap();
-    AppState { pool }
+    AppState::new(pool)
 }
 
 #[tokio::test]

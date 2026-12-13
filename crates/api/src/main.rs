@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use rahvo_api::{AppState, MIGRATOR, app, config::Config};
+use rahvo_api::{AppState, MIGRATOR, app, config::Config, web};
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
 
@@ -20,6 +20,15 @@ async fn main() {
 
 async fn run() -> Result<(), String> {
     let config = Config::from_env()?;
+    if let Some(dir) = &config.web_dir {
+        if !web::is_app_dir(dir) {
+            return Err(format!(
+                "RAHVO_WEB_DIR has no index.html: {}",
+                dir.display()
+            ));
+        }
+        tracing::info!("serving the app from {}", dir.display());
+    }
 
     let pool = PgPoolOptions::new()
         .max_connections(10)
@@ -37,10 +46,16 @@ async fn run() -> Result<(), String> {
         .map_err(|error| format!("cannot listen on {}: {error}", config.listen))?;
     tracing::info!("listening on {}", config.listen);
 
-    axum::serve(listener, app(AppState { pool }))
-        .with_graceful_shutdown(shutdown())
-        .await
-        .map_err(|error| format!("server error: {error}"))
+    axum::serve(
+        listener,
+        app(AppState {
+            pool,
+            web_dir: config.web_dir,
+        }),
+    )
+    .with_graceful_shutdown(shutdown())
+    .await
+    .map_err(|error| format!("server error: {error}"))
 }
 
 /// Ctrl-C, or SIGTERM from `docker compose stop`.
