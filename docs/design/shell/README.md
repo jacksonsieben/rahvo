@@ -10,24 +10,26 @@ Every page here is self-contained: its CSS, JavaScript and images are inlined,
 so it works with no other file. That lets hosts that serve each page in a
 sandbox with a strict Content-Security-Policy (no separate `.css` or `.js`)
 show it. These pages are generated, so don't edit them. The sources are in
-`../shell-src/`. After changing one, rebuild and commit both:
+`design-src/shell/` at the repository root (kept outside `docs/design/`, so
+hosts that show every HTML file there only see these pages). After changing one, rebuild and commit both:
 
 ```
-python3 docs/design/shell-src/build.py
+python3 design-src/shell/build.py
 ```
 
 ## Two directions
 
 | | A · Vuo | B · Piste |
 |---|---|---|
-| Idea | The ledger: paper, ink, ruled sections | A display made of shapes, in colour |
-| Figures | Book serif with tabular numerals, marigold highlighter on the hero | Matrix whose cells are squares, circles, diamonds and triangles (`assets/dotmatrix.js`) |
+| Idea | Serif and spine: cool greys, numbered ruled sections | A display made of shapes, in colour |
+| Figures | Serif with tabular numerals, a marigold bar over the hero | Matrix whose cells are squares, circles, diamonds and triangles (`assets/dotmatrix.js`) |
 | Colour | Oxblood brand, marigold accent, dark spine for the navigation | Ink plus five signal colours, each tied to one shape |
 | Shape | Rules, not cards; square corners | Nine cell shapes in titles, charts, icons, dividers, chips and empty states |
-| Dark | Deep brown | True black |
+| Dark | Deep blue-black | True black |
 
 The logo is chosen apart from the direction: the current one and three new
-options are shown side by side on each Foundations page.
+options in direction B's shape language are shown side by side on each
+Foundations page.
 
 Both directions share the same screens, navigation and flows: only the look
 differs. On any screen, the pill at the top right switches direction (A/B),
@@ -67,8 +69,8 @@ shell/                   generated, self-contained pages (what gets published)
   review.html            empty
   accounts.html          empty, with the "Choose your bank" sheet
   settings.html          profile, theme, format, security, this server, sign out
-shell-src/               sources: the same pages, linking the files below
-  build.py               inlines everything into ../shell/
+../../design-src/shell/  sources (at the repository root): the same pages, linking the files below
+  build.py               inlines everything into docs/design/shell/
   assets/base.css        shared structure, components and app shell
   assets/a-vuo.css       direction A tokens (applies unless <html data-dir="b">)
   assets/b-piste.css     direction B tokens and overrides (<html data-dir="b">)

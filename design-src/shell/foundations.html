@@ -18,14 +18,14 @@
       <span class="only-a">Direction A · Vuo</span>
       <span class="only-b">Direction B · Piste</span>
     </h1>
-    <p class="lead only-a">Vuo is Finnish for "flow", the second half of the name. Redrawn after the first review, it now takes the oldest interface for money as its model: the ledger. Warm paper and dark-brown ink, one oxblood for Rahvo, a marigold highlighter for the one figure that matters. Titles and figures are set in a book serif. Sections are ruled, not boxed, and totals get the accountant's double rule.</p>
-    <p class="lead only-b">Piste is Finnish for "point" or "dot". Redrawn after the first review with more colour, and with shapes that work across the whole interface. Ink on paper, or on true black, plus five signal colours, each tied to one shape: ● green, ■ blue, ▲ orange, ◗ yellow, ◆ red. Figures and titles are set in a matrix of those shapes, and so are the charts, icons, dividers and empty states.</p>
+    <p class="lead only-a">Vuo is Finnish for "flow", the second half of the name. Redrawn twice: the first version read as a template, the second as a notebook. Now: cool greys and a near-black ink, one oxblood for Rahvo, and a marigold bar over the one figure that matters. Titles and figures are set in a serif with character; sections are numbered and ruled, not boxed; on wide screens the navigation sits on a dark spine.</p>
+    <p class="lead only-b">Piste is Finnish for "point" or "dot". Redrawn after the first review with more colour, and with shapes that work across the whole interface. Black on light grey, or on true black, plus five signal colours, each tied to one shape: ● green, ■ blue, ▲ orange, ◗ yellow, ◆ red. Figures and titles are set in a matrix of those shapes, and so are the charts, icons, dividers and empty states.</p>
     <p class="small muted" style="margin-top: 12px">Each specimen is shown in the light and the dark theme. The switch at the top right swaps direction and theme.</p>
   </header>
 
   <section>
     <h2>Logo</h2>
-    <p class="intro">Four options to compare, the same in both directions; only the colours follow the direction. Number 1 is the current logo, kept as it is. Numbers 2 to 4 are new, each shown as the app icon, the favicon (16 px) and the logo with the name. The logo and the direction can be picked separately.</p>
+    <p class="intro">Four options to compare. Number 1 is the current logo, kept as it is. Numbers 2 to 4 are new and speak direction B's language: matrix cells and geometric shapes, each in its colour. Each is shown as the app icon, the favicon (16 px) and the logo with the name. In direction A they take A's colours.</p>
     <div class="duo" data-mirror>
       <div class="lg-grid">
         <div data-logo-opt="current"></div>
@@ -38,8 +38,8 @@
 
   <section>
     <h2>Colour</h2>
-    <p class="intro only-a">Paper, not white: a warm off-white page and dark-brown ink, so the screen reads like print. Oxblood marks Rahvo (buttons, links, the current place). Marigold is a highlighter, used once a screen, behind the figure that matters. Green and vermilion only when a sign matters; spending is not an error, so money out is plain ink. On wide screens the navigation sits on a dark spine. The dark theme is the same book at night: a deep brown page, rose instead of oxblood.</p>
-    <p class="intro only-b">Ink and paper (true black in the dark theme, cheap on OLED phones), plus five signal colours. Each colour belongs to a shape, and the pair means the same thing everywhere. Colour comes in solid blocks, such as the yellow "Free now" card and the banners, never as tints or gradients. Text on a coloured block is ink or white, whichever reads better.</p>
+    <p class="intro only-a">Cool neutral greys and a near-black ink, so the colour that is there carries weight. Oxblood marks Rahvo (buttons, links, the current place). Marigold appears once a screen, as the bar over the figure that matters. Green and red only when a sign matters; spending is not an error, so money out is plain ink. On wide screens the navigation sits on a dark spine. In the dark theme the page goes to a deep blue-black, rose instead of oxblood.</p>
+    <p class="intro only-b">Black and light grey (true black in the dark theme, cheap on OLED phones), plus five signal colours. Each colour belongs to a shape, and the pair means the same thing everywhere. Colour comes in solid blocks, such as the yellow "Free now" card and the banners, never as tints or gradients. Text on a coloured block is ink or white, whichever reads better.</p>
     <div class="duo" data-mirror>
       <div class="swatches only-a" data-swatches="--bg --surface --surface-2 --line --ink --ink-2 --ink-3 --brand --brand-soft --accent --spine --pos --neg --warn"></div>
       <div class="swatches only-b" data-swatches="--bg --surface --line --ink --ink-2 --ink-3 --c-green --c-blue --c-orange --c-yellow --c-red"></div>
@@ -48,7 +48,7 @@
 
   <section>
     <h2>Type</h2>
-    <p class="intro only-a">Two voices. A <b>book serif</b> for titles, figures and labels: the one each platform ships (Noto Serif on Android, New York or Iowan on Apple devices, Georgia elsewhere), so nothing is downloaded and the app still opens instantly (VISION 6). Labels are set in italic, sentence case, like ledger headings. The <b>system sans</b> is for working text: rows, fields and buttons. Every figure uses lining, tabular numerals.</p>
+    <p class="intro only-a">Two voices. A <b>book serif</b> for titles, figures and labels: the one each platform ships (Noto Serif on Android, New York or Iowan on Apple devices, Georgia elsewhere), so nothing is downloaded and the app still opens instantly (VISION 6). Labels are the serif in semibold, sentence case. The <b>system sans</b> is for working text: rows, fields and buttons. Every figure uses lining, tabular numerals.</p>
     <p class="intro only-b">Three voices. The <b>matrix</b> sets figures and titles, drawn as inline SVG by <code>assets/dotmatrix.js</code>, with no font file. In titles each letter takes the next shape, so a word shows the set; figures stay in squares, the most legible. <b>Monospace capitals</b> are for labels, chips and buttons. The <b>system sans</b> is for anything read as a sentence. Body text is never set in the matrix.</p>
     <div class="duo" data-mirror>
       <div class="specimen">
@@ -95,8 +95,8 @@
   </section>
 
   <section class="only-a">
-    <h2>The ledger</h2>
-    <p class="intro">The signature of this direction. The month's cascade is written the way an accountant would: one line per step with its sign in the margin, a rule under the last line, and the double rule of a total. The same rules organise every screen: a heavy rule opens each section, and sections are numbered.</p>
+    <h2>The cascade</h2>
+    <p class="intro">The month's cascade as a column sum: one line per step with its sign in front, a heavy rule over the total. The same rules organise every screen: a heavy rule opens each section, and sections are numbered.</p>
     <div class="duo" data-mirror>
       <div>
         <dl class="ledger">
@@ -178,7 +178,7 @@
 
   <section>
     <h2>Icons</h2>
-    <p class="intro only-a">Line icons on a 24 grid, 1.75 stroke, round ends. Drawn for Rahvo; any open set in the same weight (Lucide, for instance) can replace them. On the dark spine they are paper; the current place is marigold.</p>
+    <p class="intro only-a">Line icons on a 24 grid, 1.75 stroke, round ends. Drawn for Rahvo; any open set in the same weight (Lucide, for instance) can replace them. On the dark spine they are light; the current place is marigold.</p>
     <p class="intro only-b">Icons drawn in the matrix (7 × 7 cells), with the same shapes and colours. The month is the cascade, bars that step down to a yellow half-moon. Transactions are a dot and a bar per row. Review is a red diamond, a pair to decide. Accounts are four blocks, one per shape. Settings are two sliders. In the navigation, only the current place shows its colours; the others are ink.</p>
     <div class="duo" data-mirror>
       <div class="wrap" style="gap: 20px; font-size: 0">
