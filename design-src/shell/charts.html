@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="b" data-force-dir="b">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Charts (direction B)</title>
+<link rel="stylesheet" href="assets/base.css">
+<link rel="stylesheet" href="assets/a-vuo.css">
+<link rel="stylesheet" href="assets/b-piste.css">
+<link rel="stylesheet" href="assets/charts.css">
+<script src="assets/dotmatrix.js"></script>
+<script src="assets/mockup.js"></script>
+<script src="assets/charts.js"></script>
+</head>
+<body>
+<div class="doc">
+  <header>
+    <span data-logo="lg"></span>
+    <h1 style="margin-top: 24px">Charts in direction B</h1>
+    <p class="lead">Ideas for how each kind of chart would look in the matrix, to help pick the direction. These are not screens: where each chart goes is decided with the screens it belongs to. Every chart is made of the same cells as the rest of B, and each shape keeps its meaning: ● money in, ■ fixed costs, ▲ spending, ◗ what is left or needs attention, ◆ over. The data is made up, but it adds up: December, day 13 of 31, €2,150 in.</p>
+    <p class="small muted" style="margin-top: 12px">Hover or tab to a cell to see its value. The switch at the top right changes the theme.</p>
+  </header>
+
+  <div class="ch-grid">
+    <section class="ch-card">
+      <h2>Headline number</h2>
+      <p class="ch-q">How much can I still spend? Not every answer needs a chart: one figure, in the matrix, with one line of context.</p>
+      <div data-chart="headline"></div>
+    </section>
+
+    <section class="ch-card">
+      <h2>Cascade of the month</h2>
+      <p class="ch-q">Where did this month's money go? In, minus fixed, minus spending: what is left, as four rows that step down.</p>
+      <div class="dmc" data-dm-cascade="in:22 fixed:12 spent:6" data-cols="22" data-v0="2,150" data-v1="1,240" data-v2="598" data-v3="312"></div>
+      <p class="ch-key">One cell ≈ €100. Rows are aligned so each starts where the one above leaves off.</p>
+    </section>
+
+    <section class="ch-card">
+      <h2>Bars: spending by category</h2>
+      <p class="ch-q">What did I spend on? One triangle per €10, longest first.</p>
+      <div data-chart="categories"></div>
+    </section>
+
+    <section class="ch-card">
+      <h2>Budget progress</h2>
+      <p class="ch-q">Am I on track? Each budget is 20 cells; the bar is where the month is. A shape changes when a budget runs ahead or over, so it reads without colour.</p>
+      <div data-chart="budgets"></div>
+    </section>
+
+    <section class="ch-card">
+      <h2>Ring: share of the income</h2>
+      <p class="ch-q">How is the income split? A ring of cells, read clockwise from the top.</p>
+      <div data-chart="ring"></div>
+    </section>
+
+    <section class="ch-card">
+      <h2>100 cells: the same split</h2>
+      <p class="ch-q">The ring's alternative: a grid of 100, one cell per percent. Easier to count, easier to compare between months.</p>
+      <div data-chart="waffle"></div>
+    </section>
+
+    <section class="ch-card ch-card--wide">
+      <h2>Line and area: balance over the month</h2>
+      <p class="ch-q">Where will my balance land? One dot per day: payday jumps it up, the month brings it down. After today, rings show where it goes if the pace holds.</p>
+      <div class="ch-plot" data-chart="balance"></div>
+    </section>
+
+    <section class="ch-card ch-card--wide">
+      <h2>Month against month, same day</h2>
+      <p class="ch-q">Am I spending faster than last month? Spending so far this month against all of last month, day by day.</p>
+      <div class="ch-plot" data-chart="pace"></div>
+    </section>
+
+    <section class="ch-card">
+      <h2>Calendar heatmap</h2>
+      <p class="ch-q">Which days cost the most? One cell a day; the triangle grows with what was spent.</p>
+      <div data-chart="calendar"></div>
+    </section>
+
+    <section class="ch-card">
+      <h2>Six months: in and out</h2>
+      <p class="ch-q">Is this a normal month? Money in and out, side by side, for the last six months.</p>
+      <div data-chart="months"></div>
+    </section>
+
+    <section class="ch-card">
+      <h2>Fixed costs on the month</h2>
+      <p class="ch-q">What is still to be paid? The month as a strip of 31 days: filled squares are paid, rings are to come.</p>
+      <div data-chart="fixed"></div>
+    </section>
+
+    <section class="ch-card">
+      <h2>Sparklines</h2>
+      <p class="ch-q">How has each account moved? A small line beside each balance, the last dot in colour.</p>
+      <div data-chart="sparks"></div>
+    </section>
+  </div>
+
+  <section>
+    <h2>What holds across all of them</h2>
+    <ul class="ch-rules">
+      <li>One cell is one unit (a day, €10, €200, a percent), written under the chart.</li>
+      <li>A shape means the same thing in every chart, so colour is never the only signal.</li>
+      <li>Values sit beside the chart in text, never inside the colours: yellow and orange are too light to carry text on the light grey.</li>
+      <li>Hover or focus gives the exact value of a cell; in the app, a tap does the same.</li>
+      <li>Empty cells are faint dots or rings, so the grid stays visible and the chart keeps its shape with no data.</li>
+    </ul>
+  </section>
+
+  <p style="margin-top: 48px"><a href="index.html">← All screens and the comparison</a></p>
+</div>
+</body>
+</html>

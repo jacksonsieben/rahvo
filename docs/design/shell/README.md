@@ -27,9 +27,14 @@ python3 design-src/shell/build.py
 | Shape | Rules, not cards; square corners | Nine cell shapes in titles, charts, icons, dividers, chips and empty states |
 | Dark | Deep blue-black | True black |
 
-The logo is chosen apart from the direction: the current one and three new
-options in direction B's shape language are shown side by side on each
-Foundations page.
+The logo is chosen apart from the direction: the current one and four
+options in direction B's shape language (cascade, waves, dial, horizon) are
+shown side by side on each Foundations page.
+
+`charts.html` shows, for direction B only, how each kind of chart would look
+in the matrix: headline number, cascade, bars, budgets, ring, 100 cells,
+balance line, month against month, calendar heatmap, six months, fixed costs
+and sparklines. Ideas with made-up data, not screens.
 
 Both directions share the same screens, navigation and flows: only the look
 differs. On any screen, the pill at the top right switches direction (A/B),
@@ -61,6 +66,7 @@ Open questions are listed at the end of `index.html`.
 shell/                   generated, self-contained pages (what gets published)
   index.html             comparison and links
   foundations.html       colour, type, numbers, spacing, components, icons (?d=a or ?d=b)
+  charts.html            chart ideas, direction B only
   server.html            app only: where is your Rahvo
   setup.html             first run: create the first account
   login.html             sign in
