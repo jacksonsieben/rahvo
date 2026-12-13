@@ -31,6 +31,16 @@
     { m: "Oct", inc: 2380, out: 2050 }, { m: "Nov", inc: 2150, out: 1950 }, { m: "Dec", inc: 2150, out: 1668, proj: 2380 }
   ];
 
+  var SPLIT = [
+    { name: "Fixed", eur: 1240, pct: 58, fill: "var(--c-blue)" },
+    { name: "Spent", eur: 598, pct: 28, fill: "var(--c-orange)" },
+    { name: "Free now", eur: 312, pct: 14, fill: "var(--c-yellow)" }
+  ];
+  function legend() {
+    return '<ul class="ch-legend">' + SPLIT.map(function (p) {
+      return '<li><span class="ch-sw" style="background:' + p.fill + '"></span>' + p.name + " <b>" + eur(p.eur) + "</b> <i>" + p.pct + "%</i></li>";
+    }).join("") + "</ul>";
+  }
   function eur(n) { return (n < 0 ? "−€" : "€") + Math.abs(Math.round(n)).toLocaleString("en-IE"); }
   function balanceSeries() {
     var b = 420, out = [];
@@ -103,33 +113,41 @@
       }).join("") + '<p class="ch-key">■ on track · ◗ ahead of the month · ◆ over · <b>|</b> day 13 of 31</p>';
     },
 
-    /* 5. Share of the income: a ring of cells. */
-    ring: function () {
-      var n = 13, ctr = 6, cells = [], body = "";
-      for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
-        var d = Math.sqrt((x - ctr) * (x - ctr) + (y - ctr) * (y - ctr));
-        if (d >= 4.6 && d <= 6.4) cells.push({ x: x, y: y, a: (Math.atan2(x - ctr, ctr - y) + 2 * Math.PI) % (2 * Math.PI) });
-      }
-      cells.sort(function (p, q) { return p.a - q.a; });
-      var parts = [["square", 1240, "Fixed"], ["triangle", 598, "Spent"], ["half", 312, "Free now"]], acc = 0, bounds = [];
-      parts.forEach(function (p) { acc += p[1] / 2150; bounds.push(acc); });
-      cells.forEach(function (p, i) {
-        var f = (i + 0.5) / cells.length, k = f < bounds[0] ? 0 : f < bounds[1] ? 1 : 2;
-        body += c(parts[k][0], p.x, p.y, T[parts[k][0]], parts[k][2] + " · " + eur(parts[k][1]));
+    /* 5–7. Share of the income: three ways, one shape per chart. Colour
+       tells the parts apart, and every part is labelled with its value. */
+    // 5a. A 100% bar: 50 square cells in one row, a gap between parts.
+    splitbar: function () {
+      var n = 50, body = "", x = 0, labels = "";
+      SPLIT.forEach(function (p, i) {
+        var k = Math.round(p.pct / 2);
+        for (var j = 0; j < k; j++, x++) body += c("square", x + i, 0, p.fill, p.name + " · " + eur(p.eur) + " · " + p.pct + "%");
+        labels += '<li style="flex:' + k + '"><span class="ch-sw" style="background:' + p.fill + '"></span>' + p.name + "<b>" + eur(p.eur) + "</b><i>" + p.pct + "%</i></li>";
       });
-      body += txt(6.5, 6.4, "€2,150", "middle", "ch__t--big") + txt(6.5, 7.7, "IN", "middle");
-      return '<div class="ch-ring">' + svg(n, n, body, "Of €2,150 in: fixed €1,240, spent €598, free now €312") +
-        '<ul class="ch-legend"><li>■ Fixed <b>€1,240</b></li><li>▲ Spent <b>€598</b></li><li>◗ Free now <b>€312</b></li></ul></div>';
+      return svg(n + SPLIT.length - 1, 1, body, "Of €2,150 in: fixed 58%, spent 28%, free now 14%") +
+        '<ul class="ch-split">' + labels + "</ul>";
     },
 
-    /* 6. The same split as 100 cells. */
-    waffle: function () {
-      var counts = [["square", 58, "Fixed 58%"], ["triangle", 28, "Spent 28%"], ["half", 14, "Free now 14%"]], body = "", i = 0;
-      counts.forEach(function (k) {
-        for (var j = 0; j < k[1]; j++, i++) body += c(k[0], i % 10, Math.floor(i / 10), T[k[0]], k[2]);
+    // 5b. 100 dots, one per percent, filled in reading order.
+    dots100: function () {
+      var body = "", i = 0;
+      SPLIT.forEach(function (p) {
+        for (var j = 0; j < p.pct; j++, i++) body += c("circle", i % 10, Math.floor(i / 10), p.fill, p.name + " · " + p.pct + "%", 0.86);
       });
-      return '<div class="ch-ring">' + svg(10, 10, body, "100 cells: 58 fixed, 28 spent, 14 free now", "ch__svg--sq") +
-        '<ul class="ch-legend"><li>■ Fixed <b>58</b></li><li>▲ Spent <b>28</b></li><li>◗ Free now <b>14</b></li></ul></div>';
+      return '<div class="ch-ring">' + svg(10, 10, body, "100 dots: 58 fixed, 28 spent, 14 free now", "ch__svg--sq") + legend() + "</div>";
+    },
+
+    // 5c. Solid arcs: one track per part, each filled to its share.
+    arcs: function () {
+      var cx = 7, cy = 7, body = "";
+      SPLIT.forEach(function (p, i) {
+        var r = 6 - i * 1.6, end = p.pct / 100;
+        body += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="var(--dot)" stroke-width=".18" stroke-dasharray="0 .42" stroke-linecap="round"/>';
+        var a = end * 2 * Math.PI, x = cx + r * Math.sin(a), y = cy - r * Math.cos(a);
+        body += '<g class="ch__hit" tabindex="0" data-tip="' + p.name + " · " + eur(p.eur) + " · " + p.pct + '%"><path d="M' + cx + " " + (cy - r) + "A" + r + " " + r + " 0 " + (end > 0.5 ? 1 : 0) + " 1 " + x.toFixed(3) + " " + y.toFixed(3) +
+          '" fill="none" stroke="' + p.fill + '" stroke-width=".9"/></g>';
+      });
+      body += txt(cx, cy + 0.25, "€2,150", "middle", "ch__t--mid");
+      return '<div class="ch-ring">' + svg(14, 14, body, "Arcs: fixed 58%, spent 28%, free now 14% of €2,150", "ch__svg--sq") + legend() + "</div>";
     },
 
     /* 7. Calendar: one cell a day, the triangle grows with the spending. */

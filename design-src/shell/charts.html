@@ -47,16 +47,22 @@
       <div data-chart="budgets"></div>
     </section>
 
-    <section class="ch-card">
-      <h2>Ring: share of the income</h2>
-      <p class="ch-q">How is the income split? A ring of cells, read clockwise from the top.</p>
-      <div data-chart="ring"></div>
+    <section class="ch-card ch-card--wide">
+      <h2>Proportion · a: the 100% bar</h2>
+      <p class="ch-q">How is the income split? One row of square cells, one colour per part, a gap between parts, each part labelled under itself. Fits in a card, in a list row or under a headline.</p>
+      <div data-chart="splitbar"></div>
     </section>
 
     <section class="ch-card">
-      <h2>100 cells: the same split</h2>
-      <p class="ch-q">The ring's alternative: a grid of 100, one cell per percent. Easier to count, easier to compare between months.</p>
-      <div data-chart="waffle"></div>
+      <h2>Proportion · b: 100 dots</h2>
+      <p class="ch-q">The same split as 100 dots, one per percent, filled in reading order. One shape only: the parts are told apart by colour and by the labels beside them.</p>
+      <div data-chart="dots100"></div>
+    </section>
+
+    <section class="ch-card">
+      <h2>Proportion · c: solid arcs</h2>
+      <p class="ch-q">One dotted track per part, each filled with a solid arc to its share. Round like a pie, but every part starts at the top, so they compare by length.</p>
+      <div data-chart="arcs"></div>
     </section>
 
     <section class="ch-card ch-card--wide">
@@ -100,7 +106,7 @@
     <h2>What holds across all of them</h2>
     <ul class="ch-rules">
       <li>One cell is one unit (a day, €10, €200, a percent), written under the chart.</li>
-      <li>A shape means the same thing in every chart, so colour is never the only signal.</li>
+      <li>A shape means the same thing in every chart, so colour is never the only signal. Proportion charts use one shape only; there each part carries its own label and value.</li>
       <li>Values sit beside the chart in text, never inside the colours: yellow and orange are too light to carry text on the light grey.</li>
       <li>Hover or focus gives the exact value of a cell; in the app, a tap does the same.</li>
       <li>Empty cells are faint dots or rings, so the grid stays visible and the chart keeps its shape with no data.</li>

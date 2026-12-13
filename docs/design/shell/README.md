@@ -33,7 +33,8 @@ Foundations page shows it as app icon, header and favicon, in light and dark;
 the other options are kept there under "Discarded options".
 
 `charts.html` shows, for direction B only, how each kind of chart would look
-in the matrix: headline number, cascade, bars, budgets, ring, 100 cells,
+in the matrix: headline number, cascade, bars, budgets, proportion (100% bar, 100 dots,
+solid arcs),
 balance line, month against month, calendar heatmap, six months, fixed costs
 and sparklines. Ideas with made-up data, not screens.
 

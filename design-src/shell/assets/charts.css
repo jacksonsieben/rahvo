@@ -50,3 +50,12 @@
 .ch-tip { position: absolute; z-index: 50; transform: translate(-50%, -100%); pointer-events: none;
   background: var(--ink); color: var(--bg); font: 500 11px/1.3 var(--font-mono); padding: 5px 8px; border-radius: 3px; white-space: nowrap; }
 .ch-tip[hidden] { display: none; }
+
+.ch-sw { display: inline-block; width: 10px; height: 10px; margin-right: 8px; vertical-align: -1px; }
+.ch-legend i, .ch-split i { font-style: normal; color: var(--ink-3); margin-left: 6px; }
+.ch__t--mid { font-size: 1.05px; fill: var(--ink); }
+.ch-split { list-style: none; padding: 0; margin: 12px 0 0; display: flex; gap: 8px; font: 500 12px/1.4 var(--font-mono); color: var(--ink-2); }
+.ch-split li { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+.ch-split li b { color: var(--ink); font-weight: 600; }
+.ch-split li i { margin-left: 0; }
+@media (max-width: 560px) { .ch-split { flex-direction: column; gap: 4px; } .ch-split li { flex: none !important; } }
