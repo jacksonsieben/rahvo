@@ -3,7 +3,7 @@
  * Redrawn after the first review: more colour, and the shapes do work all
  * over the interface, not only in the titles.
  *
- * - Ink on paper (or on true black) plus five signal colours, each tied to
+ * - Black on light grey (or on true black) plus five signal colours, each tied to
  *   one shape: ● green, ■ blue, ▲ orange, ◗ yellow (half-moon), ◆ red.
  *   Bars, quarters and rings complete the set.
  * - The pairs carry meaning in the cascade (● in, ■ fixed, ▲ spending,
@@ -17,15 +17,15 @@
  */
 
 :root:where([data-dir="b"]) {
-  --bg:         light-dark(#f1f1ee, #000000);
-  --surface:    light-dark(#fafaf7, #0d0d0d);
-  --surface-2:  light-dark(#e7e7e2, #1a1a1a);
-  --line:       light-dark(#d3d3cc, #2a2a2a);
-  --dot:        light-dark(#cfcfc7, #262626);
+  --bg:         light-dark(#ebebeb, #000000);
+  --surface:    light-dark(#f8f8f8, #0d0d0d);
+  --surface-2:  light-dark(#e0e0e0, #1a1a1a);
+  --line:       light-dark(#cdcdcd, #2a2a2a);
+  --dot:        light-dark(#c6c6c6, #262626);
 
-  --ink:        light-dark(#0b0b0a, #f0f0ec);
-  --ink-2:      light-dark(#55554f, #a0a09a);
-  --ink-3:      light-dark(#8f8f88, #66665f);
+  --ink:        light-dark(#0a0a0a, #f0f0f0);
+  --ink-2:      light-dark(#545454, #a0a0a0);
+  --ink-3:      light-dark(#8c8c8c, #666666);
 
   /* Five signal colours, one per shape. On true black they get brighter. */
   --c-green:    light-dark(#0e9f5a, #3ddc84);
@@ -212,6 +212,7 @@
 .dmc { display: grid; gap: 12px; }
 .dmc__row { display: grid; grid-template-columns: 72px 1fr 56px; align-items: center; gap: 10px; }
 .dmc__label { font: 600 10px/1.2 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
+.dmc[data-dm-cascade=""] .dmc__bar g { opacity: .3; }
 .dmc__bar { width: 100% !important; max-width: 420px; height: auto !important; display: block; }
 .dmc__val { font: 500 13px/1 var(--font-mono); text-align: right; color: var(--ink-3); }
 .dmc__row:last-child .dmc__label { color: var(--ink); }

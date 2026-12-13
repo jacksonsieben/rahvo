@@ -93,15 +93,18 @@
    * per background in the sheets), so the same shapes show in both. */
   var LOGOS = {
     current: { name: "Current", note: "Direction A: a tile with two waves and a point. Direction B: the five letters in the matrix, one shape each." },
-    cascade: { name: "Cascade", note: "The month as Rahvo reads it: money in, minus fixed costs, minus spending, and the point that is left: free now.",
-      svg: '<rect x="7" y="9" width="34" height="7" fill="var(--m1)"/><rect x="7" y="20.5" width="24" height="7" fill="var(--m2)"/><rect x="7" y="32" width="13" height="7" fill="var(--m2)"/><circle cx="35.5" cy="35.5" r="5.5" fill="var(--m3)"/>' },
-    shapes:  { name: "Built R", note: "An R built from three parts: a bar, a half-moon and a triangle. Each part can take its own colour, or all one." ,
-      svg: '<rect x="9" y="7" width="9" height="34" fill="var(--m1)"/><path d="M18 7h4.5a10 10 0 0 1 0 20H18Z" fill="var(--m2)"/><path d="M18 27.5 39 41H18Z" fill="var(--m3)"/>' },
-    coin:    { name: "Split coin", note: "A coin cut in two and moving: money that flows. Two half-moons, readable at 16 px as a favicon.",
-      svg: '<path d="M6 22a15 15 0 0 1 30 0Z" fill="var(--m1)"/><path d="M12 26h30a15 15 0 0 1-30 0Z" fill="var(--m3)"/>' }
+    cascade: { name: "Cascade", note: "The month in four rows of the matrix: ● money in, ■ fixed costs, ▲ spending, and the ◗ half-moon that is left: free now.",
+      rows: ["ccccc", "sss..", "...t.", "....h"] },
+    shapes:  { name: "Matrix R", note: "The R of the wordmark on its own, 5×7 cells, each cell a different shape in its colour. Reads as one letter from afar, as shapes up close.",
+      glyph: "R" },
+    coin:    { name: "Nine cells", note: "The whole shape set in a 3×3 grid: Rahvo's alphabet as a mark. At 16 px it becomes a coloured grid that still stands out in a tab bar.",
+      rows: ["scd", "thb", "qrv"] }
   };
   function logoMark(id) {
-    return '<svg class="lg-mark" viewBox="0 0 48 48" aria-hidden="true">' + LOGOS[id].svg + "</svg>";
+    var o = LOGOS[id], dm = window.rahvoDM;
+    var svg = o.glyph ? dm.svg(o.glyph, { shape: "mix", tint: true, height: "100%" })
+                      : dm.bitmap(o.rows, { tint: true, height: "100%" });
+    return '<span class="lg-mark lg-mark--dm">' + svg + "</span>";
   }
   function logoOption(id) {
     var o = LOGOS[id];

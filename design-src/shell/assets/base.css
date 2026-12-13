@@ -521,9 +521,10 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
 .lg-opt figcaption b { color: var(--ink); margin-right: 4px; }
 .lg-mark { display: block; width: 100%; height: 100%; }
 .lg-tile {
-  width: 64px; height: 64px; padding: 10px; border-radius: 15px; flex: none; background: var(--tile);
-  --m1: var(--tile-m1); --m2: var(--tile-m2); --m3: var(--tile-m3);
+  width: 64px; height: 64px; padding: 12px; border-radius: 15px; flex: none;
+  background: #0b0b0a; color-scheme: dark; color: #f0f0ec; --ink: #f0f0ec;
 }
+.lg-mark--dm svg { display: block; width: 100% !important; height: 100% !important; }
 .lg-fav { width: 16px; height: 16px; flex: none; }
 .lg-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
 .lg-lockup .lg-mark { width: 40px; height: 40px; }
