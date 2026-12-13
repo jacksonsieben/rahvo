@@ -16,7 +16,7 @@ cp .env.example .env
 # edit .env: set POSTGRES_PASSWORD to a long random value (openssl rand -hex 24)
 docker compose up -d --build
 curl http://127.0.0.1:8080/health
-# {"status":"ok","version":"0.1.0"}
+# {"status":"ok"}
 ```
 
 The API applies its database migrations when it starts. Data lives in the
@@ -30,7 +30,7 @@ Stop with `docker compose down` (add `-v` to also delete the data).
 
 | Method | Path | Answer |
 |---|---|---|
-| `GET` | `/health` | `200 {"status":"ok","version":…}` when the database is reachable, else `503` |
+| `GET` | `/health` | `200 {"status":"ok"}` when the database is reachable, else `503` |
 
 Every error has the same shape:
 

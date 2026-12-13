@@ -13,12 +13,13 @@ WORKDIR /src
 COPY Cargo.* ./
 COPY crates/domain/Cargo.toml crates/domain/
 COPY crates/api/Cargo.toml crates/api/
-RUN mkdir -p crates/domain/src crates/api/src \
- && touch crates/domain/src/lib.rs crates/api/src/lib.rs \
+COPY crates/api-types/Cargo.toml crates/api-types/
+RUN mkdir -p crates/domain/src crates/api/src crates/api-types/src \
+ && touch crates/domain/src/lib.rs crates/api/src/lib.rs crates/api-types/src/lib.rs \
  && echo 'fn main() {}' > crates/api/src/main.rs \
  && cargo build --release -p rahvo-api \
- && cargo clean --release -p rahvo-api -p rahvo-domain \
- && rm -r crates/domain/src crates/api/src
+ && cargo clean --release -p rahvo-api -p rahvo-domain -p api-types \
+ && rm -r crates/domain/src crates/api/src crates/api-types/src
 
 # 2. The API. The migrations are embedded in the binary.
 FROM dependencies AS build

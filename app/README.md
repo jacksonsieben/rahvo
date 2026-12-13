@@ -1,0 +1,60 @@
+# Rahvo app
+
+The interface: a single-page app in Svelte 5 (runes), Vite and strict
+TypeScript, packaged for the desktop with Tauri 2 (Android later). See
+[ADR 0001](../docs/adr/0001-stack.md).
+
+For now it is one empty screen that calls the API's `GET /health` and shows
+the result.
+
+## Run it
+
+```sh
+cd app
+npm ci
+npm run dev        # http://localhost:5173
+```
+
+In development, Vite forwards `/health` and `/api` to the API at
+`http://localhost:8080`. Point it elsewhere with `RAHVO_API_URL`:
+
+```sh
+RAHVO_API_URL=http://<host>:8080 npm run dev
+```
+
+A build that is not served by the API's own origin (the Tauri app, or another
+host) needs the API's URL at build time: `VITE_API_URL=https://<domain> npm run build`.
+
+## Checks
+
+```sh
+npm run lint    # ESLint + Prettier
+npm run check   # svelte-check (type-check)
+npm test        # Vitest
+npm run build   # production build in dist/
+```
+
+## API types
+
+The TypeScript types in `src/lib/api/generated/` are generated from the Rust
+types in [`crates/api-types`](../crates/api-types) by
+[ts-rs](https://github.com/Aleph-Alpha/ts-rs). Never edit them by hand: change
+the Rust type, then from the repository root run
+
+```sh
+cargo test -p api-types
+```
+
+and commit the result. CI fails if the committed files differ from what the
+Rust types generate.
+
+## Desktop (Tauri 2)
+
+The shell in `src-tauri/` only opens the app in a window. It needs Rust and the
+system webview libraries (on Debian/Ubuntu: `libwebkit2gtk-4.1-dev
+libsoup-3.0-dev librsvg2-dev`).
+
+```sh
+npm run tauri dev     # the window, on the Vite dev server
+npm run tauri build   # the installers, in src-tauri/target/release/bundle/
+```

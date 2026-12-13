@@ -10,6 +10,8 @@ they disagree with the code, the docs win until they are changed.
 |---|---|
 | `crates/domain` | `rahvo-domain`: the domain rules. Pure: no database, network, file, clock or async runtime, so the Tauri app can use it too (ADR 0001). CI fails if it gains an I/O dependency |
 | `crates/api` | `rahvo-api`: the axum JSON API |
+| `crates/api-types` | `api-types`: the API's request and response types, exported to TypeScript in `app/src/lib/api/generated/` |
+| `app/` | The Svelte 5 app and its Tauri 2 shell (`app/src-tauri`, a workspace of its own); see `app/README.md` |
 | `migrations/` | Postgres migrations (sqlx), embedded in the API and applied when it starts |
 | `compose.yml`, `Dockerfile`, `.env.example` | Running and self-hosting |
 | `docs/` | Vision, roadmap, ADRs, specs, and `docs/design/<feature>/` mockups |
@@ -52,6 +54,9 @@ committed.
 - **The record layer is insert-only** and totals are derived, never stored
   ([spec 01](docs/spec/01-domain.md)).
 - Money is an integer in minor units (`amount_minor`), never a float.
+- **API bodies are typed in `api-types`**, never ad hoc in a handler, so the app's
+  TypeScript matches. After changing one, run `cargo test -p api-types` and commit
+  the regenerated `app/src/lib/api/generated/`.
 - Domain rules go in `rahvo-domain` with unit tests; the API only does I/O around
   them.
 - Use `sqlx::query` / `query_as` with binds, not the compile-time `query!`
@@ -75,6 +80,7 @@ export DATABASE_URL=postgres://postgres:rahvo@127.0.0.1:5432/postgres
 | All tests | `cargo test --workspace` (needs `DATABASE_URL`) |
 | Tests without a database | `cargo test -p rahvo-domain` and `cargo test -p rahvo-api --lib --test http` |
 | Build | `cargo build --release -p rahvo-api` |
+| App | `cd app && npm ci && npm run lint && npm run check && npm test` |
 | Run everything | `docker compose up -d --build` |
 
 CI (`.github/workflows/ci.yml`) runs format, lint and every test against a

@@ -6,9 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+publish.workspace = true
 
 [dependencies]
 rahvo-domain = { path = "../domain" }
+api-types = { path = "../api-types" }
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
