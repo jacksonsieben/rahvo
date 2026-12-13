@@ -12,25 +12,30 @@
   var NOTES_KEY = "rahvo-mock-notes";
   var DIR_KEY = "rahvo-mock-dir";
 
+  /* Storage can throw (a sandboxed iframe without allow-same-origin raises a
+     SecurityError on any access). Every read and write goes through these;
+     on failure the defaults apply: direction A, system theme, notes on. */
+  function load(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
+  function save(k, v) { try { if (v == null) window.localStorage.removeItem(k); else window.localStorage.setItem(k, v); } catch (e) {} }
+
   /* Direction: ?d=a|b in the URL, else the last one picked, else A.
-     A page can pin one with <html data-force-dir="b"> (the foundations pages). */
-  var q = new URLSearchParams(location.search).get("d");
-  var dir = root.getAttribute("data-force-dir") || (q === "a" || q === "b" ? q : localStorage.getItem(DIR_KEY) || "a");
+     A page can pin one with <html data-force-dir="b">. The stylesheets for
+     both directions are linked in each page and scoped by <html data-dir>,
+     so the page is styled (as A) even if this script never runs. */
+  var q = null;
+  try { q = new URLSearchParams(location.search).get("d"); } catch (e) {}
+  var stored = load(DIR_KEY);
+  var dir = root.getAttribute("data-force-dir") ||
+    (q === "a" || q === "b" ? q : stored === "b" ? "b" : "a");
   root.setAttribute("data-dir", dir);
-  var me = document.currentScript && document.currentScript.getAttribute("src");
-  var base = me ? me.replace(/mockup\.js.*$/, "") : "assets/";
-  document.write(
-    '<link rel="stylesheet" href="' + base + 'base.css">' +
-    '<link rel="stylesheet" href="' + base + (dir === "b" ? "b-piste.css" : "a-vuo.css") + '">' +
-    '<script src="' + base + 'dotmatrix.js"><\/script>');
   window.rahvoDir = dir;
 
   function applyTheme(t) {
     if (t === "light" || t === "dark") root.setAttribute("data-theme", t);
     else root.removeAttribute("data-theme");
   }
-  applyTheme(localStorage.getItem(THEME_KEY));
-  if (localStorage.getItem(NOTES_KEY) === "off") root.classList.add("no-notes");
+  applyTheme(load(THEME_KEY));
+  if (load(NOTES_KEY) === "off") root.classList.add("no-notes");
 
   /* ---------------------------------------------------------------- icons
    * 24×24, 1.75 stroke, round caps. Drawn for Rahvo; replace freely. */
@@ -121,25 +126,25 @@
     if (root.getAttribute("data-force-dir")) dirBtn.remove();
     else dirBtn.addEventListener("click", function () {
       var next = dir === "b" ? "a" : "b";
-      localStorage.setItem(DIR_KEY, next);
+      save(DIR_KEY, next);
       location.search = "?d=" + next;
     });
     function label() {
-      var t = localStorage.getItem(THEME_KEY) || "system";
+      var t = root.getAttribute("data-theme") || "system";
       themeBtn.textContent = t === "dark" ? "Theme: dark" : t === "light" ? "Theme: light" : "Theme: system";
       notesBtn.setAttribute("aria-pressed", root.classList.contains("no-notes") ? "false" : "true");
     }
     themeBtn.addEventListener("click", function () {
-      var t = localStorage.getItem(THEME_KEY) || "system";
+      var t = root.getAttribute("data-theme") || "system";
       var next = t === "system" ? "light" : t === "light" ? "dark" : "system";
-      if (next === "system") localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, next);
+      save(THEME_KEY, next === "system" ? null : next);
       applyTheme(next);
       syncThemeRadios();
       label();
     });
     notesBtn.addEventListener("click", function () {
       root.classList.toggle("no-notes");
-      localStorage.setItem(NOTES_KEY, root.classList.contains("no-notes") ? "off" : "on");
+      save(NOTES_KEY, root.classList.contains("no-notes") ? "off" : "on");
       label();
     });
     label();
@@ -186,7 +191,7 @@
   }
 
   function syncThemeRadios() {
-    var t = localStorage.getItem(THEME_KEY) || "system";
+    var t = root.getAttribute("data-theme") || "system";
     document.querySelectorAll('input[name="theme"]').forEach(function (r) { r.checked = r.value === t; });
   }
 
@@ -305,7 +310,7 @@
     // Theme radios in Settings drive the real theme
     document.querySelectorAll('input[name="theme"]').forEach(function (r) {
       r.addEventListener("change", function () {
-        if (r.value === "system") localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, r.value);
+        save(THEME_KEY, r.value === "system" ? null : r.value);
         applyTheme(r.value);
         var b = document.querySelector('[data-mock="theme"]');
         if (b) b.textContent = r.value === "dark" ? "Theme: dark" : r.value === "light" ? "Theme: light" : "Theme: system";
@@ -313,6 +318,6 @@
     });
     syncThemeRadios();
 
-    if (window.self === window.top) mockBar();
+    if (!/[?&]embed\b/.test(location.search)) mockBar();
   });
 })();

@@ -3,7 +3,7 @@
  * Tokens only: the components in base.css are drawn for this direction.
  */
 
-:root {
+:root:where(:not([data-dir="b"])) {
   /* Surfaces */
   --bg:         light-dark(#f4f6f5, #0c1211);
   --surface:    light-dark(#ffffff, #141b1a);
