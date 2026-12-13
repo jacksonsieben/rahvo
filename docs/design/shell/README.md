@@ -3,9 +3,18 @@
 Static HTML mockups for issue #3. They contain no app code. The
 implementation (issue #4) follows whichever direction is approved here.
 
-Open `index.html` in a browser, on a phone or a desktop. There is no build
-step and no server. It compares the two visual directions and links every
-screen.
+Open `index.html` in a browser, on a phone or a desktop. No server is
+needed. It compares the two visual directions and links every screen.
+
+Every page here is self-contained: its CSS, JavaScript and images are inlined,
+so it works with no other file. That lets hosts that serve each page in a
+sandbox with a strict Content-Security-Policy (no separate `.css` or `.js`)
+show it. These pages are generated, so don't edit them. The sources are in
+`../shell-src/`. After changing one, rebuild and commit both:
+
+```
+python3 docs/design/shell-src/build.py
+```
 
 ## Two directions
 
@@ -44,19 +53,23 @@ Open questions are listed at the end of `index.html`.
 ## Files
 
 ```
-index.html          comparison and links
-foundations.html    colour, type, numbers, spacing, components, icons (?d=a or ?d=b)
-server.html         app only: where is your Rahvo
-setup.html          first run: create the first account
-login.html          sign in
-month.html          the Month before any bank
-transactions.html   empty
-review.html         empty
-accounts.html       empty, with the "Choose your bank" sheet
-settings.html       profile, theme, format, security, this server, sign out
-assets/base.css     shared structure, components and app shell
-assets/a-vuo.css    direction A tokens
-assets/b-piste.css  direction B tokens and component overrides
-assets/dotmatrix.js direction B matrix type and icons
-assets/mockup.js    mockup scaffolding (navigation, switches); not app code
+shell/                   generated, self-contained pages (what gets published)
+  index.html             comparison and links
+  foundations.html       colour, type, numbers, spacing, components, icons (?d=a or ?d=b)
+  server.html            app only: where is your Rahvo
+  setup.html             first run: create the first account
+  login.html             sign in
+  month.html             the Month before any bank
+  transactions.html      empty
+  review.html            empty
+  accounts.html          empty, with the "Choose your bank" sheet
+  settings.html          profile, theme, format, security, this server, sign out
+shell-src/               sources: the same pages, linking the files below
+  build.py               inlines everything into ../shell/
+  assets/base.css        shared structure, components and app shell
+  assets/a-vuo.css       direction A tokens (applies unless <html data-dir="b">)
+  assets/b-piste.css     direction B tokens and overrides (<html data-dir="b">)
+  assets/dotmatrix.js    direction B matrix type and icons
+  assets/mockup.js       mockup scaffolding (navigation, switches); not app code
+  previews/              the two phone screenshots on the index page
 ```
