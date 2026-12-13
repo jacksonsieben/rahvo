@@ -2,4 +2,6 @@ target
 .git
 .env
 docs
-app
+app/node_modules
+app/dist
+app/src-tauri
