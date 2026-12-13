@@ -10,23 +10,22 @@
   var root = document.documentElement;
   var THEME_KEY = "rahvo-mock-theme";
   var NOTES_KEY = "rahvo-mock-notes";
-  var DIR_KEY = "rahvo-mock-dir";
 
   /* Storage can throw (a sandboxed iframe without allow-same-origin raises a
      SecurityError on any access). Every read and write goes through these;
-     on failure the defaults apply: direction A, system theme, notes on. */
+     on failure the defaults apply: direction B, system theme, notes on. */
   function load(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
   function save(k, v) { try { if (v == null) window.localStorage.removeItem(k); else window.localStorage.setItem(k, v); } catch (e) {} }
 
-  /* Direction: ?d=a|b in the URL, else the last one picked, else A.
-     A page can pin one with <html data-force-dir="b">. The stylesheets for
-     both directions are linked in each page and scoped by <html data-dir>,
-     so the page is styled (as A) even if this script never runs. */
+  /* Direction: B (Piste) is the approved one and the default. The
+     discarded direction A stays reachable only with ?d=a, from the
+     discarded section of the index. A page can pin one with
+     <html data-force-dir="b">. Both stylesheets are linked in each page
+     and scoped by <html data-dir>. */
   var q = null;
   try { q = new URLSearchParams(location.search).get("d"); } catch (e) {}
-  var stored = load(DIR_KEY);
   var dir = root.getAttribute("data-force-dir") ||
-    (q === "a" || q === "b" ? q : stored === "b" ? "b" : "a");
+    (q === "a" ? "a" : "b");
   root.setAttribute("data-dir", dir);
   window.rahvoDir = dir;
 
@@ -199,19 +198,12 @@
     bar.className = "mock";
     bar.innerHTML =
       '<a href="index.html" title="All screens">☰ Screens</a>' +
-      '<button type="button" data-mock="dir" title="Switch design direction">' + (dir === "b" ? "B · Piste" : "A · Vuo") + "</button>" +
+      (dir === "a" ? '<a href="?d=b" title="Direction A was discarded. Back to B, the approved direction">A · discarded → B</a>' : "") +
       '<button type="button" data-mock="theme" title="Theme: system → light → dark"></button>' +
       '<button type="button" data-mock="notes" title="Show design notes">Notes</button>';
     document.body.appendChild(bar);
     var themeBtn = bar.querySelector('[data-mock="theme"]');
     var notesBtn = bar.querySelector('[data-mock="notes"]');
-    var dirBtn = bar.querySelector('[data-mock="dir"]');
-    if (root.getAttribute("data-force-dir")) dirBtn.remove();
-    else dirBtn.addEventListener("click", function () {
-      var next = dir === "b" ? "a" : "b";
-      save(DIR_KEY, next);
-      location.search = "?d=" + next;
-    });
     function label() {
       var t = root.getAttribute("data-theme") || "system";
       themeBtn.textContent = t === "dark" ? "Theme: dark" : t === "light" ? "Theme: light" : "Theme: system";
@@ -381,7 +373,7 @@
     });
 
     // Keep the direction when moving between screens
-    if (!root.getAttribute("data-force-dir")) document.querySelectorAll('a[href*=".html"]').forEach(function (a) {
+    if (dir === "a" && !root.getAttribute("data-force-dir")) document.querySelectorAll('a[href*=".html"]').forEach(function (a) {
       var h = a.getAttribute("href");
       if (/^[a-z]+:/.test(h) || h.indexOf("?") > -1) return;
       var parts = h.split("#");
