@@ -1,0 +1,16 @@
+# Roadmap
+
+Milestones in order. Each becomes a set of GitHub issues once its spec is
+approved. Order after M3 is tentative.
+
+| # | Milestone | Spec | What it delivers |
+|---|---|---|---|
+| M0 | Foundation | [ADR 0001](adr/0001-stack.md) | Repo, CI, API and app shells, auth, migrations, Docker compose |
+| M1 | Import | [02](spec/02-import.md) | Enable Banking connections (BPI, ActivoBank, Wise), accounts, transactions, consent renewal |
+| M2 | Transfers | [03](spec/03-transfers.md) | Transfer matching, review queue, rules |
+| M3 | The month | [04](spec/04-month.md) | Plan items, main income and periods, the cascade, carry-over |
+| — | **First stable version** | | The core is usable every day |
+| M4 | Categories and analytics | [05](spec/05-categories.md), [06](spec/06-analytics.md) | Where the money goes, trends, projection |
+| M5 | Credit cards | (to write) | Card accounts, settlement, instalments |
+| M6 | Investments | (to write) | Trading 212 |
+| — | Later, no date | | Goals, recurring-item suggestions, shared finances, cash |

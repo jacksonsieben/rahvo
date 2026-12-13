@@ -1,0 +1,115 @@
+# 04 — The month
+
+The screen Rahvo exists for: how much came in, how much is committed, how much
+is free, and how much of that is still free today. Terms come from
+[01 — Domain](01-domain.md).
+
+## Periods follow the main income
+
+A **period** starts on the day the main income is booked and ends the day
+before the next one. Rahvo calls it a month in the interface and names it after
+the calendar month it mostly covers ("December" for 27 Nov – 26 Dec).
+
+### Marking the main income
+
+- Rahvo **suggests** a main income: a credit that recurs once a month from the
+  same payer, at a similar amount, around the same day of the month.
+- The user confirms it once ("this is my salary"). That creates the main income
+  source: payer (counterparty name or IBAN), expected amount range, expected
+  day window.
+- Until one is confirmed, periods are calendar months.
+
+### Detecting each arrival
+
+An incoming transaction is the main income when it matches the payer and falls
+in the expected amount range (default ±25% of the median of the last arrivals).
+Then:
+
+- Its **booked date** starts a new period.
+- A second match inside the same period (a bonus, a correction) is ordinary
+  income in that period; it does not start another one.
+- **Late salary.** After the expected window plus 3 days with no arrival, the
+  current period stays open and the app says the salary is late. Nothing is
+  invented.
+- **Override.** The user can move any period's start date. The override is
+  stored and wins over detection.
+- Detection runs over the whole history whenever the source or new data
+  changes, so periods are always consistent.
+
+### Expected next start
+
+The current period shows when the next salary is expected: the median day of
+the month of recent arrivals, adjusted for weekends if the history shows it.
+Daily figures ("free per day") use that date.
+
+## The cascade
+
+```
+  Income received                     1000      main income + other income in the period
+± Carried from last period             −80      see "Carry-over"
+− Fixed                               −500      planned fixed items
+− Saving                              −150      planned saving items (Wise Jar, savings account…)
+− Variable (expected)                 −200      planned variable envelopes
+= Free to spend                         70
+− Unplanned so far                     −25      expenses linked to no plan item
+− Overrun                              −10      what plan items went over their amount
+= Free now                              35      · 9 days to salary · 3.90/day
+```
+
+Each line opens the transactions and plan items behind it (VISION: every
+number explains itself).
+
+### How each line is computed
+
+For every plan item in the period, Rahvo compares **planned** with **actual**
+(the sum of transactions linked to it):
+
+| Item type | While the period is open | At close |
+|---|---|---|
+| `fixed` | Planned until paid; once paid, the actual amount | Actual (unpaid fixed items are flagged) |
+| `saving` | Planned until done; once done, the actual amount | Actual |
+| `variable` | `max(planned, actual)`: spending under the envelope is still reserved, spending over it is overrun | Actual: what was not spent returns to free |
+| `expected_income` | Not counted until it arrives | Actual |
+
+- **Overrun** is the part of any item's actual above its planned amount.
+- **Unplanned** is every `expense` not linked to a plan item.
+- **Refunds** reduce the line their transaction belongs to.
+- **Transfers** count nowhere, except `saving` flows, which fill saving items
+  (a saving transfer linked to no item still counts as saving, on its own line).
+- **Free now** can be negative. That is the point: it says the month is over
+  budget, by how much.
+
+### Saving is committed, not spent
+
+Saving items behave like fixed items in the cascade (they come off the top),
+but they are not expenses: analytics and "where did the money go" show them as
+money kept, and the destination account's balance shows where it is.
+
+## Carry-over
+
+When a period closes, its result (**free now** at close) can carry into the
+next period.
+
+- **Default: carry all of it.** A deficit makes the next period start tighter;
+  a surplus makes it start looser.
+- **Opt out**, per period: carry **nothing**, or carry **part** (an amount the
+  user enters). What is not carried stays in the closed period as its result
+  and affects nothing after it.
+- The choice can be changed later; following periods are recomputed.
+- The carried line shows where it came from ("−80 from November") and opens
+  that period.
+
+## Signals
+
+- **Heavier than usual.** Unplanned + overrun compared with the median of the
+  last 6 periods; shown when clearly above it.
+- **Fixed item missing.** A fixed item whose usual due day has passed with no
+  linked transaction.
+- **Salary late.** As above.
+
+## Open
+
+- Whether a surplus carried forward should go automatically towards a goal,
+  once goals exist.
+- Default currency for the cascade when accounts hold several currencies
+  (assumed: the main income's currency, others converted at the booked rate).

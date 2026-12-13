@@ -1,0 +1,183 @@
+# 01 — Domain
+
+The nouns of Rahvo, what each one means, and the rules that hold between them.
+Later specs build on these definitions; if they disagree, this document wins
+until it is changed.
+
+Two layers, kept strictly apart (VISION principles 1–3):
+
+| Layer | What | Who writes it | Can change? |
+|---|---|---|---|
+| **Record** | What providers reported | Importers | Never. Insert only |
+| **Interpretation** | What Rahvo and the user make of it | Matchers, rules, the user | Always. Every row can be removed or recomputed |
+
+Everything the app shows (balances, totals, the month's cascade) is **derived**
+from both layers at read time or cached as a recomputable projection. No total
+is ever stored as a fact.
+
+## Record layer
+
+### User
+
+Owns everything. Every table below carries `user_id`; no query crosses users.
+
+### Connection
+
+One authorisation with one provider.
+
+| Field | Notes |
+|---|---|
+| `provider` | `enablebanking` · `trading212` · `manual` |
+| `institution` | e.g. BPI, ActivoBank, Wise |
+| `status` | `active` · `expiring` · `expired` · `revoked` · `error` |
+| `consent_expires_at` | PSD2 consents expire (at most 180 days); see [02](02-import.md) |
+| `last_synced_at` | |
+
+Secrets (tokens, API keys) are stored encrypted, never returned by the API.
+
+### Account
+
+A place where money sits.
+
+| Field | Notes |
+|---|---|
+| `connection_id` | Null for accounts kept by hand |
+| `provider_account_id` | Stable id from the provider |
+| `name` | User-editable label |
+| `kind` | `checking` · `savings` · `investment` (later: `credit_card`, `cash`) |
+| `currency` | ISO 4217. One account, one currency: a multi-currency Wise profile is one account per currency balance |
+| `iban` | When the provider gives one; used by transfer matching |
+| `tracked` | Whether it counts in the month. Default true |
+
+`kind` matters beyond display: **money moved into a `savings` or `investment`
+account is saving**, not spending (see [04](04-month.md)). A Wise Jar, a
+savings account and a Trading 212 account are all of that kind.
+
+**External own accounts.** Sometimes money goes to an account of yours that
+Rahvo does not sync (yet). The user can declare it as an account with no
+connection, so transfers to it are still transfers, not expenses.
+
+### Transaction
+
+One movement on one account, exactly as the provider reported it.
+
+| Field | Notes |
+|---|---|
+| `account_id` | |
+| `provider_tx_id` | Provider's id, or a deterministic hash when it has none ([02](02-import.md)) |
+| `booked_on` | Date the bank booked it. Decides which month it falls in |
+| `value_on` | Value date, when given |
+| `amount_minor` | Integer in minor units (cents). Negative = money out |
+| `currency` | The account's currency |
+| `description`, `counterparty_name`, `counterparty_iban` | As reported |
+| `raw` | The provider's full payload, as JSON |
+| `source` | `import` or `manual` |
+
+Invariants:
+
+- **Insert only.** An `UPDATE` on an imported transaction is rejected by the
+  database itself, not just by the API.
+- **Idempotent import.** `(account_id, provider_tx_id)` is unique; re-syncing a
+  window inserts nothing new.
+- **Pending transactions** (not yet booked) are kept apart and replaced on each
+  sync; only booked ones enter the record.
+- **Manual transactions** are the one exception to "never edited": the user
+  wrote them, so the user can void them (soft delete) and write a new one.
+
+## Interpretation layer
+
+Every interpretation row carries a `source`:
+
+| Source | Meaning | Precedence |
+|---|---|---|
+| `user` | Set or confirmed by the user | Highest. Never overwritten by a rule |
+| `rule` | Applied by a user rule; carries `rule_id` | Removed with its rule |
+| `suggestion` | Proposed by a matcher, waiting for the user | Lowest. Shown, not counted until confirmed — unless its confidence is above the auto-accept threshold |
+
+Recomputing (after a rule changes, after new data arrives) deletes and
+regenerates `rule` and `suggestion` rows. It never touches `user` rows.
+
+### Flow
+
+What a transaction *is*, one per transaction:
+
+| Flow | Meaning |
+|---|---|
+| `income` | Money in from outside you |
+| `expense` | Money out to someone else. Refunds are expenses with a positive amount and reduce spending |
+| `transfer` | Between two of your accounts; neither income nor expense |
+| `saving` | A transfer whose destination is a `savings` or `investment` account. Derived from the accounts, not set by hand |
+| `ignored` | Excluded from everything, by the user's choice |
+
+Default when nothing else applies: negative → `expense`, positive → `income`.
+
+### Transfer
+
+Links the two sides of one movement between your own accounts.
+
+| Field | Notes |
+|---|---|
+| `debit_tx_id` | The money-out side |
+| `credit_tx_id` | The money-in side, or null when the other side is an external own account |
+| `counter_account_id` | Set when there is no credit side |
+| `confidence` | 0–1, from the matcher |
+| `source` | As above |
+
+Each transaction is part of at most one transfer. Amounts may differ when the
+transfer crosses currencies. How pairs are found: [03](03-transfers.md).
+
+### Category and category assignment
+
+Categories are entities with stable ids; renaming one rewrites nothing. One
+category per transaction, assigned with a `source`. Hierarchy (sub-categories)
+is allowed one level deep.
+
+### Rule
+
+A user-defined condition → action, applied in order.
+
+- **Conditions:** account, amount range, sign, description / counterparty
+  contains or matches, counterparty IBAN, weekday or day-of-month window.
+- **Actions:** set category, set flow, link to a plan item, pair as transfer
+  with an account, mark as main income.
+
+Every annotation a rule produces carries its `rule_id`. Deleting or editing a
+rule removes its annotations and re-runs it; nothing it did survives it.
+
+### Plan item
+
+What you expect each month. Plan items are **entered by hand** first; later,
+Rahvo suggests them from recurring transactions ([ROADMAP](../ROADMAP.md)).
+
+| Field | Notes |
+|---|---|
+| `name` | e.g. Rent, Gym, Food |
+| `type` | `fixed` (an expense you commit to) · `saving` (money you commit to put aside) · `variable` (an expected envelope, e.g. Food 200) · `expected_income` |
+| `amount_minor` | Expected amount |
+| `matches` | Category, rule or counterparty that links actual transactions to it |
+| `due_day` | Optional, for fixed items: roughly when in the month |
+
+Plan items are **versioned by period**: a change applies from a given period
+onwards, so a past month is always shown with the plan it actually had.
+
+### Income source
+
+A recognised payer. One of them is the **main income**: its arrival starts a
+new period. Detection: [04](04-month.md).
+
+### Period
+
+A month in Rahvo's sense: from one main-income arrival to the day before the
+next. Periods are derived from income-source detections plus any user
+override of a start date; their only stored state is the **carry-over choice**
+made at close ([04](04-month.md)).
+
+## Later (modelled, not built yet)
+
+- **Credit card**: an account of kind `credit_card`, a liability. Purchases
+  are expenses on the day of purchase; the monthly settlement is a transfer
+  from checking to the card. Split purchases (instalments) need their own
+  model; to be specified with the credit-card milestone.
+- **Goal**: a target amount by a date, or a contribution per period; either
+  derives the other. A goal's contribution becomes a `saving` plan item.
+- **Shared finances, cash**: possible later, no date.
