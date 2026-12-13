@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="b" data-force-dir="b">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Month · closing November</title>
+<link rel="stylesheet" href="../shell/assets/base.css">
+<link rel="stylesheet" href="../shell/assets/b-piste.css">
+<link rel="stylesheet" href="assets/month.css">
+<script src="../shell/assets/dotmatrix.js"></script>
+<script src="../shell/assets/mockup.js"></script>
+<script src="assets/month.js"></script>
+</head>
+<body data-shell="app" data-page="month" data-state="close">
+<div class="app">
+  <div class="app__main">
+    <header class="topbar">
+      <h1 class="topbar__title"><span data-dm="DECEMBER">December</span></h1>
+      <span class="mo-period">
+        <a class="icon-btn" href="close.html" aria-label="Previous month: November" data-icon="back"></a>
+        <a class="icon-btn" href="#" aria-label="Next month" aria-disabled="true" data-icon="chevron"></a>
+      </span>
+    </header>
+
+    <main class="content mo stack-lg">
+      <p class="topbar__sub mo-sub"></p>
+      <div class="mo-main stack-lg" id="mo-main"></div>
+      <aside class="mo-aside" id="mo-aside" aria-label="What is behind the selected line"></aside>
+
+      <div class="dn">
+        <ul>
+          <li>Payday, 27 Nov: the salary has arrived, November is closed, December starts. The first thing on the screen is November's result and the carry choice, because it changes December's first line.</li>
+          <li>By default all of it carries (spec 04): December starts €80.00 tighter. "Choose what to carry" opens a sheet with three choices, <b>All</b>, <b>Nothing</b> or <b>Part</b> (an amount between 0 and the result). The sentence under it says what it does, and the December cascade under the sheet changes as you choose.</li>
+          <li>"See November" shows its closed cascade: at close each envelope counts what was spent (the rest went back to free), and an unpaid fixed item counts nothing and is flagged (Gym).</li>
+          <li>The choice can be changed later from the Carried line of December; months after it are recomputed. The card disappears after the first expense of the new month or when dismissed (open question).</li>
+        </ul>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div class="sheet mo-sheet" id="line-sheet" role="dialog" aria-modal="true" aria-label="What is behind this line">
+  <div class="sheet__scrim" data-close></div>
+  <div class="sheet__panel">
+    <div class="sheet__grip"></div>
+    <div class="mo-sheet__close"><button class="icon-btn" type="button" data-close aria-label="Close">✕</button></div>
+    <div class="mo-sheet-body"></div>
+  </div>
+</div>
+</body>
+</html>

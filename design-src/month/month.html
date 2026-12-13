@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="b" data-force-dir="b">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Month · a normal month</title>
+<link rel="stylesheet" href="../shell/assets/base.css">
+<link rel="stylesheet" href="../shell/assets/b-piste.css">
+<link rel="stylesheet" href="assets/month.css">
+<script src="../shell/assets/dotmatrix.js"></script>
+<script src="../shell/assets/mockup.js"></script>
+<script src="assets/month.js"></script>
+</head>
+<body data-shell="app" data-page="month" data-state="normal">
+<div class="app">
+  <div class="app__main">
+    <header class="topbar">
+      <h1 class="topbar__title"><span data-dm="DECEMBER">December</span></h1>
+      <span class="mo-period">
+        <a class="icon-btn" href="close.html" aria-label="Previous month: November" data-icon="back"></a>
+        <a class="icon-btn" href="#" aria-label="Next month" aria-disabled="true" data-icon="chevron"></a>
+      </span>
+    </header>
+
+    <main class="content mo stack-lg">
+      <p class="topbar__sub mo-sub"></p>
+      <div class="mo-main stack-lg" id="mo-main"></div>
+      <aside class="mo-aside" id="mo-aside" aria-label="What is behind the selected line"></aside>
+
+      <div class="dn">
+        <ul>
+          <li>The month is the home screen. On top, the one figure that matters: <b>free now</b>, on the yellow block, with the days to the salary and what that leaves a day. Tapping it opens how it is worked out.</li>
+          <li>Under it, the cascade of spec 04, one line per step: income received, carried from last month, fixed, saving, variable, <b>free to spend</b>, unplanned so far, overrun, <b>free now</b>. Each line says what it is made of in one line of small capitals ("6 of 7 paid · €120.00 to come").</li>
+          <li>Every line is a button and opens what is behind it: transactions for income and unplanned, plan items with planned against actual for fixed, saving and variable, the sum written out for the two subtotals. Phone: a bottom sheet. Desktop: the panel on the right, always open, the selected line marked with the yellow edge the navigation uses.</li>
+          <li>Under each line, its cells in the approved cascade chart: one cell ≈ €100, each step starting where the one above leaves off, so the column of lines reads as one waterfall. Shapes keep their meaning: ● in, ■ fixed, ▲ variable, ◗ free, ◆ over. Saving gets the upright bar ▮ and unplanned the quarter ◔.</li>
+          <li>An item that costs more than planned counts its planned amount on its own line and the rest on <b>Overrun</b> only, so nothing is counted twice (see the open questions on the index).</li>
+          <li>Money follows the shell's number rules: tabular figures, a real minus, money in with "+" in green, red only for a figure bad for you.</li>
+        </ul>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div class="sheet mo-sheet" id="line-sheet" role="dialog" aria-modal="true" aria-label="What is behind this line">
+  <div class="sheet__scrim" data-close></div>
+  <div class="sheet__panel">
+    <div class="sheet__grip"></div>
+    <div class="mo-sheet__close"><button class="icon-btn" type="button" data-close aria-label="Close">✕</button></div>
+    <div class="mo-sheet-body"></div>
+  </div>
+</div>
+</body>
+</html>
