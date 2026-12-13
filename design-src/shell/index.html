@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="b" data-force-dir="b">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Design: identity, navigation and sign-in</title>
+<link rel="stylesheet" href="assets/base.css">
+<link rel="stylesheet" href="assets/a-vuo.css">
+<link rel="stylesheet" href="assets/b-piste.css">
+<script src="assets/dotmatrix.js"></script>
+<script src="assets/mockup.js"></script>
+</head>
+<body>
+<div class="doc">
+  <header>
+    <p class="overline">Design · issue #3</p>
+    <h1 style="margin-top: 8px">Identity, navigation and sign-in</h1>
+    <p class="lead">Direction B, Piste, is approved: the app is built in it (issue #4). The logo is chosen too: the waves of the current mark redrawn in dots, with the current dot-matrix wordmark. Direction A, Vuo, was discarded; it is kept at the end of this page for reference.</p>
+    <p class="small muted" style="margin-top: 12px">Static HTML, no app code. Every screen works on a phone. On any screen, the black pill at the top right goes back here (☰), switches the theme and hides the purple design notes.</p>
+  </header>
+
+  <section>
+    <h2>The approved direction</h2>
+    <div class="dirs">
+      <article class="dir">
+        <p class="overline">Direction B · approved</p>
+        <h2>Piste: a display made of shapes, in colour</h2>
+        <p class="muted" style="margin-top: 8px">Redrawn after the first review with more colour and more geometry. Black on light grey or true black, plus five signal colours, each tied to one shape: ● green, ■ blue, ▲ orange, ◗ yellow, ◆ red. Titles and figures are set in a matrix of squares, circles, diamonds and triangles; the month's cascade is a chart in rows of circles, squares, triangles and half-moons; icons, dividers, section markers, state chips and empty-state pictures are made of the same cells.</p>
+        <a class="phone" href="month.html?d=b"><img src="previews/month-b.webp" width="360" height="680" alt="Direction B: the month, before any bank (screenshot, light theme). Opens the screen."></a>
+        <ul class="linklist">
+          <li><a href="foundations.html?d=b">Foundations <span>colour, type, numbers, components</span></a></li>
+          <li><a href="charts.html">Charts <span>bars, line, cascade, proportion, heatmap, budgets…</span></a></li>
+          <li><a href="month.html?d=b">The app <span>month · transactions · review · accounts · settings</span></a></li>
+          <li><a href="setup.html?d=b">First run <span>create the first account</span></a></li>
+          <li><a href="login.html?d=b">Sign in</a></li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section>
+    <h2>Navigation</h2>
+    <p class="intro">Five places in the first stable version: <b>Month</b> (home), <b>Transactions</b>, <b>Review</b> (transfers to confirm), <b>Accounts</b> (connections and accounts) and <b>Settings</b>. One layout that changes with the width, the same on the web and in the Tauri apps.</p>
+    <div class="navdiag">
+      <figure>
+        <svg viewBox="0 0 120 220" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="1" y="1" width="118" height="218" rx="14"/>
+          <rect x="10" y="14" width="56" height="8" rx="2" fill="currentColor" opacity=".5" stroke="none"/>
+          <circle cx="104" cy="18" r="5"/>
+          <rect x="10" y="34" width="100" height="44" rx="6" opacity=".5"/>
+          <rect x="10" y="86" width="100" height="70" rx="6" opacity=".5"/>
+          <path d="M1 186h118"/>
+          <rect x="12" y="194" width="20" height="10" rx="5" fill="var(--brand)" stroke="none"/>
+          <rect x="40" y="196" width="14" height="6" rx="1" fill="currentColor" opacity=".6" stroke="none"/>
+          <rect x="66" y="196" width="14" height="6" rx="1" fill="currentColor" opacity=".6" stroke="none"/>
+          <rect x="92" y="196" width="14" height="6" rx="1" fill="currentColor" opacity=".6" stroke="none"/>
+        </svg>
+        <figcaption><b>Phone (under 720 px).</b> A bottom bar with 4 places, all reachable with one thumb. Settings is the gear at the top right: it is rarely visited. Review shows a count badge.</figcaption>
+      </figure>
+      <figure>
+        <svg viewBox="0 0 200 150" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="1" y="1" width="198" height="148" rx="10"/>
+          <path d="M30 1v148"/>
+          <rect x="9" y="12" width="12" height="12" rx="3" fill="var(--brand)" stroke="none"/>
+          <rect x="10" y="36" width="10" height="8" rx="2" fill="var(--brand)" opacity=".6" stroke="none"/>
+          <rect x="10" y="52" width="10" height="8" rx="2" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="10" y="68" width="10" height="8" rx="2" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="10" y="84" width="10" height="8" rx="2" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="10" y="132" width="10" height="8" rx="2" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="46" y="14" width="60" height="9" rx="2" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="46" y="32" width="138" height="40" rx="6" opacity=".5"/>
+          <rect x="46" y="80" width="138" height="56" rx="6" opacity=".5"/>
+        </svg>
+        <figcaption><b>Tablet (720–1099 px).</b> A navigation rail: icons with short labels, Settings at the bottom.</figcaption>
+      </figure>
+      <figure>
+        <svg viewBox="0 0 280 150" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="1" y="1" width="278" height="148" rx="8"/>
+          <path d="M70 1v148"/>
+          <rect x="10" y="12" width="40" height="10" rx="2" fill="var(--brand)" stroke="none"/>
+          <rect x="8" y="34" width="54" height="12" rx="3" fill="var(--brand)" opacity=".3" stroke="none"/>
+          <rect x="12" y="52" width="40" height="6" rx="1" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="12" y="66" width="30" height="6" rx="1" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="12" y="80" width="34" height="6" rx="1" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="12" y="112" width="30" height="6" rx="1" fill="currentColor" opacity=".5" stroke="none"/>
+          <circle cx="16" cy="134" r="5"/>
+          <rect x="26" y="131" width="28" height="6" rx="1" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="100" y="14" width="70" height="10" rx="2" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="100" y="32" width="150" height="40" rx="6" opacity=".5"/>
+          <rect x="100" y="80" width="150" height="56" rx="6" opacity=".5"/>
+        </svg>
+        <figcaption><b>Desktop (1100 px and up), web and Tauri.</b> A sidebar with the logo, labelled places and the signed-in user. Content is at most 760 px wide; the Month can use more for its cascade (issue #5).</figcaption>
+      </figure>
+    </div>
+    <p class="intro" style="margin-top: 16px">Android back gesture: from any place other than the Month, back goes to the Month; from the Month it leaves the app. In the desktop app, <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>5</kbd> jump between the places.</p>
+  </section>
+
+  <section>
+    <h2>Flows to click through</h2>
+    <p class="intro">These open in direction B.</p>
+    <ul class="linklist">
+      <li><a href="setup.html">Web, first run <span>Create the first account → Month (no bank)</span></a></li>
+      <li><a href="server.html">Android or desktop app, first run <span>Server address → Create account → Month</span></a></li>
+      <li><a href="login.html">Returning <span>Sign in → Month</span></a></li>
+      <li><a href="month.html">Month, before any bank <span>empty state and first steps</span></a></li>
+      <li><a href="transactions.html">Transactions, empty</a></li>
+      <li><a href="review.html">Review, empty</a></li>
+      <li><a href="accounts.html">Accounts, empty <span>plus the "Choose your bank" sheet</span></a></li>
+      <li><a href="settings.html">Settings <span>theme picker works; Sign out → Sign in</span></a></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Open questions for the PR</h2>
+    <ol class="intro" style="padding-left: 20px">
+      <li><b>Setup code on first run:</b> it stops a stranger from claiming a fresh instance exposed to the internet, at the cost of reading the server log once. The alternative is an environment variable with the first user's email.</li>
+      <li><b>Sign-in by email</b> rather than a username: it carries over to a hosted instance later, and nothing is ever sent to it.</li>
+      <li><b>Interface language</b> of the first version: the mockups are in English. Portuguese and Finnish can follow through the language setting.</li>
+    </ol>
+  </section>
+  <section>
+    <details class="lg-discarded">
+      <summary>Discarded: direction A · Vuo</summary>
+      <p class="intro">Compared with B before the choice and kept for reference. Its screens open with <code>?d=a</code>; the pill on them leads back to B.</p>
+      <div class="dirs">
+      <article class="dir">
+        <p class="overline">Direction A · discarded</p>
+        <h2>Vuo: serif and spine</h2>
+        <p class="muted" style="margin-top: 8px">Redrawn twice: the first version read as a template, the second as a notebook. Now cool greys and a near-black ink, oxblood for Rahvo and a marigold bar over the one figure that matters. Titles and figures in a serif with character, sections numbered and ruled rather than boxed, the month's cascade as a column sum. On wide screens the navigation sits on a dark spine.</p>
+        <a class="phone" href="month.html?d=a"><img src="previews/month-a.webp" width="360" height="680" alt="Direction A: the month, before any bank (screenshot, light theme). Opens the screen."></a>
+        <ul class="linklist">
+          <li><a href="foundations.html?d=a">Foundations <span>colour, type, numbers, components</span></a></li>
+          <li><a href="month.html?d=a">The app <span>month · transactions · review · accounts · settings</span></a></li>
+          <li><a href="setup.html?d=a">First run <span>create the first account</span></a></li>
+          <li><a href="login.html?d=a">Sign in</a></li>
+        </ul>
+      </article>
+
+      </div>
+      <h3 style="margin-top: 24px">Side by side, as compared before the choice</h3>
+    <div class="table-scroll">
+      <table class="cmp">
+        <thead><tr><th></th><th>A · Vuo</th><th>B · Piste</th></tr></thead>
+        <tbody>
+          <tr><th>Character</th><td>Sober and typographic: a serif, heavy rules and one strong colour bar, not a dashboard of cards.</td><td>Distinctive and graphic, like a small instrument. No other finance app looks like it.</td></tr>
+          <tr><th>Figures</th><td>Serif with lining tabular numerals (the one each platform ships: Noto Serif, New York, Georgia). The hero figure sits under a marigold bar.</td><td>Matrix figures drawn as SVG, each glyph in one shape. Currency and cents smaller and dim. The hero sits on a yellow block.</td></tr>
+          <tr><th>Colour</th><td>Cool greys and near-black ink; oxblood brand; marigold accent; green for money in, red only for bad figures. A dark spine for the navigation.</td><td>Ink plus five signal colours tied to shapes: green ●, blue ■, orange ▲, yellow ◗, red ◆. Blue for actions.</td></tr>
+          <tr><th>Shape</th><td>No cards: ruled, numbered sections; square buttons; inputs underlined.</td><td>Square (2–4 px), hairlines, no shadows. Nine cell shapes (square, circle, diamond, triangle, half-moon, bar, quarter, ring, upright bar) used in titles, charts, icons, dividers, chips and empty states.</td></tr>
+          <tr><th>Labels</th><td>Semibold serif, sentence case. Body text in the system sans.</td><td>Monospace capitals with a shape marker; body text stays in sans.</td></tr>
+          <tr><th>Dark mode</th><td>Deep blue-black, rose instead of oxblood.</td><td>True black (OLED), brighter signal colours.</td></tr>
+          <tr><th>Strengths</th><td>Its own voice, far from fintech templates, and still calm and legible in long lists. Nothing to download.</td><td>Memorable identity. Shapes carry state without colour. The matrix makes the big number of each screen feel like a display.</td></tr>
+          <tr><th>Risks</th><td>Serif rendering varies per platform (each uses its own book serif). The ruled look needs discipline: rules, not boxes.</td><td>Matrix figures are slower to read in long lists, so they are kept to hero figures and titles. Five colours need the shape rule to stay calm. More custom code (the renderer).</td></tr>
+          <tr><th>Cost to build</th><td>CSS tokens and components only.</td><td>The same, plus the matrix renderer (~250 lines, no font file) and its tests.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    </details>
+  </section>
+</div>
+</body>
+</html>

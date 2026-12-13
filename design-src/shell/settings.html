@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="a">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Settings</title>
+<link rel="stylesheet" href="assets/base.css">
+<link rel="stylesheet" href="assets/a-vuo.css">
+<link rel="stylesheet" href="assets/b-piste.css">
+<script src="assets/dotmatrix.js"></script>
+<script src="assets/mockup.js"></script>
+</head>
+<body data-shell="app" data-page="settings">
+<div class="app">
+  <div class="app__main">
+    <header class="topbar">
+      <a class="icon-btn only-phone" href="month.html" aria-label="Back to the month"><span data-icon="back"></span></a>
+      <h1 class="topbar__title"><span data-dm="SETTINGS">Settings</span></h1>
+    </header>
+
+    <main class="content stack-lg">
+      <section class="card row">
+        <span class="avatar" style="width: 48px; height: 48px; font-size: 18px">A</span>
+        <div class="grow"><b>Alex</b><p class="small muted">alex@example.com · Admin</p></div>
+        <span class="icon-btn" data-icon="pen" aria-label="Edit profile"></span>
+      </section>
+
+      <section>
+        <div class="section-title"><h2>Appearance</h2></div>
+        <div class="card stack">
+          <div>
+            <p class="field__label">Theme</p>
+            <div class="seg" role="radiogroup" aria-label="Theme">
+              <label><input type="radio" name="theme" value="system"><span>System</span></label>
+              <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+              <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+            </div>
+          </div>
+          <label class="row row--between">
+            <span><b>Hide amounts</b><span class="small muted d-block">Show •••• until you tap a figure. For using Rahvo in public.</span></span>
+            <span class="switch"><input type="checkbox"><span></span></span>
+          </label>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-title"><h2>Language and format</h2></div>
+        <div class="card card--flush">
+          <ul class="list">
+            <li><a class="lrow" href="#"><span class="lrow__lead" data-icon="globe"></span><span class="lrow__body"><span class="lrow__title d-block">Language</span><span class="lrow__meta d-block">English</span></span><span data-icon="chevron" data-icon-class="lrow__chev"></span></a></li>
+            <li><a class="lrow" href="#"><span class="lrow__lead">€</span><span class="lrow__body"><span class="lrow__title d-block">Main currency</span><span class="lrow__meta d-block">EUR, from your salary once confirmed</span></span><span data-icon="chevron" data-icon-class="lrow__chev"></span></a></li>
+            <li><a class="lrow" href="#"><span class="lrow__lead">1,0</span><span class="lrow__body"><span class="lrow__title d-block">Number and date format</span><span class="lrow__meta d-block">€1,234.56 · 13 Dec 2026</span></span><span data-icon="chevron" data-icon-class="lrow__chev"></span></a></li>
+          </ul>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-title"><h2>Security</h2></div>
+        <div class="card card--flush">
+          <ul class="list">
+            <li><a class="lrow" href="#"><span class="lrow__lead" data-icon="key"></span><span class="lrow__body"><span class="lrow__title d-block">Change password</span></span><span data-icon="chevron" data-icon-class="lrow__chev"></span></a></li>
+            <li><a class="lrow" href="#"><span class="lrow__lead" data-icon="lock"></span><span class="lrow__body"><span class="lrow__title d-block">Signed-in devices</span><span class="lrow__meta d-block">This phone and 1 other</span></span><span data-icon="chevron" data-icon-class="lrow__chev"></span></a></li>
+          </ul>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-title"><h2>This server</h2><span class="chip chip--brand chip--plain">Admin</span></div>
+        <div class="card card--flush">
+          <ul class="list">
+            <li><a class="lrow" href="#"><span class="lrow__lead" data-icon="users"></span><span class="lrow__body"><span class="lrow__title d-block">Users</span><span class="lrow__meta d-block">1 user · add people, reset passwords</span></span><span data-icon="chevron" data-icon-class="lrow__chev"></span></a></li>
+            <li><a class="lrow" href="#"><span class="lrow__lead" data-icon="server"></span><span class="lrow__body"><span class="lrow__title d-block">Open banking credentials</span><span class="lrow__meta d-block">Not set: needed to connect a bank</span></span><span class="chip chip--warn">To do</span></a></li>
+            <li><div class="lrow"><span class="lrow__lead" data-icon="info"></span><span class="lrow__body"><span class="lrow__title d-block">Rahvo 0.1.0</span><span class="lrow__meta d-block">rahvo.example.com</span></span></div></li>
+          </ul>
+        </div>
+      </section>
+
+      <a class="btn btn--danger btn--block" href="login.html"><span data-icon="logout"></span>Sign out</a>
+
+      <div class="dn">
+        <ul>
+          <li>On a phone, Settings is the gear at the top right of every place, not a tab: it is visited rarely, and keeping it off the bar leaves four places that are easy to hit with one thumb. On tablet and desktop it is the last item of the rail or sidebar.</li>
+          <li>"This server" is shown only to the admin. Open banking credentials (the instance's own provider keys) are set here, by the admin, before anyone can connect a bank.</li>
+          <li>Hide amounts: a figure-first app is read on the bus, so it can hide its figures.</li>
+          <li>Theme defaults to the system's choice. The mockup's top-right control and this picker change the same setting.</li>
+        </ul>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>
