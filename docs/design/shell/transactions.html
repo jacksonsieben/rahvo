@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Transactions (empty)</title>
+<script src="assets/mockup.js"></script>
+</head>
+<body data-shell="app" data-page="transactions">
+<div class="app">
+  <div class="app__main">
+    <header class="topbar">
+      <h1 class="topbar__title"><span data-dm="TRANSACTIONS">Transactions</span></h1>
+    </header>
+
+    <main class="content stack-lg">
+      <div class="field__control">
+        <input class="input" style="padding-left: 48px" type="search" placeholder="Search description or amount" disabled aria-label="Search transactions">
+        <span class="icon-btn" style="left: 0; right: auto; pointer-events: none" data-icon="search"></span>
+      </div>
+
+      <section class="card lattice">
+        <div class="empty">
+          <svg class="empty__art only-a" viewBox="0 0 120 80" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true">
+            <path d="M28 20h64M28 40h64M28 60h40" opacity=".35"/>
+            <circle cx="14" cy="20" r="3" fill="currentColor" stroke="none"/>
+            <circle cx="14" cy="40" r="3" fill="currentColor" stroke="none"/>
+            <circle cx="14" cy="60" r="3" fill="currentColor" stroke="none"/>
+          </svg>
+          <div class="empty__art only-b" data-dm-art="list"></div>
+          <h2>No transactions yet</h2>
+          <p>They arrive from your banks on their own. Typing one in is the exception, not the routine.</p>
+          <div class="empty__actions">
+            <a class="btn" href="accounts.html#connect">Connect a bank</a>
+          </div>
+        </div>
+      </section>
+
+      <section aria-label="What a transaction row looks like">
+        <div class="section-title"><h2>Preview: once synced</h2></div>
+        <div class="card card--flush" style="opacity: .55" aria-hidden="true">
+          <ul class="list">
+            <li class="lrow"><span class="lrow__lead">PD</span><span class="lrow__body"><span class="lrow__title d-block">Supermarket</span><span class="lrow__meta d-block">Checking · 12 Dec</span></span><span class="lrow__trail amount">−€23.40</span></li>
+            <li class="lrow"><span class="lrow__lead">SA</span><span class="lrow__body"><span class="lrow__title d-block">Salary</span><span class="lrow__meta d-block">Checking · 11 Dec</span></span><span class="lrow__trail amount amount--in">+€2,150.00</span></li>
+            <li class="lrow"><span class="lrow__lead" data-icon="review"></span><span class="lrow__body"><span class="lrow__title d-block">To savings</span><span class="lrow__meta d-block">Transfer · Checking → Savings</span></span><span class="lrow__trail amount amount--transfer">€300.00</span></li>
+          </ul>
+        </div>
+      </section>
+
+      <div class="dn">
+        <ul>
+          <li>Search and filters (account, flow, category) stay visible but disabled when there is nothing to search, so the screen does not change shape later.</li>
+          <li>The faded rows show the row pattern for issue #4: description, account and date, amount on the right in tabular figures. Money out in plain ink, money in with "+" and the positive colour, transfers muted and without a sign.</li>
+          <li>The "+" for adding by hand appears only once an account kept by hand exists. Before that it would invite the wrong workflow (VISION: synced, not typed).</li>
+        </ul>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

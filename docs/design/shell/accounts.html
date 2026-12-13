@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Accounts and connections (empty)</title>
+<script src="assets/mockup.js"></script>
+</head>
+<body data-shell="app" data-page="accounts">
+<div class="app">
+  <div class="app__main">
+    <header class="topbar">
+      <h1 class="topbar__title"><span data-dm="ACCOUNTS">Accounts</span></h1>
+    </header>
+
+    <main class="content stack-lg">
+      <section>
+        <div class="section-title"><h2>Total</h2><span class="caption">0 accounts</span></div>
+        <div class="card">
+          <span class="figure figure--md" data-amount=""></span>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-title"><h2>Bank connections</h2></div>
+        <div class="card lattice">
+          <div class="empty" style="padding-top: 16px">
+            <svg class="empty__art only-a" viewBox="0 0 120 80" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M24 30 60 12l36 18M30 34v26M48 34v26M72 34v26M90 34v26M20 68h80"/>
+            </svg>
+            <div class="empty__art only-b" data-dm-art="bank"></div>
+            <h2>No bank connected</h2>
+            <p>You sign in at your bank and allow Rahvo to read. The permission lasts up to 180 days; Rahvo tells you before it ends.</p>
+            <div class="empty__actions">
+              <button class="btn" type="button" data-open="connect"><span data-icon="plus"></span>Connect a bank</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-title"><h2>Kept by hand</h2></div>
+        <div class="card card--flush">
+          <button class="lrow" type="button">
+            <span class="lrow__lead" data-icon="plus"></span>
+            <span class="lrow__body"><span class="lrow__title d-block">Add an account by hand</span><span class="lrow__meta d-block">An account of yours that no bank connection reaches</span></span>
+            <span data-icon="chevron" data-icon-class="lrow__chev"></span>
+          </button>
+        </div>
+      </section>
+
+      <section aria-label="What a connection looks like">
+        <div class="section-title"><h2>Preview: a connection</h2></div>
+        <div class="card card--flush" style="opacity: .55" aria-hidden="true">
+          <ul class="list">
+            <li class="lrow"><span class="lrow__lead">BK</span><span class="lrow__body"><span class="lrow__title d-block">Your bank</span><span class="lrow__meta d-block">2 accounts · synced 5 min ago</span></span><span class="lrow__trail"><span class="chip chip--ok">Active</span></span></li>
+            <li class="lrow"><span class="lrow__lead">MC</span><span class="lrow__body"><span class="lrow__title d-block">Multi-currency</span><span class="lrow__meta d-block">3 accounts · renew by 4 Jan</span></span><span class="lrow__trail"><span class="chip chip--warn">Expiring</span></span></li>
+            <li class="lrow"><span class="lrow__lead">DB</span><span class="lrow__body"><span class="lrow__title d-block">Digital bank</span><span class="lrow__meta d-block">1 account · stopped 2 Dec</span></span><span class="lrow__trail"><span class="chip chip--bad">Expired</span></span></li>
+          </ul>
+        </div>
+      </section>
+
+      <div class="dn">
+        <ul>
+          <li>"Accounts" holds both connections (one sign-in at a bank) and the accounts under them, as in spec 01. A connection opens to its accounts, its consent and "Sync now".</li>
+          <li>The status chips are part of the base visual: active, expiring, expired, error. In direction B the marker's shape carries the state too (■ ▲ ◆), so colour is never the only cue.</li>
+          <li>"Kept by hand" is for external own accounts (spec 01): transfers to them stay transfers.</li>
+        </ul>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div class="sheet" id="connect" role="dialog" aria-modal="true" aria-labelledby="connect-title">
+  <div class="sheet__scrim" data-close></div>
+  <div class="sheet__panel stack">
+    <div class="sheet__grip"></div>
+    <div class="row row--between">
+      <h2 id="connect-title">Choose your bank</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Close">✕</button>
+    </div>
+    <div class="field__control">
+      <input class="input" style="padding-left: 48px" type="search" placeholder="Search banks in Portugal" aria-label="Search banks">
+      <span class="icon-btn" style="left: 0; right: auto; pointer-events: none" data-icon="search"></span>
+    </div>
+    <div class="card card--flush">
+      <ul class="list">
+        <li><button class="lrow" type="button"><span class="lrow__lead">BP</span><span class="lrow__body"><span class="lrow__title d-block">BPI</span></span><span data-icon="chevron" data-icon-class="lrow__chev"></span></button></li>
+        <li><button class="lrow" type="button"><span class="lrow__lead">AB</span><span class="lrow__body"><span class="lrow__title d-block">ActivoBank</span></span><span data-icon="chevron" data-icon-class="lrow__chev"></span></button></li>
+        <li><button class="lrow" type="button"><span class="lrow__lead">WI</span><span class="lrow__body"><span class="lrow__title d-block">Wise</span></span><span data-icon="chevron" data-icon-class="lrow__chev"></span></button></li>
+      </ul>
+    </div>
+    <p class="small muted">You continue at your bank's own site. Rahvo never sees your bank password.</p>
+    <div class="dn">The bottom sheet is a base component: on a phone it opens within thumb reach; on wider screens it is a centred dialog. The bank flow itself (country, consent, return) is designed with spec 02.</div>
+  </div>
+</div>
+</body>
+</html>

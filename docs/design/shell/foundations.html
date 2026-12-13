@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Foundations</title>
+<script src="assets/mockup.js"></script>
+</head>
+<body>
+<div class="doc">
+  <header>
+    <span data-logo="lg"></span>
+    <h1 style="margin-top: 24px">
+      <span class="only-a">Direction A · Vuo</span>
+      <span class="only-b">Direction B · Piste</span>
+    </h1>
+    <p class="lead only-a">Vuo is Finnish for "flow", the second half of the name. This direction is calm and legible, with numbers first: one deep teal, the system typeface with tabular figures, soft rounded surfaces. It stays out of the way so the amounts do the talking.</p>
+    <p class="lead only-b">Piste is Finnish for "point" or "dot". This is the minimal direction: ink on paper, or on true black, with one cobalt accent. Figures and titles are set in a dot-matrix whose cells are squares, circles, diamonds and triangles. The shapes also carry meaning: ■ fine, ▲ attention, ◆ wrong.</p>
+    <p class="small muted" style="margin-top: 12px">Each specimen is shown in the light and the dark theme. The switch at the top right swaps direction and theme.</p>
+  </header>
+
+  <section>
+    <h2>Logo</h2>
+    <p class="intro only-a">A rounded square with two waves, money flowing in and out, and a point that stays: what is free. The wordmark is lowercase and set tight.</p>
+    <p class="intro only-b">The wordmark in the matrix, one shape per letter: R square, A circle, H diamond, V triangle, O square. The same five letters show the full set of shapes. No separate symbol: on its own (as an app icon), the matrix "R" stands for it.</p>
+    <div class="duo" data-mirror><div class="row" style="gap: 32px; flex-wrap: wrap"><span data-logo="lg"></span><span data-logo></span></div></div>
+  </section>
+
+  <section>
+    <h2>Colour</h2>
+    <p class="intro only-a">Neutrals with a hint of green, so the teal belongs. Red is kept for figures that are wrong for you: spending is not an error, so money out is plain ink.</p>
+    <p class="intro only-b">Almost no colour. Cobalt marks Rahvo and money coming in; burnt orange marks a wrong figure; amber marks attention. Everything else is ink. Dark mode is true black: cheap on OLED phones, and the matrix glows on it.</p>
+    <div class="duo" data-mirror><div class="swatches" data-swatches="--bg --surface --surface-2 --line --ink --ink-2 --ink-3 --brand --brand-soft --pos --neg --warn"></div></div>
+  </section>
+
+  <section>
+    <h2>Type</h2>
+    <p class="intro only-a">The system typeface (Roboto on Android, San Francisco on Apple devices, Segoe on Windows): nothing to download, and it opens instantly (VISION 6). Every figure uses tabular numerals.</p>
+    <p class="intro only-b">Three voices. The <b>matrix</b> sets figures and titles, drawn as inline SVG by <code>assets/dotmatrix.js</code>, with no font file. <b>Monospace capitals</b> for labels, chips and buttons. The <b>system sans</b> for anything read as a sentence. Body text is never set in the matrix.</p>
+    <div class="duo" data-mirror>
+      <div class="specimen">
+        <div class="only-b stack-sm">
+          <div class="wrap" style="gap: 16px"><span data-dm-sample="0123456789" data-dm-shape="square"></span></div>
+          <div class="wrap" style="gap: 16px"><span data-dm-sample="ABC" data-dm-shape="square"></span><span data-dm-sample="ABC" data-dm-shape="circle"></span><span data-dm-sample="ABC" data-dm-shape="diamond"></span><span data-dm-sample="ABC" data-dm-shape="triangle"></span></div>
+          <div><span data-dm-sample="MONTH" data-dm-shape="mix" data-dm-ghost data-dm-height="40px"></span></div>
+          <p class="caption">Square for figures, so they stay crisp at small sizes. Circle, diamond and triangle for titles and art. "Mix" for decoration only.</p>
+        </div>
+        <div class="scale-row only-a"><code>44 · hero</code><span style="font-size: var(--t-3xl); font-weight: 680; letter-spacing: -.02em">1,234</span></div>
+        <div class="scale-row"><code>24 · title</code><h1>Transactions</h1></div>
+        <div class="scale-row"><code>20 · section</code><h2>Bank connections</h2></div>
+        <div class="scale-row"><code>16 · body</code><p>Money moving between your own accounts is a transfer.</p></div>
+        <div class="scale-row"><code>14 · meta</code><p class="small muted">Checking · 12 Dec</p></div>
+        <div class="scale-row"><code>12 · label</code><p class="overline">Free now</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Numbers</h2>
+    <p class="intro">The app is about amounts, so they follow strict rules. Use tabular figures, right-aligned in lists. Use a real minus sign (−), never a hyphen. Money out is plain; money in carries "+"; red only for a figure that is bad for you. In a hero figure the currency and the cents step back. A value that does not exist yet is a dash, never 0.00.</p>
+    <div class="duo" data-mirror>
+      <div class="specimen">
+        <div><p class="overline">Free now</p><span class="figure" data-amount="312.40"></span></div>
+        <div><p class="overline">Free now · over budget</p><span class="figure figure--bad" data-amount="-84.10"></span></div>
+        <div><p class="overline">Not known yet</p><span class="figure" data-amount=""></span></div>
+        <div class="row" style="gap: 24px; flex-wrap: wrap">
+          <div><p class="overline">Medium</p><span class="figure figure--md" data-amount="2150" data-sign="always"></span></div>
+          <div><p class="overline">Small</p><span class="figure figure--sm" data-amount="-23.4"></span></div>
+        </div>
+        <div class="card card--flush">
+          <ul class="list">
+            <li class="lrow"><span class="lrow__lead">SU</span><span class="lrow__body"><span class="lrow__title d-block">Supermarket</span><span class="lrow__meta d-block">Checking · 12 Dec</span></span><span class="lrow__trail amount">−€23.40</span></li>
+            <li class="lrow"><span class="lrow__lead">SA</span><span class="lrow__body"><span class="lrow__title d-block">Salary</span><span class="lrow__meta d-block">Checking · 11 Dec</span></span><span class="lrow__trail amount amount--in">+€2,150.00</span></li>
+            <li class="lrow"><span class="lrow__lead" data-icon="review"></span><span class="lrow__body"><span class="lrow__title d-block">To savings</span><span class="lrow__meta d-block">Transfer</span></span><span class="lrow__trail amount amount--transfer">€300.00</span></li>
+            <li class="lrow"><span class="lrow__lead">GY</span><span class="lrow__body"><span class="lrow__title d-block">Gym · over plan</span><span class="lrow__meta d-block">Fixed · planned €30.00</span></span><span class="lrow__trail amount amount--bad">−€45.00</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Spacing and shape</h2>
+    <p class="intro">A 4 px grid. Touch targets are at least 48 px. Lists are the main layout and each row is one tap target.<span class="only-a"> Corners: 8 / 12 / 16.</span><span class="only-b"> Corners: 2 / 3 / 4, close to square.</span></p>
+    <div class="duo" data-mirror>
+      <div class="specimen">
+        <div class="space-row"><i style="width: 4px"></i>4</div>
+        <div class="space-row"><i style="width: 8px"></i>8</div>
+        <div class="space-row"><i style="width: 12px"></i>12</div>
+        <div class="space-row"><i style="width: 16px"></i>16</div>
+        <div class="space-row"><i style="width: 24px"></i>24</div>
+        <div class="space-row"><i style="width: 32px"></i>32</div>
+        <div class="space-row"><i style="width: 48px"></i>48 · tap target</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Components</h2>
+    <div class="duo" data-mirror>
+      <div class="specimen">
+        <div class="wrap"><button class="btn">Connect a bank</button><button class="btn btn--secondary">Add by hand</button></div>
+        <div class="wrap"><button class="btn btn--ghost">Not a transfer</button><button class="btn btn--danger">Sign out</button><button class="btn" disabled>Disabled</button></div>
+        <label class="field"><span class="field__label">Email</span><input class="input" value="alex@example.com"></label>
+        <label class="field"><span class="field__label">Password</span><input class="input input--error" type="password" value="short"><span class="field__error">At least 12 characters.</span></label>
+        <div class="wrap"><span class="chip chip--ok">Active</span><span class="chip chip--warn">Expiring</span><span class="chip chip--bad">Expired</span><span class="chip">Pending</span><span class="badge">3</span></div>
+        <div class="banner"><span data-icon="info"></span><div>Your salary usually arrives around the 27th.</div></div>
+        <div class="banner banner--warn"><span data-icon="info"></span><div>The bank connection expires in 9 days. <a href="#">Renew</a></div></div>
+        <div class="row row--between"><div class="seg" role="radiogroup" aria-label="Theme"><label><input type="radio" name="t-demo" checked><span>System</span></label><label><input type="radio" name="t-demo"><span>Light</span></label><label><input type="radio" name="t-demo"><span>Dark</span></label></div><span class="switch"><input type="checkbox" checked aria-label="Demo switch"><span></span></span></div>
+        <div class="card"><ol class="steps"><li class="is-next"><div><b>Connect a bank</b></div></li><li class="is-locked"><div><b>Confirm your salary</b></div></li></ol></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Icons</h2>
+    <p class="intro only-a">Line icons on a 24 grid, 1.75 stroke, round ends. Drawn for Rahvo; any open set in the same weight (Lucide, for instance) can replace them.</p>
+    <p class="intro only-b">Icons drawn in the matrix (7 × 7 cells): the month is the cascade, a stair of bars; review is a diamond, a pair to decide; accounts is a block of cells. They share the grid of the type, so icons and figures line up.</p>
+    <div class="duo" data-mirror>
+      <div class="wrap" style="gap: 20px; font-size: 0">
+        <span data-icon="month" class="icon-specimen"></span>
+        <span data-icon="txs" class="icon-specimen"></span>
+        <span data-icon="review" class="icon-specimen"></span>
+        <span data-icon="accounts" class="icon-specimen"></span>
+        <span data-icon="settings" class="icon-specimen"></span>
+        <span data-icon="plus" class="icon-specimen"></span>
+        <span data-icon="info" class="icon-specimen"></span>
+        <span data-icon="lock" class="icon-specimen"></span>
+      </div>
+    </div>
+  </section>
+
+  <p style="margin-top: 48px"><a href="index.html">← All screens and the comparison</a></p>
+</div>
+</body>
+</html>

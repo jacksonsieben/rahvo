@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en" data-force-dir="a">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Design: identity, navigation and sign-in</title>
+<script src="assets/mockup.js"></script>
+</head>
+<body>
+<div class="doc">
+  <header>
+    <p class="overline">Design · issue #3</p>
+    <h1 style="margin-top: 8px">Identity, navigation and sign-in</h1>
+    <p class="lead">Two visual directions for Rahvo. Both share one navigation, one sign-in flow and one set of empty states, so the choice here is about the look. Pick one on the PR, or a mix: for example A's colour with B's figures.</p>
+    <p class="small muted" style="margin-top: 12px">Static HTML, no app code. Every screen works on a phone. On any screen, the black pill at the top right goes back here (☰), switches direction (A/B), switches theme and hides the purple design notes.</p>
+  </header>
+
+  <section>
+    <h2>The two directions</h2>
+    <div class="dirs">
+      <article class="dir">
+        <p class="overline">Direction A</p>
+        <h2>Vuo: calm, numbers first</h2>
+        <p class="muted" style="margin-top: 8px">This is my recommendation for a finance app used every day. One deep teal and the system typeface with tabular figures. Big figures with the currency and cents stepped back, soft rounded surfaces. Nothing to download, and familiar on Android.</p>
+        <div class="phone"><iframe src="month.html?d=a" title="Direction A: the month, before any bank" loading="lazy"></iframe></div>
+        <ul class="linklist">
+          <li><a href="foundations.html?d=a">Foundations <span>colour, type, numbers, components</span></a></li>
+          <li><a href="month.html?d=a">The app <span>month · transactions · review · accounts · settings</span></a></li>
+          <li><a href="setup.html?d=a">First run <span>create the first account</span></a></li>
+          <li><a href="login.html?d=a">Sign in</a></li>
+        </ul>
+      </article>
+
+      <article class="dir">
+        <p class="overline">Direction B</p>
+        <h2>Piste: a display made of shapes</h2>
+        <p class="muted" style="margin-top: 8px">The minimal direction. Ink on paper, or on true black, and one cobalt accent. Figures and titles are set in a dot-matrix whose cells are squares, circles, diamonds and triangles. Labels are monospace capitals, corners square. Shapes also mark state: ■ fine, ▲ attention, ◆ wrong.</p>
+        <div class="phone"><iframe src="month.html?d=b" title="Direction B: the month, before any bank" loading="lazy"></iframe></div>
+        <ul class="linklist">
+          <li><a href="foundations.html?d=b">Foundations <span>colour, type, numbers, components</span></a></li>
+          <li><a href="month.html?d=b">The app <span>month · transactions · review · accounts · settings</span></a></li>
+          <li><a href="setup.html?d=b">First run <span>create the first account</span></a></li>
+          <li><a href="login.html?d=b">Sign in</a></li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section>
+    <h2>Side by side</h2>
+    <div class="table-scroll">
+      <table class="cmp">
+        <thead><tr><th></th><th>A · Vuo</th><th>B · Piste</th></tr></thead>
+        <tbody>
+          <tr><th>Character</th><td>Calm, trustworthy, quiet. Close to a good banking app, but softer.</td><td>Distinctive and graphic, like a small instrument. No other finance app looks like it.</td></tr>
+          <tr><th>Figures</th><td>System typeface, tabular, weight 680. Currency and cents smaller and grey.</td><td>Matrix figures drawn as SVG (square cells). Currency and cents smaller and dim.</td></tr>
+          <tr><th>Colour</th><td>Teal brand, green for money in, red only for bad figures, amber for warnings.</td><td>Monochrome. Cobalt for the brand and money in, orange for bad, amber for attention.</td></tr>
+          <tr><th>Shape</th><td>Rounded (8–16 px), soft cards.</td><td>Square (2–4 px), hairlines, no shadows, a lattice of shapes behind empty states.</td></tr>
+          <tr><th>Labels</th><td>Sentence case in the system sans.</td><td>Monospace capitals; body text stays in sans.</td></tr>
+          <tr><th>Dark mode</th><td>Deep green-black.</td><td>True black (OLED).</td></tr>
+          <tr><th>Strengths</th><td>Most legible at a glance and in long lists. Easiest to build and to keep consistent. Ages well.</td><td>Memorable identity. Shapes carry state without colour. The matrix makes the big number of each screen feel like a display.</td></tr>
+          <tr><th>Risks</th><td>Can feel generic without care.</td><td>Matrix figures are slower to read in long lists, so they are kept to hero figures and titles. More custom code (the renderer). Capitals everywhere can feel cold.</td></tr>
+          <tr><th>Cost to build</th><td>CSS tokens and components only.</td><td>The same, plus the matrix renderer (~150 lines, no font file) and its tests.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Navigation (both directions)</h2>
+    <p class="intro">Five places in the first stable version: <b>Month</b> (home), <b>Transactions</b>, <b>Review</b> (transfers to confirm), <b>Accounts</b> (connections and accounts) and <b>Settings</b>. One layout that changes with the width, the same on the web and in the Tauri apps.</p>
+    <div class="navdiag">
+      <figure>
+        <svg viewBox="0 0 120 220" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="1" y="1" width="118" height="218" rx="14"/>
+          <rect x="10" y="14" width="56" height="8" rx="2" fill="currentColor" opacity=".5" stroke="none"/>
+          <circle cx="104" cy="18" r="5"/>
+          <rect x="10" y="34" width="100" height="44" rx="6" opacity=".5"/>
+          <rect x="10" y="86" width="100" height="70" rx="6" opacity=".5"/>
+          <path d="M1 186h118"/>
+          <rect x="12" y="194" width="20" height="10" rx="5" fill="var(--brand)" stroke="none"/>
+          <rect x="40" y="196" width="14" height="6" rx="1" fill="currentColor" opacity=".6" stroke="none"/>
+          <rect x="66" y="196" width="14" height="6" rx="1" fill="currentColor" opacity=".6" stroke="none"/>
+          <rect x="92" y="196" width="14" height="6" rx="1" fill="currentColor" opacity=".6" stroke="none"/>
+        </svg>
+        <figcaption><b>Phone (under 720 px).</b> A bottom bar with 4 places, all reachable with one thumb. Settings is the gear at the top right: it is rarely visited. Review shows a count badge.</figcaption>
+      </figure>
+      <figure>
+        <svg viewBox="0 0 200 150" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="1" y="1" width="198" height="148" rx="10"/>
+          <path d="M30 1v148"/>
+          <rect x="9" y="12" width="12" height="12" rx="3" fill="var(--brand)" stroke="none"/>
+          <rect x="10" y="36" width="10" height="8" rx="2" fill="var(--brand)" opacity=".6" stroke="none"/>
+          <rect x="10" y="52" width="10" height="8" rx="2" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="10" y="68" width="10" height="8" rx="2" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="10" y="84" width="10" height="8" rx="2" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="10" y="132" width="10" height="8" rx="2" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="46" y="14" width="60" height="9" rx="2" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="46" y="32" width="138" height="40" rx="6" opacity=".5"/>
+          <rect x="46" y="80" width="138" height="56" rx="6" opacity=".5"/>
+        </svg>
+        <figcaption><b>Tablet (720–1099 px).</b> A navigation rail: icons with short labels, Settings at the bottom.</figcaption>
+      </figure>
+      <figure>
+        <svg viewBox="0 0 280 150" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="1" y="1" width="278" height="148" rx="8"/>
+          <path d="M70 1v148"/>
+          <rect x="10" y="12" width="40" height="10" rx="2" fill="var(--brand)" stroke="none"/>
+          <rect x="8" y="34" width="54" height="12" rx="3" fill="var(--brand)" opacity=".3" stroke="none"/>
+          <rect x="12" y="52" width="40" height="6" rx="1" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="12" y="66" width="30" height="6" rx="1" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="12" y="80" width="34" height="6" rx="1" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="12" y="112" width="30" height="6" rx="1" fill="currentColor" opacity=".5" stroke="none"/>
+          <circle cx="16" cy="134" r="5"/>
+          <rect x="26" y="131" width="28" height="6" rx="1" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="100" y="14" width="70" height="10" rx="2" fill="currentColor" opacity=".5" stroke="none"/>
+          <rect x="100" y="32" width="150" height="40" rx="6" opacity=".5"/>
+          <rect x="100" y="80" width="150" height="56" rx="6" opacity=".5"/>
+        </svg>
+        <figcaption><b>Desktop (1100 px and up), web and Tauri.</b> A sidebar with the logo, labelled places and the signed-in user. Content is at most 760 px wide; the Month can use more for its cascade (issue #5).</figcaption>
+      </figure>
+    </div>
+    <p class="intro" style="margin-top: 16px">Android back gesture: from any place other than the Month, back goes to the Month; from the Month it leaves the app. In the desktop app, <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>5</kbd> jump between the places.</p>
+  </section>
+
+  <section>
+    <h2>Flows to click through</h2>
+    <p class="intro">These open in the last direction you picked. Switch with the A/B button on any screen.</p>
+    <ul class="linklist">
+      <li><a href="setup.html">Web, first run <span>Create the first account → Month (no bank)</span></a></li>
+      <li><a href="server.html">Android or desktop app, first run <span>Server address → Create account → Month</span></a></li>
+      <li><a href="login.html">Returning <span>Sign in → Month</span></a></li>
+      <li><a href="month.html">Month, before any bank <span>empty state and first steps</span></a></li>
+      <li><a href="transactions.html">Transactions, empty</a></li>
+      <li><a href="review.html">Review, empty</a></li>
+      <li><a href="accounts.html">Accounts, empty <span>plus the "Choose your bank" sheet</span></a></li>
+      <li><a href="settings.html">Settings <span>theme picker works; Sign out → Sign in</span></a></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Open questions for the PR</h2>
+    <ol class="intro" style="padding-left: 20px">
+      <li><b>Direction:</b> A, B, or which parts of each.</li>
+      <li><b>Setup code on first run:</b> it stops a stranger from claiming a fresh instance exposed to the internet, at the cost of reading the server log once. The alternative is an environment variable with the first user's email.</li>
+      <li><b>Sign-in by email</b> rather than a username: it carries over to a hosted instance later, and nothing is ever sent to it.</li>
+      <li><b>Interface language</b> of the first version: the mockups are in English. Portuguese and Finnish can follow through the language setting.</li>
+    </ol>
+  </section>
+</div>
+</body>
+</html>

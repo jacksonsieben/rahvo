@@ -1,0 +1,41 @@
+/*
+ * Direction A — "Vuo" (flow). Calm, legible, numbers first.
+ * Tokens only: the components in base.css are drawn for this direction.
+ */
+
+:root {
+  /* Surfaces */
+  --bg:         light-dark(#f4f6f5, #0c1211);
+  --surface:    light-dark(#ffffff, #141b1a);
+  --surface-2:  light-dark(#edf1ef, #1b2422);
+  --line:       light-dark(#dde3e0, #27322f);
+
+  /* Text */
+  --ink:        light-dark(#13201d, #e6ecea);
+  --ink-2:      light-dark(#4e5b57, #a3b0ac);
+  --ink-3:      light-dark(#77847f, #74827d);
+
+  /* Brand: "vuo", the flow. A deep teal, calm, not a bank blue. */
+  --brand:      light-dark(#0e6b62, #55c2b3);
+  --brand-ink:  light-dark(#ffffff, #04201c);
+  --brand-soft: light-dark(#ddf0ec, #123631);
+
+  /* Meaning. Used for money only when the sign matters (see Numbers). */
+  --pos:        light-dark(#17794a, #5bcb8c);
+  --pos-soft:   light-dark(#e1f3e8, #10301f);
+  --neg:        light-dark(#b42318, #ff8b7e);
+  --neg-soft:   light-dark(#fde7e4, #3a1714);
+  --warn:       light-dark(#8a5a00, #e9b949);
+  --warn-soft:  light-dark(#fdf1d8, #2e2410);
+
+  --focus:      var(--brand);
+  --scrim:      light-dark(rgb(19 32 29 / .40), rgb(0 0 0 / .60));
+  --shadow:     light-dark(0 1px 2px rgb(19 32 29 / .06), 0 1px 2px rgb(0 0 0 / .4));
+  --shadow-lg:  light-dark(0 12px 32px rgb(19 32 29 / .16), 0 12px 32px rgb(0 0 0 / .5));
+
+  /* Type: the system stack. Nothing to download, opens instantly (VISION 6).
+     Every figure uses tabular numerals so columns of amounts line up. */
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, monospace;
+  --dm-shape: none;
+}
