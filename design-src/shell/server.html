@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="a">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Server address (Android and desktop)</title>
+<link rel="stylesheet" href="assets/base.css">
+<link rel="stylesheet" href="assets/a-vuo.css">
+<link rel="stylesheet" href="assets/b-piste.css">
+<script src="assets/dotmatrix.js"></script>
+<script src="assets/mockup.js"></script>
+</head>
+<body>
+<main class="auth">
+  <div class="auth__box">
+    <div class="auth__head">
+      <span data-logo="lg"></span>
+      <h1 data-dm="SERVER">Where is your Rahvo?</h1>
+      <p>Rahvo runs on your own server. Enter the address you open it at in a browser.</p>
+    </div>
+
+    <form class="stack" data-next="setup.html" id="server-form">
+      <label class="field">
+        <span class="field__label">Server address</span>
+        <input class="input" type="url" inputmode="url" autocomplete="url" placeholder="https://rahvo.example.com" value="https://rahvo.example.com">
+        <span class="field__hint">The same address works on every device.</span>
+      </label>
+
+      <div id="server-check">
+        <button class="btn btn--secondary btn--block" type="button" data-show="server-found" data-hide="server-check">Check address</button>
+      </div>
+
+      <div id="server-found" class="stack" hidden>
+        <div class="banner" role="status">
+          <span data-icon="check"></span>
+          <div><b>Rahvo 0.1.0 found.</b> This server has no users yet: you will create the first one.</div>
+        </div>
+        <button class="btn btn--block" type="submit">Continue</button>
+      </div>
+    </form>
+
+    <div class="dn">
+      Only in the Android and desktop apps. On the web the server is the page's own address, so this step does not exist.
+      <ul>
+        <li><b>Check address</b> calls <code>GET /health</code>. On success it shows the version. Then it goes to <b>Create the first account</b> if the server has no users, or to <b>Sign in</b> otherwise.</li>
+        <li>Errors appear under the field: "No Rahvo answers at this address", "The certificate is not valid", "This Rahvo is too old for this app (needs 0.2 or later)".</li>
+        <li>The address is kept. To change it later, tap the server pill on <b>Sign in</b>.</li>
+      </ul>
+    </div>
+  </div>
+</main>
+</body>
+</html>

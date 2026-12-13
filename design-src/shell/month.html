@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="a">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Month (no bank yet)</title>
+<link rel="stylesheet" href="assets/base.css">
+<link rel="stylesheet" href="assets/a-vuo.css">
+<link rel="stylesheet" href="assets/b-piste.css">
+<script src="assets/dotmatrix.js"></script>
+<script src="assets/mockup.js"></script>
+</head>
+<body data-shell="app" data-page="month">
+<div class="app">
+  <div class="app__main">
+    <header class="topbar">
+      <h1 class="topbar__title"><span data-dm="DECEMBER">December</span> <span class="topbar__sub only-a">1–31 Dec</span></h1>
+    </header>
+
+    <main class="content stack-lg">
+      <p class="topbar__sub only-b">1–31 DEC · CALENDAR MONTH</p>
+
+      <section class="card hero" aria-labelledby="free-now">
+        <p class="overline" id="free-now">Free now</p>
+        <p style="margin-top: 12px"><span class="figure figure--hero" data-amount=""></span></p>
+        <p class="small muted" style="margin-top: 12px">Rahvo works this out from your transactions and your plan. Connect a bank to start.</p>
+      </section>
+
+      <section class="only-a" aria-label="The month, step by step">
+        <dl class="ledger">
+          <div class="ledger__row"><span class="ledger__op"></span><dt>Money in<small>Salary and other income</small></dt><dd>—</dd></div>
+          <div class="ledger__row"><span class="ledger__op">−</span><dt>Fixed costs<small>Rent, bills, savings</small></dt><dd>—</dd></div>
+          <div class="ledger__row"><span class="ledger__op">−</span><dt>Spending so far<small>Food, transport and the rest</small></dt><dd>—</dd></div>
+          <div class="ledger__row ledger__row--total"><span class="ledger__op">=</span><dt>Free now</dt><dd>—</dd></div>
+        </dl>
+      </section>
+
+      <section class="card only-b" aria-label="The month, step by step">
+        <div class="dmc" data-dm-cascade="" data-cols="16"></div>
+      </section>
+
+      <div class="dm-rule only-b" data-dm-rule aria-hidden="true"></div>
+
+      <section class="card lattice">
+        <div class="empty">
+          <svg class="empty__art only-a" viewBox="0 0 120 80" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true">
+            <path d="M10 30c12 0 16-12 32-12s20 12 32 12 18-12 36-12" opacity=".35"/>
+            <path d="M10 50c12 0 16-12 32-12s20 12 32 12 18-12 36-12"/>
+            <circle cx="96" cy="64" r="5" fill="currentColor" stroke="none"/>
+          </svg>
+          <div class="empty__art only-b" data-dm-art="bank"></div>
+          <h2>Connect your first bank</h2>
+          <p>Rahvo reads your accounts through open banking. It only reads: it can never move money.</p>
+          <div class="empty__actions">
+            <a class="btn" href="accounts.html#connect">Connect a bank</a>
+            <a class="btn btn--secondary" href="accounts.html">Add an account by hand</a>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-title"><h2>Getting started</h2><span class="caption">0 of 4</span></div>
+        <div class="card">
+          <ol class="steps">
+            <li class="is-next"><div><b>Connect a bank</b><p class="small muted">Your accounts and the last 90 days of transactions come in.</p></div></li>
+            <li class="is-locked"><div><b>Confirm your salary</b><p class="small muted">Rahvo spots it after the first sync. Your month then starts on payday, not on the 1st.</p></div></li>
+            <li class="is-locked"><div><b>Plan the month</b><p class="small muted">Fixed costs, savings and what you usually spend on food, transport and the rest.</p></div></li>
+            <li class="is-locked"><div><b>Check the transfers</b><p class="small muted">Money between your own accounts is not spending. Rahvo asks when it is unsure.</p></div></li>
+          </ol>
+        </div>
+      </section>
+
+      <div class="dn">
+        <ul>
+          <li>The Month is the home screen and the first place in the navigation. Its full design (the cascade) is issue #5. This mockup is only the state before any bank is connected.</li>
+          <li>The place keeps its real shape, with the "Free now" figure on top, so the first sync fills the screen without anything moving. The empty figure is drawn as a dash, never as €0.00: zero would be a false number.</li>
+          <li>Until a salary is confirmed, the period is the calendar month (spec 04), and the subtitle says so.</li>
+          <li>Steps unlock in order. The list hides itself when all four are done.</li>
+          <li class="only-a">Under the figure, the cascade is written as a column sum: each line under a rule, a heavy rule over the total. Dashes until the first sync.</li>
+          <li class="only-b">The cascade is a chart made of the matrix: ● money in, ■ fixed, ▲ spending, ◗ free now. Before any bank, the rows are unlit cells.</li>
+        </ul>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

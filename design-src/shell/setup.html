@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="a">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Create the first account</title>
+<link rel="stylesheet" href="assets/base.css">
+<link rel="stylesheet" href="assets/a-vuo.css">
+<link rel="stylesheet" href="assets/b-piste.css">
+<script src="assets/dotmatrix.js"></script>
+<script src="assets/mockup.js"></script>
+</head>
+<body>
+<main class="auth">
+  <div class="auth__box">
+    <div class="auth__head">
+      <span data-logo="lg"></span>
+      <h1 data-dm="WELCOME">Welcome to Rahvo</h1>
+      <p>This server has no users yet. The account you create now runs it: you can add other people later, in Settings.</p>
+    </div>
+
+    <form class="stack" data-next="month.html">
+      <label class="field">
+        <span class="field__label">Setup code</span>
+        <input class="input input--code" autocomplete="one-time-code" placeholder="XXXX-XXXX" value="K7QM-4TPA" spellcheck="false">
+        <span class="field__hint">Printed in the server log the first time Rahvo starts. It proves you run this server.</span>
+      </label>
+
+      <label class="field">
+        <span class="field__label">Your name</span>
+        <input class="input" autocomplete="name" value="Alex">
+      </label>
+
+      <label class="field">
+        <span class="field__label">Email</span>
+        <input class="input" type="email" autocomplete="username" inputmode="email" value="alex@example.com">
+        <span class="field__hint">You sign in with it. Nothing is sent to it.</span>
+      </label>
+
+      <div class="field">
+        <label class="field__label" for="pw">Password</label>
+        <div class="field__control">
+          <input class="input input--with-btn" id="pw" type="password" autocomplete="new-password" value="a long passphrase here">
+          <button class="icon-btn" type="button" data-reveal="pw" aria-label="Show password" aria-pressed="false"><span data-icon="eye"></span></button>
+        </div>
+        <span class="field__hint">At least 12 characters. A sentence is easier to remember than symbols.</span>
+      </div>
+
+      <button class="btn btn--block" type="submit">Create account</button>
+    </form>
+
+    <div class="dn">
+      <ul>
+        <li>The server shows this screen only while it has no users. Once one exists, the route goes to <b>Sign in</b>, and the API refuses to create a first user.</li>
+        <li><b>Setup code</b>: a one-time code the server prints to its log at first start. Without it, anyone who finds a fresh instance on the internet before you could take it. This is an open question in the PR.</li>
+        <li>No repeated password. The eye button shows it, which catches typos with fewer fields on a phone.</li>
+        <li>Currency, language and salary are not asked here: Rahvo infers them from the first bank, and Settings can change them.</li>
+      </ul>
+    </div>
+  </div>
+</main>
+</body>
+</html>

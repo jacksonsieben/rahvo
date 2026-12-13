@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="a">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Sign in</title>
+<link rel="stylesheet" href="assets/base.css">
+<link rel="stylesheet" href="assets/a-vuo.css">
+<link rel="stylesheet" href="assets/b-piste.css">
+<script src="assets/dotmatrix.js"></script>
+<script src="assets/mockup.js"></script>
+</head>
+<body>
+<main class="auth">
+  <div class="auth__box">
+    <div class="auth__head">
+      <span data-logo="lg"></span>
+      <h1 data-dm="SIGN IN">Sign in</h1>
+    </div>
+
+    <form class="stack" data-next="month.html">
+      <label class="field">
+        <span class="field__label">Email</span>
+        <input class="input" type="email" autocomplete="username" inputmode="email" value="alex@example.com">
+      </label>
+
+      <div class="field">
+        <label class="field__label" for="pw">Password</label>
+        <div class="field__control">
+          <input class="input input--with-btn" id="pw" type="password" autocomplete="current-password" value="a long passphrase here">
+          <button class="icon-btn" type="button" data-reveal="pw" aria-label="Show password" aria-pressed="false"><span data-icon="eye"></span></button>
+        </div>
+      </div>
+
+      <div id="login-error" class="banner banner--bad" role="alert" hidden>
+        <span data-icon="info"></span>
+        <div>Email or password is wrong.</div>
+      </div>
+
+      <button class="btn btn--block" type="submit">Sign in</button>
+      <button class="btn btn--ghost btn--block" type="button" data-show="login-error">Show the error state</button>
+    </form>
+
+    <div class="auth__foot stack-sm">
+      <p>Forgot your password? Ask whoever runs this server to reset it.</p>
+      <a class="server-pill" href="server.html"><span data-icon="server"></span><span>Server</span><b>rahvo.example.com</b></a>
+    </div>
+
+    <div class="dn">
+      <ul>
+        <li>One error for any wrong email or password: it does not reveal which accounts exist. After repeated failures, the wait before the next try grows.</li>
+        <li>No email reset: a self-hosted server may not send email. The admin resets a password from Settings → Users, or from the server command line when they are the only user.</li>
+        <li>The server pill appears only in the Android and desktop apps, where the address was typed. Tapping it goes back to <b>Server address</b>.</li>
+        <li>Once signed in, the session lasts 30 days on that device, and Settings → Security can end it.</li>
+      </ul>
+    </div>
+  </div>
+</main>
+</body>
+</html>
