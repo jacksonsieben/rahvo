@@ -540,6 +540,17 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
 :where(:root:not([data-dir="b"])) .lg-word { font-family: var(--font-display); font-weight: 600; }
 :where(:root[data-dir="b"]) .lg-word { font-family: var(--font-mono); font-weight: 700; letter-spacing: -0.04em; }
 
+/* The chosen logo: waves on a dark tile. The tile follows the page theme;
+   inside it the marks are always light. */
+.lg-chosen { display: inline-block; flex: none; box-sizing: border-box; background: light-dark(#0b0b0a, #262626); }
+.lg-chosen__in { display: block; width: 100%; height: 100%; color-scheme: dark; --ink: #f0f0ec; }
+.lg-chosen__in svg { display: block; width: 100%; height: 100%; }
+.lg-sizes { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px; }
+.lg-sizes figure { margin: 0; display: grid; justify-items: start; gap: 8px; }
+.lg-sizes figcaption { font-size: var(--t-xs); color: var(--ink-3); }
+.lg-discarded { margin-top: var(--s-5); }
+.lg-discarded > summary { cursor: pointer; font-weight: 600; margin-bottom: var(--s-3); }
+
 /* Shape key (Foundations, B) */
 .shape-key { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px 16px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 .shape-key li { display: grid; grid-template-columns: 22px 1fr; column-gap: 12px; align-items: center; }
@@ -1286,12 +1297,29 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
     '<rect width="32" height="32" rx="9" fill="var(--brand)"/>' +
     '<path d="M7 12.5c3.2 0 4.3-3.5 9-3.5s5.8 3.5 9 3.5M7 19c3.2 0 4.3-3.5 9-3.5s5.8 3.5 9 3.5" fill="none" stroke="var(--brand-ink)" stroke-width="2.6" stroke-linecap="round"/>' +
     '<circle cx="25" cy="23.5" r="1.9" fill="var(--brand-ink)"/></svg>';
+  /* The chosen logo: the waves of option 3 on a dark tile, with the current
+     wordmark. as = "a-old" / "b-old" draws the earlier logos (discarded
+     options on Foundations). */
+  function chosenTile(size) {
+    var pad = size <= 20 ? 1 : Math.round(size * 0.16);
+    return '<span class="lg-chosen" style="width:' + size + "px;height:" + size + "px;padding:" + pad + "px;border-radius:" + Math.round(size * 0.24) + 'px">' +
+      '<span class="lg-chosen__in">' + wavesSvg() + "</span></span>";
+  }
+  function wavesSvg() {
+    var body = "", dm = window.rahvoDM, rows = LOGOS.waves.rows;
+    rows.forEach(function (r, y) { r.split("").forEach(function (ch, x) {
+      if (LEGEND[ch]) body += dm.cell(LEGEND[ch][0], x, y, LEGEND[ch][1]);
+    }); });
+    return '<svg class="dm" viewBox="0 0 ' + rows[0].length + " " + rows.length + '" aria-hidden="true">' + body + "</svg>";
+  }
+  window.rahvoChosenTile = chosenTile;
   window.rahvoLogo = function (big, as) {
-    if ((as || dir) === "b") {
+    if (as === "b-old") {
       return '<span class="logo' + (big ? " logo--lg" : "") + '" role="img" aria-label="Rahvo">' +
         window.rahvoDM.svg("RAHVO", { shape: "perglyph", height: big ? "36px" : "20px" }) + "</span>";
     }
-    return '<span class="logo' + (big ? " logo--lg" : "") + '">' + MARK + '<span class="logo__word">rahvo</span></span>';
+    if (as === "a-old") return '<span class="logo' + (big ? " logo--lg" : "") + '">' + MARK + '<span class="logo__word">rahvo</span></span>';
+    return '<span class="logo' + (big ? " logo--lg" : "") + '">' + chosenTile(big ? 48 : 32) + '<span class="logo__word">rahvo</span></span>';
   };
 
   /* ---------------------------------------------------------- logo options
@@ -1344,8 +1372,8 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
     var o = LOGOS[id];
     if (id === "current") {
       return '<figure class="lg-opt"><div class="lg-opt__row">' +
-        '<span class="lg-opt__lockup lg-cur-a">' + window.rahvoLogo(true, "a") + "</span>" +
-        '<span class="lg-opt__lockup">' + window.rahvoLogo(true, "b") + "</span>" +
+        '<span class="lg-opt__lockup lg-cur-a">' + window.rahvoLogo(true, "a-old") + "</span>" +
+        '<span class="lg-opt__lockup">' + window.rahvoLogo(true, "b-old") + "</span>" +
         '</div><figcaption><b>1 · ' + o.name + "</b> " + o.note + "</figcaption></figure>";
     }
     var n = { cascade: 2, waves: 3, dial: 4, horizon: 5 }[id];
@@ -1524,6 +1552,7 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
     // Icons and logos by placeholder
     document.querySelectorAll("[data-icon]").forEach(function (el) { el.innerHTML = icon(el.dataset.icon, el.dataset.iconClass); });
     document.querySelectorAll("[data-logo]").forEach(function (el) { el.innerHTML = window.rahvoLogo(el.dataset.logo === "lg"); });
+    document.querySelectorAll("[data-chosen]").forEach(function (el) { el.innerHTML = chosenTile(+el.dataset.chosen); });
 
     // Foundations: .duo[data-mirror] shows its specimen once per theme
     document.querySelectorAll(".duo[data-mirror]").forEach(function (duo) {
@@ -1548,6 +1577,7 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
     // Icons and logos again: mirrored specimens contain new placeholders
     document.querySelectorAll("[data-icon]").forEach(function (el) { el.innerHTML = icon(el.dataset.icon, el.dataset.iconClass); });
     document.querySelectorAll("[data-logo]").forEach(function (el) { el.innerHTML = window.rahvoLogo(el.dataset.logo === "lg"); });
+    document.querySelectorAll("[data-chosen]").forEach(function (el) { el.innerHTML = chosenTile(+el.dataset.chosen); });
     // Dot-matrix specimens: data-dm-sample="TEXT" data-dm-shape="diamond"
     document.querySelectorAll("[data-dm-sample]").forEach(function (el) {
       el.innerHTML = window.rahvoDM.svg(el.dataset.dmSample, { shape: el.dataset.dmShape || "square", glyphShapes: TITLE_SHAPES, ghost: el.hasAttribute("data-dm-ghost"), tint: el.hasAttribute("data-dm-tint"), height: el.dataset.dmHeight || "32px" });
@@ -1658,16 +1688,47 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
 
   <section>
     <h2>Logo</h2>
-    <p class="intro">Five options to compare. Number 1 is the current logo, kept as it is; number 2, the cascade, stays from the last round. Numbers 3 to 5 are new and speak direction B's language: number 3 is the current mark redrawn in dots, 4 and 5 are new ideas in the same matrix. Each is shown as the app icon, the favicon (16 px) and the logo with the name. In direction A they take A's colours.</p>
+    <p class="intro">Chosen: the symbol of option 3, the waves of the current mark redrawn in dots, with the wordmark of the current logo. Shown at the sizes it is used, in the light and the dark theme.</p>
     <div class="duo" data-mirror>
-      <div class="lg-grid">
-        <div data-logo-opt="current"></div>
-        <div data-logo-opt="cascade"></div>
-        <div data-logo-opt="waves"></div>
-        <div data-logo-opt="dial"></div>
-        <div data-logo-opt="horizon"></div>
+      <div class="specimen">
+        <div>
+          <p class="overline" style="margin-bottom: 12px">App icon</p>
+          <div class="lg-sizes">
+            <figure><span data-chosen="120"></span><figcaption>120 px · store, home screen</figcaption></figure>
+            <figure><span data-chosen="64"></span><figcaption>64 px</figcaption></figure>
+            <figure><span data-chosen="40"></span><figcaption>40 px</figcaption></figure>
+          </div>
+        </div>
+        <div>
+          <p class="overline" style="margin-bottom: 12px">Header</p>
+          <div class="lg-sizes">
+            <figure><span data-logo="lg"></span><figcaption>Sign in, first run · 48 px</figcaption></figure>
+            <figure><span data-logo></span><figcaption>Sidebar · 32 px</figcaption></figure>
+            <figure><span data-chosen="32"></span><figcaption>Rail · symbol only</figcaption></figure>
+          </div>
+        </div>
+        <div>
+          <p class="overline" style="margin-bottom: 12px">Favicon</p>
+          <div class="lg-sizes">
+            <figure><span data-chosen="32"></span><figcaption>32 px</figcaption></figure>
+            <figure><span data-chosen="16"></span><figcaption>16 px</figcaption></figure>
+          </div>
+        </div>
       </div>
     </div>
+    <details class="lg-discarded">
+      <summary>Discarded options</summary>
+      <p class="intro">The options compared before the choice, kept for reference. Number 3 is the one chosen.</p>
+      <div class="duo" data-mirror>
+        <div class="lg-grid">
+          <div data-logo-opt="current"></div>
+          <div data-logo-opt="cascade"></div>
+          <div data-logo-opt="waves"></div>
+          <div data-logo-opt="dial"></div>
+          <div data-logo-opt="horizon"></div>
+        </div>
+      </div>
+    </details>
   </section>
 
   <section>

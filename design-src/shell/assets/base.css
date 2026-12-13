@@ -532,6 +532,17 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
 :where(:root:not([data-dir="b"])) .lg-word { font-family: var(--font-display); font-weight: 600; }
 :where(:root[data-dir="b"]) .lg-word { font-family: var(--font-mono); font-weight: 700; letter-spacing: -0.04em; }
 
+/* The chosen logo: waves on a dark tile. The tile follows the page theme;
+   inside it the marks are always light. */
+.lg-chosen { display: inline-block; flex: none; box-sizing: border-box; background: light-dark(#0b0b0a, #262626); }
+.lg-chosen__in { display: block; width: 100%; height: 100%; color-scheme: dark; --ink: #f0f0ec; }
+.lg-chosen__in svg { display: block; width: 100%; height: 100%; }
+.lg-sizes { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px; }
+.lg-sizes figure { margin: 0; display: grid; justify-items: start; gap: 8px; }
+.lg-sizes figcaption { font-size: var(--t-xs); color: var(--ink-3); }
+.lg-discarded { margin-top: var(--s-5); }
+.lg-discarded > summary { cursor: pointer; font-weight: 600; margin-bottom: var(--s-3); }
+
 /* Shape key (Foundations, B) */
 .shape-key { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px 16px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 .shape-key li { display: grid; grid-template-columns: 22px 1fr; column-gap: 12px; align-items: center; }

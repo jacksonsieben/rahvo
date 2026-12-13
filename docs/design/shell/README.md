@@ -27,9 +27,10 @@ python3 design-src/shell/build.py
 | Shape | Rules, not cards; square corners | Nine cell shapes in titles, charts, icons, dividers, chips and empty states |
 | Dark | Deep blue-black | True black |
 
-The logo is chosen apart from the direction: the current one and four
-options in direction B's shape language (cascade, waves, dial, horizon) are
-shown side by side on each Foundations page.
+The logo is chosen: the symbol of option 3 (the waves of the current mark,
+redrawn in dots, on a dark tile) with the wordmark of the current logo. Each
+Foundations page shows it as app icon, header and favicon, in light and dark;
+the other options are kept there under "Discarded options".
 
 `charts.html` shows, for direction B only, how each kind of chart would look
 in the matrix: headline number, cascade, bars, budgets, ring, 100 cells,

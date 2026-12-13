@@ -79,12 +79,29 @@
     '<rect width="32" height="32" rx="9" fill="var(--brand)"/>' +
     '<path d="M7 12.5c3.2 0 4.3-3.5 9-3.5s5.8 3.5 9 3.5M7 19c3.2 0 4.3-3.5 9-3.5s5.8 3.5 9 3.5" fill="none" stroke="var(--brand-ink)" stroke-width="2.6" stroke-linecap="round"/>' +
     '<circle cx="25" cy="23.5" r="1.9" fill="var(--brand-ink)"/></svg>';
+  /* The chosen logo: the waves of option 3 on a dark tile, with the current
+     wordmark. as = "a-old" / "b-old" draws the earlier logos (discarded
+     options on Foundations). */
+  function chosenTile(size) {
+    var pad = size <= 20 ? 1 : Math.round(size * 0.16);
+    return '<span class="lg-chosen" style="width:' + size + "px;height:" + size + "px;padding:" + pad + "px;border-radius:" + Math.round(size * 0.24) + 'px">' +
+      '<span class="lg-chosen__in">' + wavesSvg() + "</span></span>";
+  }
+  function wavesSvg() {
+    var body = "", dm = window.rahvoDM, rows = LOGOS.waves.rows;
+    rows.forEach(function (r, y) { r.split("").forEach(function (ch, x) {
+      if (LEGEND[ch]) body += dm.cell(LEGEND[ch][0], x, y, LEGEND[ch][1]);
+    }); });
+    return '<svg class="dm" viewBox="0 0 ' + rows[0].length + " " + rows.length + '" aria-hidden="true">' + body + "</svg>";
+  }
+  window.rahvoChosenTile = chosenTile;
   window.rahvoLogo = function (big, as) {
-    if ((as || dir) === "b") {
+    if (as === "b-old") {
       return '<span class="logo' + (big ? " logo--lg" : "") + '" role="img" aria-label="Rahvo">' +
         window.rahvoDM.svg("RAHVO", { shape: "perglyph", height: big ? "36px" : "20px" }) + "</span>";
     }
-    return '<span class="logo' + (big ? " logo--lg" : "") + '">' + MARK + '<span class="logo__word">rahvo</span></span>';
+    if (as === "a-old") return '<span class="logo' + (big ? " logo--lg" : "") + '">' + MARK + '<span class="logo__word">rahvo</span></span>';
+    return '<span class="logo' + (big ? " logo--lg" : "") + '">' + chosenTile(big ? 48 : 32) + '<span class="logo__word">rahvo</span></span>';
   };
 
   /* ---------------------------------------------------------- logo options
@@ -137,8 +154,8 @@
     var o = LOGOS[id];
     if (id === "current") {
       return '<figure class="lg-opt"><div class="lg-opt__row">' +
-        '<span class="lg-opt__lockup lg-cur-a">' + window.rahvoLogo(true, "a") + "</span>" +
-        '<span class="lg-opt__lockup">' + window.rahvoLogo(true, "b") + "</span>" +
+        '<span class="lg-opt__lockup lg-cur-a">' + window.rahvoLogo(true, "a-old") + "</span>" +
+        '<span class="lg-opt__lockup">' + window.rahvoLogo(true, "b-old") + "</span>" +
         '</div><figcaption><b>1 · ' + o.name + "</b> " + o.note + "</figcaption></figure>";
     }
     var n = { cascade: 2, waves: 3, dial: 4, horizon: 5 }[id];
@@ -317,6 +334,7 @@
     // Icons and logos by placeholder
     document.querySelectorAll("[data-icon]").forEach(function (el) { el.innerHTML = icon(el.dataset.icon, el.dataset.iconClass); });
     document.querySelectorAll("[data-logo]").forEach(function (el) { el.innerHTML = window.rahvoLogo(el.dataset.logo === "lg"); });
+    document.querySelectorAll("[data-chosen]").forEach(function (el) { el.innerHTML = chosenTile(+el.dataset.chosen); });
 
     // Foundations: .duo[data-mirror] shows its specimen once per theme
     document.querySelectorAll(".duo[data-mirror]").forEach(function (duo) {
@@ -341,6 +359,7 @@
     // Icons and logos again: mirrored specimens contain new placeholders
     document.querySelectorAll("[data-icon]").forEach(function (el) { el.innerHTML = icon(el.dataset.icon, el.dataset.iconClass); });
     document.querySelectorAll("[data-logo]").forEach(function (el) { el.innerHTML = window.rahvoLogo(el.dataset.logo === "lg"); });
+    document.querySelectorAll("[data-chosen]").forEach(function (el) { el.innerHTML = chosenTile(+el.dataset.chosen); });
     // Dot-matrix specimens: data-dm-sample="TEXT" data-dm-shape="diamond"
     document.querySelectorAll("[data-dm-sample]").forEach(function (el) {
       el.innerHTML = window.rahvoDM.svg(el.dataset.dmSample, { shape: el.dataset.dmShape || "square", glyphShapes: TITLE_SHAPES, ghost: el.hasAttribute("data-dm-ghost"), tint: el.hasAttribute("data-dm-tint"), height: el.dataset.dmHeight || "32px" });
