@@ -34,7 +34,9 @@
     if (t === "light" || t === "dark") root.setAttribute("data-theme", t);
     else root.removeAttribute("data-theme");
   }
-  applyTheme(load(THEME_KEY));
+  var qt = null;
+  try { qt = new URLSearchParams(location.search).get("t"); } catch (e) {}
+  applyTheme(qt === "light" || qt === "dark" ? qt : load(THEME_KEY));
   if (load(NOTES_KEY) === "off") root.classList.add("no-notes");
 
   /* ---------------------------------------------------------------- icons
@@ -65,7 +67,7 @@
   };
   function icon(name, cls) {
     if (dir === "b" && window.rahvoDM && window.rahvoDM.hasIcon(name)) {
-      return window.rahvoDM.icon(name, { height: "18px" }).replace('class="dm"', 'class="dm dm-icon' + (cls ? " " + cls : "") + '"');
+      return window.rahvoDM.icon(name, { height: "18px", tint: true }).replace('class="dm"', 'class="dm dm-icon' + (cls ? " " + cls : "") + '"');
     }
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' +
       (cls ? ' class="' + cls + '"' : "") + ">" + I[name] + "</svg>";
@@ -77,13 +79,46 @@
     '<rect width="32" height="32" rx="9" fill="var(--brand)"/>' +
     '<path d="M7 12.5c3.2 0 4.3-3.5 9-3.5s5.8 3.5 9 3.5M7 19c3.2 0 4.3-3.5 9-3.5s5.8 3.5 9 3.5" fill="none" stroke="var(--brand-ink)" stroke-width="2.6" stroke-linecap="round"/>' +
     '<circle cx="25" cy="23.5" r="1.9" fill="var(--brand-ink)"/></svg>';
-  window.rahvoLogo = function (big) {
-    if (dir === "b") {
+  window.rahvoLogo = function (big, as) {
+    if ((as || dir) === "b") {
       return '<span class="logo' + (big ? " logo--lg" : "") + '" role="img" aria-label="Rahvo">' +
         window.rahvoDM.svg("RAHVO", { shape: "perglyph", height: big ? "36px" : "20px" }) + "</span>";
     }
     return '<span class="logo' + (big ? " logo--lg" : "") + '">' + MARK + '<span class="logo__word">rahvo</span></span>';
   };
+
+  /* ---------------------------------------------------------- logo options
+   * The current logo and three new candidates, compared on Foundations. Each
+   * is drawn once and coloured by --m1, --m2, --m3 (set per direction and
+   * per background in the sheets), so the same shapes show in both. */
+  var LOGOS = {
+    current: { name: "Current", note: "Direction A: a tile with two waves and a point. Direction B: the five letters in the matrix, one shape each." },
+    cascade: { name: "Cascade", note: "The month as Rahvo reads it: money in, minus fixed costs, minus spending, and the point that is left: free now.",
+      svg: '<rect x="7" y="9" width="34" height="7" fill="var(--m1)"/><rect x="7" y="20.5" width="24" height="7" fill="var(--m2)"/><rect x="7" y="32" width="13" height="7" fill="var(--m2)"/><circle cx="35.5" cy="35.5" r="5.5" fill="var(--m3)"/>' },
+    shapes:  { name: "Built R", note: "An R built from three parts: a bar, a half-moon and a triangle. Each part can take its own colour, or all one." ,
+      svg: '<rect x="9" y="7" width="9" height="34" fill="var(--m1)"/><path d="M18 7h4.5a10 10 0 0 1 0 20H18Z" fill="var(--m2)"/><path d="M18 27.5 39 41H18Z" fill="var(--m3)"/>' },
+    coin:    { name: "Split coin", note: "A coin cut in two and moving: money that flows. Two half-moons, readable at 16 px as a favicon.",
+      svg: '<path d="M6 22a15 15 0 0 1 30 0Z" fill="var(--m1)"/><path d="M12 26h30a15 15 0 0 1-30 0Z" fill="var(--m3)"/>' }
+  };
+  function logoMark(id) {
+    return '<svg class="lg-mark" viewBox="0 0 48 48" aria-hidden="true">' + LOGOS[id].svg + "</svg>";
+  }
+  function logoOption(id) {
+    var o = LOGOS[id];
+    if (id === "current") {
+      return '<figure class="lg-opt"><div class="lg-opt__row">' +
+        '<span class="lg-opt__lockup lg-cur-a">' + window.rahvoLogo(true, "a") + "</span>" +
+        '<span class="lg-opt__lockup">' + window.rahvoLogo(true, "b") + "</span>" +
+        '</div><figcaption><b>1 · ' + o.name + "</b> " + o.note + "</figcaption></figure>";
+    }
+    var n = { cascade: 2, shapes: 3, coin: 4 }[id];
+    return '<figure class="lg-opt"><div class="lg-opt__row">' +
+      '<span class="lg-tile">' + logoMark(id) + "</span>" +
+      '<span class="lg-fav">' + logoMark(id) + "</span>" +
+      '<span class="lg-opt__lockup lg-lockup">' + logoMark(id) + '<span class="lg-word">rahvo</span></span>' +
+      '</div><figcaption><b>' + n + " · " + o.name + "</b> " + o.note + "</figcaption></figure>";
+  }
+  window.rahvoLogoOption = logoOption;
 
   /* ------------------------------------------------------------ navigation */
   var PLACES = [
@@ -150,12 +185,49 @@
     label();
   }
 
+  /* Empty-state art for B. Letters pick the shape (see dotmatrix.js), and
+     each shape has its colour: s blue, c green, d red, t orange, h yellow,
+     b ink, v blue, q orange, r green. */
   var ART = {
-    bank: ["00000001000000","00000111110000","00011111111100","00000000000000","00010101010100","00010101010100","00010101010100","00111111111110"],
-    list: ["1101111111111","0000000000000","1101111111100","0000000000000","1101111111110","0000000000000","1101111110000"],
-    pair: ["1110000000111","1110010000111","1110011000111","0000011100000","1110011000111","1110010000111","1110000000111"],
-    month:["1111111111111","0000000000000","1111111110000","0000000000000","1111110000000","0000000000000","1110000000000"]
+    bank: ["000000h000000","0000ttttt0000","00ttttttttt00","0000000000000","00v0v0c0v0v00","00v0v000v0v00","00v0v0s0v0v00","0bbbbbbbbbbb0"],
+    list: ["c0bbbbbbbbb00","0000000000000","s0bbbbbbb0000","0000000000000","t0bbbbbbbbbb0","0000000000000","h0bbbbb000000"],
+    pair: ["sss0000000ccc","sss000d000ccc","sss0000d00ccc","000bbbbbbt000","sss0000d00ccc","sss000d000ccc","sss0000000ccc"],
+    month:["ccccccccccccc","0000000000000","sssssssss0000","0000000000000","tttttt0000000","0000000000000","hhh0000000000"]
   };
+
+  /* The cascade as a chart in B: one row of cells per step, coloured by its
+     shape. data-dm-cascade="in:24 fixed:11 spent:8" (cells lit of 24); with
+     no values the rows are drawn unlit, as the screen before any bank. */
+  var CASCADE = [
+    { k: "in",    label: "In",        shape: "c" },
+    { k: "fixed", label: "Fixed",     shape: "s" },
+    { k: "spent", label: "Spending",  shape: "t" },
+    { k: "free",  label: "Free now",  shape: "h" }
+  ];
+  function renderCascade(el) {
+    var cols = +(el.dataset.cols || 24), vals = {};
+    (el.dataset.dmCascade || "").split(/\s+/).forEach(function (p) { var kv = p.split(":"); if (kv[1]) vals[kv[0]] = +kv[1]; });
+    var empty = !Object.keys(vals).length;
+    if (!empty) vals.free = Math.max(0, (vals["in"] || 0) - (vals.fixed || 0) - (vals.spent || 0));
+    el.innerHTML = CASCADE.map(function (r, i) {
+      var lit = empty ? 0 : (vals[r.k] || 0);
+      var start = 0;
+      if (!empty && r.k === "spent") start = vals.fixed || 0;
+      if (!empty && r.k === "free") start = (vals.fixed || 0) + (vals.spent || 0);
+      var row = "";
+      for (var x = 0; x < cols; x++) row += x >= start && x < start + lit ? r.shape : "0";
+      var svg = window.rahvoDM.bitmap([row], { tint: true, ghost: true, ghostShape: { c: "circle", s: "square", t: "triangle", h: "half" }[r.shape], ghostOpacity: ".16", height: "14px" });
+      return '<div class="dmc__row"><span class="dmc__label">' + r.label + "</span>" + svg.replace('class="dm"', 'class="dm dmc__bar" preserveAspectRatio="xMinYMid meet"') +
+        '<span class="dmc__val">' + (el.dataset["v" + i] || "—") + "</span></div>";
+    }).join("");
+  }
+
+  /* Dividers in B: a strip of every shape in its colour. */
+  function renderRule(el) {
+    var seq = el.dataset.dmRule || "scdthbqrv", row = "";
+    for (var x = 0; x < 72; x++) row += seq[x % seq.length];
+    el.innerHTML = window.rahvoDM.bitmap([row], { tint: true, height: "10px" });
+  }
 
   /* Amounts. en-IE grouping in the mockups; the app follows the user's locale. */
   function renderFigure(el) {
@@ -189,6 +261,9 @@
         (dec ? '<span class="figure__dec">' + dec + "</span>" : "");
     }
   }
+
+  /* Titles in B: each letter takes the next shape, so a word shows the set. */
+  var TITLE_SHAPES = ["square", "circle", "diamond", "triangle"];
 
   function syncThemeRadios() {
     var t = root.getAttribute("data-theme") || "system";
@@ -232,12 +307,18 @@
         return '<div class="swatch"><i style="background:var(' + name + ')"></i><span><b>' + name + "</b><br>" + v + "</span></div>";
       }).join("");
     });
+    document.querySelectorAll("[data-logo-opt]").forEach(function (el) { el.innerHTML = logoOption(el.dataset.logoOpt); });
     // Icons and logos again: mirrored specimens contain new placeholders
     document.querySelectorAll("[data-icon]").forEach(function (el) { el.innerHTML = icon(el.dataset.icon, el.dataset.iconClass); });
     document.querySelectorAll("[data-logo]").forEach(function (el) { el.innerHTML = window.rahvoLogo(el.dataset.logo === "lg"); });
     // Dot-matrix specimens: data-dm-sample="TEXT" data-dm-shape="diamond"
     document.querySelectorAll("[data-dm-sample]").forEach(function (el) {
-      el.innerHTML = window.rahvoDM.svg(el.dataset.dmSample, { shape: el.dataset.dmShape || "square", ghost: el.hasAttribute("data-dm-ghost"), height: el.dataset.dmHeight || "32px" });
+      el.innerHTML = window.rahvoDM.svg(el.dataset.dmSample, { shape: el.dataset.dmShape || "square", glyphShapes: TITLE_SHAPES, ghost: el.hasAttribute("data-dm-ghost"), tint: el.hasAttribute("data-dm-tint"), height: el.dataset.dmHeight || "32px" });
+    });
+    // One cell, in its colour: data-dm-cell="half"
+    document.querySelectorAll("[data-dm-cell]").forEach(function (el) {
+      var sh = el.dataset.dmCell;
+      el.innerHTML = '<svg class="dm" viewBox="0 0 1 1" style="height:22px;width:22px" aria-hidden="true">' + window.rahvoDM.cell(sh, 0, 0, window.rahvoDM.tint[sh]) + "</svg>";
     });
 
     // Figures: <span class="figure" data-amount="-1234.5" data-sign="always">
@@ -246,7 +327,7 @@
     if (dir === "b") document.querySelectorAll("[data-dm]").forEach(function (el) {
       var t = el.getAttribute("data-dm") || el.textContent.trim();
       el.innerHTML = '<span class="sr-only">' + el.textContent.trim() + "</span>" +
-        window.rahvoDM.svg(t, { shape: el.dataset.dmShape || "square", ghost: el.hasAttribute("data-dm-ghost"), height: el.dataset.dmHeight || "1em" });
+        window.rahvoDM.svg(t, { shape: el.dataset.dmShape || "perglyph", glyphShapes: TITLE_SHAPES, ghost: el.hasAttribute("data-dm-ghost"), height: el.dataset.dmHeight || "1em" });
     });
 
     // Keep the direction when moving between screens
@@ -260,8 +341,10 @@
     // Empty-state art for B: small compositions of mixed shapes
     document.querySelectorAll("[data-dm-art]").forEach(function (el) {
       var art = ART[el.dataset.dmArt];
-      if (art) el.innerHTML = window.rahvoDM.bitmap(art, { shape: "mix", ghost: true, height: el.dataset.dmHeight || "84px" });
+      if (art) el.innerHTML = window.rahvoDM.bitmap(art, { shape: "core", ghost: true, tint: true, height: el.dataset.dmHeight || "84px" });
     });
+    document.querySelectorAll("[data-dm-cascade]").forEach(renderCascade);
+    document.querySelectorAll("[data-dm-rule]").forEach(renderRule);
     document.querySelectorAll("form[data-next]").forEach(function (f) { f.dataset.next += "?d=" + dir; });
 
     // Forms move to the next screen (no validation in the mockup)
