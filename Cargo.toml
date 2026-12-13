@@ -1,0 +1,11 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# The Tauri shell builds on its own: it needs the webview system libraries,
+# which the API's build and CI do not.
+exclude = ["app/src-tauri"]
+
+[workspace.package]
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
