@@ -95,15 +95,42 @@
     current: { name: "Current", note: "Direction A: a tile with two waves and a point. Direction B: the five letters in the matrix, one shape each." },
     cascade: { name: "Cascade", note: "The month in four rows of the matrix: ● money in, ■ fixed costs, ▲ spending, and the ◗ half-moon that is left: free now.",
       rows: ["ccccc", "sss..", "...t.", "....h"] },
-    shapes:  { name: "Matrix R", note: "The R of the wordmark on its own, 5×7 cells, each cell a different shape in its colour. Reads as one letter from afar, as shapes up close.",
-      glyph: "R" },
-    coin:    { name: "Nine cells", note: "The whole shape set in a 3×3 grid: Rahvo's alphabet as a mark. At 16 px it becomes a coloured grid that still stands out in a tab bar.",
-      rows: ["scd", "thb", "qrv"] }
+    waves:   { name: "Waves", note: "The current mark in the matrix: the same two waves and the point, drawn in dots. The waves are ink, the point is the one colour: yellow, what is left.",
+      rows: [".oo..oo..", "o..oo..oo", ".........", ".oo..oo..", "o..oo..oo", ".........", ".......y."] },
+    dial:    { name: "Dial", note: "The month as a dial of dots, read clockwise from the top: ink for the days gone, a yellow arc for what is left. A round mark, simple at any size.",
+      dial: true },
+    horizon: { name: "Horizon", note: "The yellow half-moon of 'free now', drawn large in dots, rising over two lines of bars. Calm, and it reads as one shape from afar.",
+      rows: ["...yyy...", "..yyyyy..", ".yyyyyyy.", "yyyyyyyyy", "bbbbbbbbb", ".........", "..bbbbb.."] }
   };
+  /* Logo legend: a character is a shape and a fill. Ink takes the colour of
+     the text around it (light on the app tile). */
+  var LEGEND = { o: ["circle", "var(--ink)"], y: ["circle", "var(--c-yellow)"], b: ["bar", "var(--ink)"],
+                 h: ["half", "var(--c-yellow)"] };
+  function dialRows() {
+    var rows = [], n = 9, c = 4;
+    for (var y = 0; y < n; y++) {
+      var r = "";
+      for (var x = 0; x < n; x++) {
+        var d = Math.sqrt((x - c) * (x - c) + (y - c) * (y - c));
+        if (d < 3.4 || d > 4.5) { r += "."; continue; }
+        var a = (Math.atan2(x - c, c - y) + 2 * Math.PI) % (2 * Math.PI) / (2 * Math.PI);
+        r += a > 0.72 ? "y" : "o";
+      }
+      rows.push(r);
+    }
+    return rows;
+  }
   function logoMark(id) {
-    var o = LOGOS[id], dm = window.rahvoDM;
-    var svg = o.glyph ? dm.svg(o.glyph, { shape: "mix", tint: true, height: "100%" })
-                      : dm.bitmap(o.rows, { tint: true, height: "100%" });
+    var o = LOGOS[id], dm = window.rahvoDM, svg;
+    if (o.rows && id !== "cascade" || o.dial) {
+      var rows = o.dial ? dialRows() : o.rows, body = "";
+      rows.forEach(function (r, y) { r.split("").forEach(function (ch, x) {
+        if (LEGEND[ch]) body += dm.cell(LEGEND[ch][0], x, y, LEGEND[ch][1]);
+      }); });
+      svg = '<svg class="dm" viewBox="0 0 ' + rows[0].length + " " + rows.length + '" aria-hidden="true">' + body + "</svg>";
+    } else {
+      svg = dm.bitmap(o.rows, { tint: true, height: "100%" });
+    }
     return '<span class="lg-mark lg-mark--dm">' + svg + "</span>";
   }
   function logoOption(id) {
@@ -114,7 +141,7 @@
         '<span class="lg-opt__lockup">' + window.rahvoLogo(true, "b") + "</span>" +
         '</div><figcaption><b>1 · ' + o.name + "</b> " + o.note + "</figcaption></figure>";
     }
-    var n = { cascade: 2, shapes: 3, coin: 4 }[id];
+    var n = { cascade: 2, waves: 3, dial: 4, horizon: 5 }[id];
     return '<figure class="lg-opt"><div class="lg-opt__row">' +
       '<span class="lg-tile">' + logoMark(id) + "</span>" +
       '<span class="lg-fav">' + logoMark(id) + "</span>" +
