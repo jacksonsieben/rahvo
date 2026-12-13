@@ -542,6 +542,8 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
 
 /* The chosen logo: waves on a dark tile. The tile follows the page theme;
    inside it the marks are always light. */
+.logo__word--dm { display: inline-flex; align-items: center; line-height: 0; }
+.logo__word--dm svg { display: block; width: auto; }
 .lg-chosen { display: inline-block; flex: none; box-sizing: border-box; background: light-dark(#0b0b0a, #262626); }
 .lg-chosen__in { display: block; width: 100%; height: 100%; color-scheme: dark; --ink: #f0f0ec; }
 .lg-chosen__in svg { display: block; width: 100%; height: 100%; }
@@ -1382,7 +1384,8 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
         window.rahvoDM.svg("RAHVO", { shape: "perglyph", height: big ? "36px" : "20px" }) + "</span>";
     }
     if (as === "a-old") return '<span class="logo' + (big ? " logo--lg" : "") + '">' + MARK + '<span class="logo__word">rahvo</span></span>';
-    return '<span class="logo' + (big ? " logo--lg" : "") + '">' + chosenTile(big ? 48 : 32) + '<span class="logo__word">rahvo</span></span>';
+    return '<span class="logo' + (big ? " logo--lg" : "") + '" role="img" aria-label="Rahvo">' + chosenTile(big ? 48 : 32) +
+      '<span class="logo__word logo__word--dm">' + window.rahvoDM.svg("RAHVO", { shape: "perglyph", height: big ? "36px" : "20px" }) + "</span></span>";
   };
 
   /* ---------------------------------------------------------- logo options

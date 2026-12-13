@@ -101,7 +101,8 @@
         window.rahvoDM.svg("RAHVO", { shape: "perglyph", height: big ? "36px" : "20px" }) + "</span>";
     }
     if (as === "a-old") return '<span class="logo' + (big ? " logo--lg" : "") + '">' + MARK + '<span class="logo__word">rahvo</span></span>';
-    return '<span class="logo' + (big ? " logo--lg" : "") + '">' + chosenTile(big ? 48 : 32) + '<span class="logo__word">rahvo</span></span>';
+    return '<span class="logo' + (big ? " logo--lg" : "") + '" role="img" aria-label="Rahvo">' + chosenTile(big ? 48 : 32) +
+      '<span class="logo__word logo__word--dm">' + window.rahvoDM.svg("RAHVO", { shape: "perglyph", height: big ? "36px" : "20px" }) + "</span></span>";
   };
 
   /* ---------------------------------------------------------- logo options
