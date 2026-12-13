@@ -1,0 +1,42 @@
+# Rahvo: the API and Postgres.
+#
+#   cp .env.example .env    # then set POSTGRES_PASSWORD
+#   docker compose up -d --build
+#   curl http://127.0.0.1:8080/health
+#
+# The API applies the migrations itself when it starts. Data lives in the
+# `postgres` volume. The API port is published on 127.0.0.1 only; put a reverse
+# proxy with TLS in front of it to reach it from elsewhere.
+name: rahvo
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rahvo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-rahvo}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-rahvo}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rahvo}
+      RAHVO_LISTEN: 0.0.0.0:8080
+      RUST_LOG: ${RUST_LOG:-info}
+    ports:
+      - "${RAHVO_PORT:-127.0.0.1:8080}:8080"
+
+volumes:
+  postgres:
