@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      # Throwaway credentials for this job's own database, not a secret.
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: rahvo
+          POSTGRES_PASSWORD: rahvo
+          POSTGRES_DB: rahvo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rahvo -d rahvo"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://rahvo:rahvo@localhost:5432/rahvo
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --workspace
+      - name: The domain crate builds without I/O dependencies
+        run: |
+          deps=$(cargo tree -p rahvo-domain -e normal --prefix none | sort -u)
+          echo "$deps"
+          if echo "$deps" | grep -E '^(tokio|sqlx|axum|hyper|reqwest|mio) '; then
+            echo "rahvo-domain must stay free of I/O (ADR 0001)" >&2
+            exit 1
+          fi
+
+  compose:
+    name: Compose (build and health)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Environment
+        run: |
+          cp .env.example .env
+          sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
+      - name: Start
+        run: docker compose up -d --build --wait --wait-timeout 120
+      - name: GET /health
+        run: |
+          curl -fsS http://127.0.0.1:8080/health | tee health.json
+          grep -q '"status":"ok"' health.json
+      - name: Unknown route answers a JSON 404
+        run: |
+          code=$(curl -s -o body.json -w '%{http_code}' http://127.0.0.1:8080/nope)
+          cat body.json
+          test "$code" = 404
+          grep -q '"code":"not_found"' body.json
+      - name: Logs
+        if: always()
+        run: docker compose logs
+      - name: Stop
+        if: always()
+        run: docker compose down -v
