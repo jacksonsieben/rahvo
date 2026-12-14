@@ -32,8 +32,14 @@ The API also serves the app: open `http://127.0.0.1:8080/` in a browser.
 
 One image, `ghcr.io/jacksonsieben/rahvo`, carries the API and the compiled app
 on port 8080, with a container health check on `GET /health`. CI builds it for
-linux/amd64 and publishes it from `main` (`latest`, `sha-<commit>`); it is never
-built on the server.
+linux/amd64; it is never built on the server. The package is public:
+
+| Tag | |
+|---|---|
+| `<version>`, e.g. `0.2.3` | A release ([docs/releases.md](docs/releases.md)) |
+| `<major>.<minor>`, e.g. `0.2` | The newest `0.2.x` |
+| `latest` | The newest release |
+| `main`, `sha-<commit>` | Built from `main`, not released |
 
 | Variable | |
 |---|---|

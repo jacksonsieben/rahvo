@@ -1,0 +1,220 @@
+name: Release
+
+# A release (docs/releases.md): on a tag `v*`, which the Release PR workflow makes when
+# its PR is merged (and starts this on, as a manual run on the tag), or pushed by hand.
+#
+#   - Version: the tag is the code's version, in every file (.github/scripts/version.sh).
+#   - Image: the Dockerfile's last stage for linux/amd64, smoke-tested
+#     (deploy/smoke-test.sh), then pushed to the GitHub Container Registry as
+#     ghcr.io/<owner>/<repo> tagged <version>, <major>.<minor> and, for a version
+#     without a pre-release part, latest. The package is public: anyone pulls it
+#     without signing in (a warning says so when it isn't).
+#   - Deploy: with the secret DEPLOY_WEBHOOK_URL (Coolify's deploy webhook) and
+#     DEPLOY_WEBHOOK_TOKEN (its bearer token), it is called once the image is pushed.
+#     Without them the summary says "not deployed".
+#   - Publish: the GitHub Release of the tag, with CHANGELOG.md's section of the
+#     version as its notes.
+#
+# A manual run on a branch builds and smoke-tests the image only, to try it: no push,
+# no deploy, no release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      stable: ${{ steps.version.outputs.stable }}
+      image: ${{ steps.version.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is the code's version, in every file
+        id: version
+        # pipefail: a tag that isn't the version fails through the tee.
+        shell: bash
+        run: |
+          tag=
+          case "$GITHUB_REF" in refs/tags/*) tag=$GITHUB_REF_NAME ;; esac
+          .github/scripts/version.sh check "$tag" | tee -a "$GITHUB_STEP_SUMMARY"
+          version=$(.github/scripts/version.sh get)
+          stable=false
+          [[ $version == *-* ]] || stable=true
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "stable=$stable"
+            echo "image=ghcr.io/${GITHUB_REPOSITORY,,}"
+          } >>"$GITHUB_OUTPUT"
+
+  image:
+    name: Image
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ${{ needs.version.outputs.image }}
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+      STABLE: ${{ needs.version.outputs.stable }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          platforms: linux/amd64
+          load: true
+          tags: rahvo:release
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test
+        run: deploy/smoke-test.sh rahvo:release
+      - name: <version>, <major>.<minor>, latest
+        if: env.TAG
+        run: |
+          tags="$IMAGE:$VERSION"
+          if [ "$STABLE" = true ]; then
+            tags+=$'\n'"$IMAGE:$(cut -d. -f1-2 <<<"$VERSION")"$'\n'"$IMAGE:latest"
+          fi
+          {
+            echo 'TAGS<<EOF'
+            echo "$tags"
+            echo 'EOF'
+          } >>"$GITHUB_ENV"
+      - name: Sign in to the registry
+        if: env.TAG
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The same build (from the builder's cache), pushed with the release's tags.
+      - name: Push
+        if: env.TAG
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.TAGS }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
+            org.opencontainers.image.description=Rahvo: the API, serving the app
+          cache-from: type=gha
+      - name: Summary
+        if: env.TAG
+        run: |
+          {
+            echo "### Image"
+            echo
+            while read -r t; do echo "- \`$t\`"; done <<<"$TAGS"
+          } >>"$GITHUB_STEP_SUMMARY"
+      # Public, so a server pulls it without a registry login. GitHub sets that on the
+      # package's page only (docs/releases.md, "The image"): a warning, not a failure.
+      - name: The package is public
+        if: env.TAG
+        run: |
+          repo=${IMAGE#ghcr.io/}
+          token=$(curl -fsS "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r '.token // empty' || true)
+          code=$(curl -s -o /dev/null -w '%{http_code}' -I \
+            -H "Authorization: Bearer $token" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+            "https://ghcr.io/v2/$repo/manifests/$VERSION")
+          if [ "$code" = 200 ]; then
+            echo "Public: \`docker pull $IMAGE:$VERSION\` needs no login." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::$IMAGE isn't public (an anonymous pull got $code): make it public on the package's page, Package settings › Change visibility (docs/releases.md, \"The image\")."
+            echo "Not public: an anonymous pull got $code." >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+  deploy:
+    name: Deploy
+    needs: [version, image]
+    if: needs.version.outputs.tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      DEPLOY_WEBHOOK_URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+      DEPLOY_WEBHOOK_TOKEN: ${{ secrets.DEPLOY_WEBHOOK_TOKEN }}
+    steps:
+      - name: Coolify's deploy webhook
+        run: |
+          if [ -z "$DEPLOY_WEBHOOK_URL" ]; then
+            echo "No DEPLOY_WEBHOOK_URL: not deployed." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # The URL and the header from files, so neither is in a command line.
+          printf 'url = "%s"\n' "$DEPLOY_WEBHOOK_URL" >"$RUNNER_TEMP/deploy-curl"
+          if [ -n "$DEPLOY_WEBHOOK_TOKEN" ]; then
+            printf 'header = "Authorization: Bearer %s"\n' "$DEPLOY_WEBHOOK_TOKEN" >>"$RUNNER_TEMP/deploy-curl"
+          fi
+          curl -fsS --max-time 60 --retry 2 -K "$RUNNER_TEMP/deploy-curl" >/dev/null
+          rm -f "$RUNNER_TEMP/deploy-curl"
+          echo "Deploy started." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Once the image is pushed: the GitHub Release, with the version's notes.
+  publish:
+    name: Publish
+    needs: [version, image]
+    if: needs.version.outputs.tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.version.outputs.tag }}
+      VERSION: ${{ needs.version.outputs.version }}
+      STABLE: ${{ needs.version.outputs.stable }}
+      IMAGE: ${{ needs.version.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # CHANGELOG.md's section; a tag pushed by hand may have none, then it is made
+      # from the PRs since the previous tag.
+      - name: The notes
+        shell: bash
+        run: |
+          if ! .github/scripts/changelog.sh notes "$VERSION" >notes.md; then
+            previous=$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)
+            FROM=$previous HEAD=$TAG .github/scripts/changelog.sh section "$VERSION" | sed 1,2d >notes.md
+          fi
+          {
+            echo
+            echo "### Install"
+            echo
+            echo "\`docker pull $IMAGE:$VERSION\` (public; README.md, \"Image\", and docs/releases.md)."
+          } >>notes.md
+          cat notes.md
+      - name: Publish the release
+        run: |
+          if [ "$STABLE" = true ]; then kind=--latest; else kind=--prerelease; fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Rahvo $TAG" --notes-file notes.md --draft=false "$kind"
+          else
+            gh release create "$TAG" --verify-tag --title "Rahvo $TAG" --notes-file notes.md "$kind"
+          fi
+          echo "Published: $(gh release view "$TAG" --json url -q .url)" | tee -a "$GITHUB_STEP_SUMMARY"

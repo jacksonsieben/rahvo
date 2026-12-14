@@ -14,7 +14,8 @@ they disagree with the code, the docs win until they are changed.
 | `app/` | The Svelte 5 app and its Tauri 2 shell (`app/src-tauri`, a workspace of its own); see `app/README.md` |
 | `migrations/` | Postgres migrations (sqlx), embedded in the API and applied when it starts |
 | `compose.yml`, `Dockerfile`, `.env.example` | Running and self-hosting |
-| `docs/` | Vision, roadmap, ADRs, specs, and `docs/design/<feature>/` mockups |
+| `docs/` | Vision, roadmap, ADRs, specs, [releases](docs/releases.md), and `docs/design/<feature>/` mockups |
+| `.github/scripts/` | `version.sh` and `changelog.sh`, which the weekly Release PR uses ([releases](docs/releases.md)) |
 
 ## The design gate
 
@@ -59,6 +60,9 @@ committed.
   the regenerated `app/src/lib/api/generated/`.
 - Domain rules go in `rahvo-domain` with unit tests; the API only does I/O around
   them.
+- **Pull requests don't change the version nor `CHANGELOG.md`**: the weekly
+  Release PR does ([releases](docs/releases.md)). The PR's title is its
+  changelog line, so write it for someone who uses Rahvo.
 - Use `sqlx::query` / `query_as` with binds, not the compile-time `query!`
   macros, so building needs no database.
 
@@ -82,6 +86,7 @@ export DATABASE_URL=postgres://postgres:rahvo@127.0.0.1:5432/postgres
 | Build | `cargo build --release -p rahvo-api` |
 | App | `cd app && npm ci && npm run lint && npm run check && npm test` |
 | Run everything | `docker compose up -d --build` |
+| Release scripts | `.github/scripts/release.test.sh` |
 
 CI (`.github/workflows/ci.yml`) runs format, lint and every test against a
 Postgres service, checks that `rahvo-domain` has no I/O dependency, and builds

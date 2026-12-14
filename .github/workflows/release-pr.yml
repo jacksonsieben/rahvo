@@ -1,0 +1,247 @@
+name: Release PR
+
+# How a release is cut (docs/releases.md). Every Monday, on demand (Actions ›
+# Release PR › Run workflow), and on each push to main while a Release PR is open (so
+# it has what was merged since), when main has commits since the last tag `v*`:
+#
+#   1. the next version (.github/scripts/version.sh next): `0.MINOR` when a migration
+#      or an API type changed, else `0.x.PATCH`, or the bump asked for; with no tag
+#      yet, the code's version;
+#   2. written in every file that has it, and CHANGELOG.md's section for it, made from
+#      the pull requests merged since that tag (.github/scripts/changelog.sh);
+#   3. as the pull request "Release v<version>" from the branch `release/next`, which
+#      each run makes again from main (the workflow's own branch: it is force-pushed).
+#
+# A push to main with no open Release PR opens none: Monday or a manual run does. On a
+# push, the open PR keeps its version when it is higher than auto's (a bump asked for
+# by hand).
+#
+# Nothing since the last tag: nothing is done. Merging the PR is the release: on that
+# push to main, `Tag` tags the commit v<version> (a version that has no tag yet, in a
+# push that changed CHANGELOG.md) and starts Release (release.yml) on the tag.
+#
+# The branch and the PR are pushed and opened with a GitHub App's token (the secrets
+# RELEASE_APP_ID and RELEASE_APP_PRIVATE_KEY, docs/releases.md), not the workflow's own:
+# what github.token pushes or opens starts no workflow, and what the App opens runs
+# its CI like any PR's. Without the secrets the job fails, naming them.
+#
+# The tag is pushed with github.token on purpose: that push starts no workflow, so the
+# one manual run of Release on the tag below is the release's only run. Pushed with
+# the App's token, the tag would start Release a second time (its `push: tags`).
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'auto: minor with a migration or an API type change, else patch'
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Per job, never cancelled: one `release/next` at a time, whatever started it, and one
+# Tag. A run waiting for its turn is replaced by a newer one, so of two merges in a row
+# the later wins (it checks out main as it is then).
+jobs:
+  # On a push to main: the open Release PR, if any.
+  open:
+    name: Open Release PR
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      number: ${{ steps.open.outputs.number }}
+      version: ${{ steps.open.outputs.version }}
+    steps:
+      - name: An open Release PR?
+        id: open
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head release/next --base main --state open \
+            --json number,title -q '.[0] | select(.) | "\(.number) \(.title)"')
+          if [ -z "$pr" ]; then
+            echo "No open Release PR: nothing to update (Monday or a manual run opens one)." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          number=${pr%% *}
+          version=$(sed -n 's/^Release v\([0-9][0-9A-Za-z.-]*\)$/\1/p' <<<"${pr#* }")
+          echo "Release PR #$number (v${version:-?}) is open: it is made again from main." | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "number=$number"
+            echo "version=$version"
+          } >>"$GITHUB_OUTPUT"
+
+  pr:
+    name: Release PR
+    needs: open
+    if: ${{ !cancelled() && (github.event_name != 'push' || needs.open.outputs.number != '') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: release-pr-pr
+      cancel-in-progress: false
+    # The workflow's own token only reads: the App's token pushes and opens the PR.
+    permissions:
+      contents: read
+    env:
+      BUMP: ${{ inputs.bump || 'auto' }}
+      BRANCH: release/next
+      # On a push: the open Release PR's version, kept when higher than auto's.
+      KEEP: ${{ needs.open.outputs.version }}
+    steps:
+      # Never github.token instead: the PR it opened would wait for someone to approve
+      # its checks.
+      - name: The App's secrets
+        env:
+          APP_ID: ${{ secrets.RELEASE_APP_ID }}
+          APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        run: |
+          missing=
+          [ -n "$APP_ID" ] || missing="$missing RELEASE_APP_ID"
+          [ -n "$APP_KEY" ] || missing="$missing RELEASE_APP_PRIVATE_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing the repository secret(s)$missing: the Release PR is opened with that GitHub App's token (docs/releases.md, \"The Release App\")."
+            exit 1
+          fi
+      - name: The App's token
+        id: app
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      # Main with its history and tags, whatever branch the run was started on; its
+      # pushes go with the App's token.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+      - name: The next version
+        id: next
+        run: |
+          version=$(.github/scripts/version.sh next "$BUMP" 2>why.txt)
+          cat why.txt
+          last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo none)
+          if [ -z "$version" ]; then
+            echo "Nothing on main since $last: no release." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          why=$(head -1 why.txt)
+          if [ -n "$KEEP" ] && [ "$KEEP" != "$version" ] &&
+            [ "$(printf '%s\n' "$KEEP" "$version" | sort -V | tail -1)" = "$KEEP" ]; then
+            echo "Keeps v$KEEP, the open Release PR's version (auto: v$version)."
+            version=$KEEP
+            why="v$KEEP: the version the Release PR had, asked for by hand."
+          fi
+          {
+            echo "version=$version"
+            echo "last=$last"
+            echo "why=$why"
+          } >>"$GITHUB_OUTPUT"
+      - name: Version and changelog
+        if: steps.next.outputs.version
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          .github/scripts/version.sh set "$VERSION"
+          .github/scripts/changelog.sh write "$VERSION"
+          .github/scripts/changelog.sh notes "$VERSION" >"$RUNNER_TEMP/notes.md"
+      - name: The branch
+        if: steps.next.outputs.version
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          git switch -q -C "$BRANCH"
+          git add CHANGELOG.md
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -am "Release v$VERSION"
+          git push -q --force origin "$BRANCH"
+      - name: The pull request
+        if: steps.next.outputs.version
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ steps.next.outputs.version }}
+          LAST: ${{ steps.next.outputs.last }}
+          WHY: ${{ steps.next.outputs.why }}
+          IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          {
+            echo "Merging this PR releases **v$VERSION** (docs/releases.md): the tag \`v$VERSION\`, the image \`${IMAGE,,}:$VERSION\` (also \`$(cut -d. -f1-2 <<<"$VERSION")\` and \`latest\`), its deploy, and the GitHub Release with these notes."
+            echo
+            echo "$WHY Made by the *Release PR* workflow; its next run makes it again from main, with what was merged since."
+            echo
+            echo "## What changed since $LAST"
+            echo
+            cat "$RUNNER_TEMP/notes.md"
+            echo
+            echo "## How to test"
+            echo
+            echo "Nothing to test in a preview: this PR changes only the version and CHANGELOG.md. After the merge, *Actions › Release* runs on the tag \`v$VERSION\` and passes, *Releases* shows **Rahvo v$VERSION** with these notes, and \`docker pull ${IMAGE,,}:$VERSION\` works without signing in."
+          } >"$RUNNER_TEMP/body.md"
+          number=$(gh pr list --head "$BRANCH" --base main --state open --json number -q '.[0].number')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "Release v$VERSION" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --head "$BRANCH" --base main --title "Release v$VERSION" --body-file "$RUNNER_TEMP/body.md"
+            number=$(gh pr list --head "$BRANCH" --base main --state open --json number -q '.[0].number')
+          fi
+          echo "Release PR #$number: v$VERSION (since $LAST)." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  tag:
+    name: Tag
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: release-pr-tag
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: write
+    # github.token, never the App's: its tag push starts no workflow, so Release runs
+    # once, from "Start the release".
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BEFORE: ${{ github.event.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: A version without a tag?
+        id: tag
+        run: |
+          version=$(.github/scripts/version.sh get)
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version is already tagged: nothing to release."
+            exit 0
+          fi
+          # Only the merge of a Release PR releases: before the first one, main has a
+          # version without a tag too.
+          before=$BEFORE
+          git cat-file -e "$before^{commit}" 2>/dev/null || before=$GITHUB_SHA^
+          if ! git diff --name-only "$before" "$GITHUB_SHA" -- CHANGELOG.md | grep -q .; then
+            echo "v$version has no tag, but this push isn't a Release PR's merge (CHANGELOG.md didn't change): nothing to release."
+            exit 0
+          fi
+          last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          if [ -n "$last" ] && [ "$(printf '%s\n' "${last#v}" "$version" | sort -V | tail -1)" != "$version" ]; then
+            echo "::error::The code's version $version is older than the last tag $last."
+            exit 1
+          fi
+          git tag "v$version" "$GITHUB_SHA"
+          git push -q origin "v$version"
+          echo "tag=v$version" >>"$GITHUB_OUTPUT"
+          echo "Tagged v$version: the release starts." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Start the release
+        if: steps.tag.outputs.tag
+        run: gh workflow run release.yml --ref "${{ steps.tag.outputs.tag }}"

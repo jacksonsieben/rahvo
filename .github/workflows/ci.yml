@@ -59,6 +59,17 @@ jobs:
             exit 1
           fi
 
+  release:
+    name: Release scripts (version and changelog)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: One version in every file
+        run: .github/scripts/version.sh check
+      - name: Tests of version.sh and changelog.sh
+        run: .github/scripts/release.test.sh
+
   compose:
     name: Compose (build and health)
     runs-on: ubuntu-latest
@@ -86,6 +97,8 @@ jobs:
           curl -fsS -H 'Accept: text/html' http://127.0.0.1:8080/ | tee index.html
           grep -q '<title>Rahvo</title>' index.html
           grep -q '<div id="app">' index.html
+      - name: The release's smoke test, on the same image
+        run: deploy/smoke-test.sh rahvo-api
       - name: Logs
         if: always()
         run: docker compose logs
