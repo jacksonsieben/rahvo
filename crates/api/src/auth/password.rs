@@ -60,6 +60,18 @@ pub(crate) async fn verify(password: String, hash: Option<String>) -> bool {
 mod tests {
     use super::*;
 
+    /// The preview's fake user (deploy/preview/seed.sql) signs in with a
+    /// password written next to its hash; this keeps the two together.
+    #[test]
+    fn the_preview_password_matches_its_hash() {
+        let seed = include_str!("../../../../deploy/preview/seed.sql");
+        let hash = seed
+            .split('\'')
+            .find(|part| part.starts_with("$argon2id$"))
+            .expect("the seed has a password hash");
+        assert!(verify_now("rahvo preview only", hash));
+    }
+
     #[tokio::test]
     async fn a_hash_verifies_its_password_only() {
         let hash = hash("correct horse battery".to_owned()).await.unwrap();
