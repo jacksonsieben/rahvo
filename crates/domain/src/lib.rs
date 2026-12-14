@@ -6,4 +6,5 @@
 //! the crate that calls these.
 
 pub mod annotation;
+pub mod auth;
 pub mod flow;
