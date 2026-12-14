@@ -49,6 +49,24 @@ impl ApiError {
         Self::new(StatusCode::BAD_REQUEST, "bad_request", message)
     }
 
+    /// No session, or one that ended: the app shows "Sign in".
+    pub fn unauthorized() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "Sign in to continue",
+        )
+    }
+
+    /// Signed in, but not allowed to do this.
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, "forbidden", message)
+    }
+
+    pub fn conflict(code: &'static str, message: impl Into<String>) -> Self {
+        Self::new(StatusCode::CONFLICT, code, message)
+    }
+
     pub fn unavailable(message: impl Into<String>) -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message)
     }
@@ -87,6 +105,13 @@ impl From<sqlx::Error> for ApiError {
     fn from(error: sqlx::Error) -> Self {
         tracing::error!(%error, "database error");
         Self::internal()
+    }
+}
+
+/// A field the domain refused (`rahvo_domain::auth::Invalid`): 400 with its code.
+impl From<rahvo_domain::auth::Invalid> for ApiError {
+    fn from(invalid: rahvo_domain::auth::Invalid) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, invalid.code(), invalid.message())
     }
 }
 

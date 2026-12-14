@@ -40,3 +40,64 @@ pub fn assert_error(body: &Value, code: &str) {
     assert_eq!(error.len(), 2, "{body}");
     assert_eq!(body.as_object().unwrap().len(), 1, "{body}");
 }
+
+/// What a request in [`call`] got back.
+pub struct Answer {
+    pub status: StatusCode,
+    pub headers: axum::http::HeaderMap,
+    /// The JSON body, or `Value::Null` when there is none (204).
+    pub body: Value,
+}
+
+impl Answer {
+    /// The session cookie a response set, as a `Cookie` header to send back.
+    pub fn session_cookie(&self) -> String {
+        let set = self
+            .headers
+            .get("set-cookie")
+            .expect("a Set-Cookie header")
+            .to_str()
+            .unwrap();
+        set.split(';').next().unwrap().to_owned()
+    }
+}
+
+/// Sends one request with an optional `Cookie` header and JSON body.
+pub async fn call(
+    app: &Router,
+    method: Method,
+    path: &str,
+    cookie: Option<&str>,
+    body: Option<Value>,
+) -> Answer {
+    let mut request = Request::builder().method(method).uri(path);
+    if let Some(cookie) = cookie {
+        request = request.header("cookie", cookie);
+    }
+    let request = match body {
+        Some(body) => request
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string())),
+        None => request.body(Body::empty()),
+    }
+    .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body = if bytes.is_empty() {
+        Value::Null
+    } else {
+        assert_eq!(
+            headers.get("content-type").unwrap(),
+            "application/json",
+            "{path}"
+        );
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    Answer {
+        status,
+        headers,
+        body,
+    }
+}

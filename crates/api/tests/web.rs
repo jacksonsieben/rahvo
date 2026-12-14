@@ -36,10 +36,7 @@ impl WebDir {
             .acquire_timeout(Duration::from_millis(500))
             .connect_lazy("postgres://rahvo:rahvo@127.0.0.1:1/rahvo")
             .unwrap();
-        app(AppState {
-            pool,
-            web_dir: Some(self.0.clone()),
-        })
+        app(AppState::new(pool).with_web_dir(Some(self.0.clone())))
     }
 }
 

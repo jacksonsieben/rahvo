@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use uuid::Uuid;
 
 /// Body of `GET /health`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -28,6 +29,84 @@ impl Health {
     };
 }
 
+/// Body of `GET /api/setup`: whether this server still needs its first account.
+/// Public, so the app knows whether to show "Create the first account" or
+/// "Sign in".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct SetupStatus {
+    pub needed: bool,
+}
+
+/// Body of `POST /api/setup`: the first account, which becomes the admin. Only
+/// while the server has no user, and only with the code the server printed in
+/// its log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct SetupRequest {
+    /// The setup code (`K7QM-4TPA`); case, spaces and dashes are ignored.
+    pub code: String,
+    pub name: String,
+    pub email: String,
+    pub password: String,
+}
+
+/// Body of `POST /api/session`: signing in with an email and a password.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct SignInRequest {
+    pub email: String,
+    pub password: String,
+}
+
+/// Body of `POST /api/users`: the admin adds a person to this server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct NewUser {
+    pub name: String,
+    pub email: String,
+    pub password: String,
+}
+
+/// The signed-in user: the body of `GET /api/me`, and of a successful
+/// `POST /api/session` or `POST /api/setup`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct Me {
+    pub id: Uuid,
+    pub name: String,
+    pub email: Option<String>,
+    /// One or two letters for the avatar, from the name.
+    pub initials: String,
+    pub is_admin: bool,
+}
+
+/// Another user, as the admin sees it: the body of a successful
+/// `POST /api/users`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct User {
+    pub id: Uuid,
+    pub name: String,
+    pub email: Option<String>,
+    pub is_admin: bool,
+}
+
+/// The body of every error: `{"error": {"code", "message"}}`. `code` is stable
+/// snake_case for programs; `message` is English for people.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct ErrorBody {
+    pub error: ErrorDetail,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct ErrorDetail {
+    pub code: String,
+    pub message: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -36,5 +115,27 @@ mod tests {
     fn health_serializes_as_the_app_expects() {
         let json = serde_json::to_value(Health::OK).unwrap();
         assert_eq!(json, serde_json::json!({ "status": "ok" }));
+    }
+
+    #[test]
+    fn me_serializes_with_snake_case_fields() {
+        let me = Me {
+            id: Uuid::nil(),
+            name: "Alex".to_owned(),
+            email: Some("alex@example.com".to_owned()),
+            initials: "A".to_owned(),
+            is_admin: true,
+        };
+        let json = serde_json::to_value(me).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "id": "00000000-0000-0000-0000-000000000000",
+                "name": "Alex",
+                "email": "alex@example.com",
+                "initials": "A",
+                "is_admin": true,
+            })
+        );
     }
 }

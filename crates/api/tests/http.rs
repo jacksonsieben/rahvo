@@ -39,3 +39,32 @@ async fn health_without_database_is_a_json_503() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_error(&body, "unavailable");
 }
+
+/// Every private route answers 401 without a session, before it reaches the
+/// database.
+#[tokio::test]
+async fn private_routes_need_a_session() {
+    for (method, path) in [
+        (Method::GET, "/api/me"),
+        (Method::DELETE, "/api/session"),
+        (Method::POST, "/api/users"),
+    ] {
+        let (status, body) = send(app(unreachable_db()), method.clone(), path).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+        assert_error(&body, "unauthorized");
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_api_route_is_a_404_even_without_a_session() {
+    let (status, body) = send(app(unreachable_db()), Method::GET, "/api/nope").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_error(&body, "not_found");
+}
+
+#[tokio::test]
+async fn a_body_that_is_not_json_is_a_json_error() {
+    let (status, body) = send(app(unreachable_db()), Method::POST, "/api/session").await;
+    assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_error(&body, "bad_request");
+}

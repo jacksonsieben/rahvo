@@ -1,0 +1,273 @@
+//! Accounts and signing in (issue #4).
+//!
+//! | Route | Who | What |
+//! |---|---|---|
+//! | `GET /api/setup` | anyone | whether the server still needs its first account |
+//! | `POST /api/setup` | anyone with the setup code | creates the first account, the admin, and signs in |
+//! | `POST /api/session` | anyone | signs in with an email and a password |
+//! | `DELETE /api/session` | signed in | signs out this device |
+//! | `GET /api/me` | signed in | who is signed in |
+//! | `POST /api/users` | the admin | adds a person |
+//!
+//! A person is a row of `users`; how they sign in is an `identities` row. A
+//! password is the only kind today; signing in with Google or GitHub (issue #19)
+//! adds a provider and a route that ends in [`session::start`], nothing else.
+
+mod password;
+pub mod session;
+pub mod setup;
+pub mod throttle;
+
+use api_types::{Me, NewUser, SetupRequest, SetupStatus, SignInRequest, User};
+use axum::{
+    Json, Router,
+    extract::State,
+    http::{HeaderMap, StatusCode, header},
+    middleware,
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use rahvo_domain::auth::{check_new_password, initials, normalize_email, normalize_name};
+use sqlx::{PgPool, Postgres, Transaction};
+use uuid::Uuid;
+
+use crate::{ApiError, AppState, json::JsonBody};
+pub use session::CurrentUser;
+
+/// The throttle's key for setup codes, apart from any email.
+const SETUP_KEY: &str = "\u{0}setup";
+/// Serializes the creation of the first account (`pg_advisory_xact_lock`).
+const SETUP_LOCK: i64 = 0x7261_6876_6f01;
+
+/// The routes anyone may call.
+pub(crate) fn public() -> Router<AppState> {
+    Router::new()
+        .route("/api/setup", get(setup_status).post(create_first_account))
+        .route("/api/session", post(sign_in))
+}
+
+/// The routes that need a session: [`session::require_session`] answers 401
+/// before any of them runs. A new private route goes here.
+pub(crate) fn private(state: AppState) -> Router<AppState> {
+    Router::new()
+        .route("/api/session", axum::routing::delete(sign_out))
+        .route("/api/me", get(me))
+        .route("/api/users", post(add_user))
+        .route_layer(middleware::from_fn_with_state(
+            state,
+            session::require_session,
+        ))
+}
+
+async fn setup_status(State(state): State<AppState>) -> Result<Json<SetupStatus>, ApiError> {
+    Ok(Json(SetupStatus {
+        needed: setup::needed(&state.pool).await?,
+    }))
+}
+
+async fn create_first_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    JsonBody(body): JsonBody<SetupRequest>,
+) -> Result<Response, ApiError> {
+    if !setup::needed(&state.pool).await? {
+        return Err(setup_done());
+    }
+    if let Some(wait) = state.throttle.wait(SETUP_KEY) {
+        return Ok(too_many_attempts(wait));
+    }
+    if !state.setup.matches(&body.code) {
+        state.throttle.failed(SETUP_KEY);
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "setup_code_wrong",
+            "This is not the setup code in the server's log",
+        ));
+    }
+    let name = normalize_name(&body.name)?;
+    let email = normalize_email(&body.email)?;
+    check_new_password(&body.password)?;
+    let hash = password::hash(body.password).await?;
+
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(SETUP_LOCK)
+        .execute(&mut *tx)
+        .await?;
+    let empty: bool = sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM users)")
+        .fetch_one(&mut *tx)
+        .await?;
+    if !empty {
+        return Err(setup_done());
+    }
+    let id = insert_user(&mut tx, &name, &email, true, &hash).await?;
+    tx.commit().await?;
+    state.setup.clear();
+    state.throttle.succeeded(SETUP_KEY);
+    tracing::info!("the first account was created; the setup code no longer works");
+
+    signed_in(&state.pool, id, &headers, StatusCode::CREATED).await
+}
+
+async fn sign_in(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    JsonBody(body): JsonBody<SignInRequest>,
+) -> Result<Response, ApiError> {
+    // A malformed email gets the same answer as a wrong one.
+    let email = normalize_email(&body.email).unwrap_or_default();
+    if let Some(wait) = state.throttle.wait(&email) {
+        return Ok(too_many_attempts(wait));
+    }
+    let found: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT u.id, i.secret_hash
+         FROM users u
+         JOIN identities i ON i.user_id = u.id AND i.provider = 'password'
+         WHERE u.email = $1",
+    )
+    .bind(&email)
+    .fetch_optional(&state.pool)
+    .await?;
+    let (id, hash) = found.unzip();
+    if !password::verify(body.password, hash).await {
+        state.throttle.failed(&email);
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "sign_in_failed",
+            "Email or password is wrong",
+        ));
+    }
+    state.throttle.succeeded(&email);
+    let id = id.ok_or_else(ApiError::internal)?;
+    signed_in(&state.pool, id, &headers, StatusCode::OK).await
+}
+
+async fn sign_out(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    session::end(&state.pool, user).await?;
+    Ok((
+        StatusCode::NO_CONTENT,
+        [(header::SET_COOKIE, session::clear_cookie(&headers))],
+    )
+        .into_response())
+}
+
+async fn me(State(state): State<AppState>, user: CurrentUser) -> Result<Json<Me>, ApiError> {
+    Ok(Json(load_me(&state.pool, user.id).await?))
+}
+
+async fn add_user(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    JsonBody(body): JsonBody<NewUser>,
+) -> Result<(StatusCode, Json<User>), ApiError> {
+    if !user.is_admin {
+        return Err(ApiError::forbidden("Only the admin adds people"));
+    }
+    let name = normalize_name(&body.name)?;
+    let email = normalize_email(&body.email)?;
+    check_new_password(&body.password)?;
+    let hash = password::hash(body.password).await?;
+
+    let mut tx = state.pool.begin().await?;
+    let id = insert_user(&mut tx, &name, &email, false, &hash).await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(User {
+            id,
+            name,
+            email: Some(email),
+            is_admin: false,
+        }),
+    ))
+}
+
+/// A user and their password. An email already taken is 409 `email_taken`.
+async fn insert_user(
+    tx: &mut Transaction<'_, Postgres>,
+    name: &str,
+    email: &str,
+    is_admin: bool,
+    hash: &str,
+) -> Result<Uuid, ApiError> {
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO users (name, email, is_admin) VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(name)
+    .bind(email)
+    .bind(is_admin)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|error| match &error {
+        sqlx::Error::Database(db) if db.is_unique_violation() => {
+            ApiError::conflict("email_taken", "Someone on this server has this email")
+        }
+        _ => error.into(),
+    })?;
+    sqlx::query(
+        "INSERT INTO identities (user_id, provider, subject, secret_hash)
+         VALUES ($1, 'password', $1::text, $2)",
+    )
+    .bind(id)
+    .bind(hash)
+    .execute(&mut **tx)
+    .await?;
+    Ok(id)
+}
+
+async fn load_me(pool: &PgPool, user_id: Uuid) -> Result<Me, ApiError> {
+    let (id, name, email, is_admin): (Uuid, String, Option<String>, bool) =
+        sqlx::query_as("SELECT id, name, email, is_admin FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(pool)
+            .await?;
+    Ok(Me {
+        id,
+        initials: initials(&name),
+        name,
+        email,
+        is_admin,
+    })
+}
+
+/// Starts a session: the user as the body, the cookie in `Set-Cookie`.
+async fn signed_in(
+    pool: &PgPool,
+    user_id: Uuid,
+    headers: &HeaderMap,
+    status: StatusCode,
+) -> Result<Response, ApiError> {
+    let token = session::start(pool, user_id).await?;
+    let me = load_me(pool, user_id).await?;
+    Ok((
+        status,
+        [(header::SET_COOKIE, session::set_cookie(&token, headers))],
+        Json(me),
+    )
+        .into_response())
+}
+
+fn setup_done() -> ApiError {
+    ApiError::conflict(
+        "setup_done",
+        "This server already has its first account: sign in",
+    )
+}
+
+/// 429 with `Retry-After`, in whole seconds rounded up.
+fn too_many_attempts(wait: std::time::Duration) -> Response {
+    let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+    (
+        [(header::RETRY_AFTER, seconds.to_string())],
+        ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_attempts",
+            format!("Too many tries: wait {seconds} s and try again"),
+        ),
+    )
+        .into_response()
+}
