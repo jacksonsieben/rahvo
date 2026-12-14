@@ -5,7 +5,10 @@ name: Image
 #
 #   preview-pr-<number>   target `preview` of a pull request (Postgres + fake data)
 #   preview               target `preview` of main
-#   latest, sha-<commit>  the image itself (last stage), from main
+#   main, sha-<commit>    the image itself (last stage), from main
+#
+# The release tags (<version>, <major>.<minor>, latest) come from release.yml only
+# (docs/releases.md): `latest` is the newest release, not main.
 #
 # Every build of the preview target is started and smoke-tested before it is
 # pushed. Pull requests from forks are tested but not pushed.
@@ -162,7 +165,7 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: |
-            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:main
             ${{ env.IMAGE }}:sha-${{ github.sha }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
