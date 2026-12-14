@@ -8,7 +8,7 @@ use axum::{
     http::{Method, StatusCode},
 };
 use common::{Answer, assert_error, call};
-use rahvo_api::{AppState, app};
+use rahvo_api::{AppState, app, config::SignUp};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -74,17 +74,30 @@ async fn an_empty_server_needs_setup_and_then_does_not(pool: PgPool) {
     let app = server(pool);
     let answer = call(&app, Method::GET, "/api/setup", None, None).await;
     assert_eq!(answer.status, StatusCode::OK);
-    assert_eq!(answer.body, json!({ "needed": true }));
+    assert_eq!(
+        answer.body,
+        json!({ "needed": true, "sign_up_open": false })
+    );
 
     admin(&app).await;
     let answer = call(&app, Method::GET, "/api/setup", None, None).await;
-    assert_eq!(answer.body, json!({ "needed": false }));
+    assert_eq!(
+        answer.body,
+        json!({ "needed": false, "sign_up_open": false })
+    );
 }
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn the_first_account_is_the_admin_and_is_signed_in(pool: PgPool) {
     let app = server(pool);
-    let answer = call(&app, Method::POST, "/api/setup", None, Some(first_account())).await;
+    let answer = call(
+        &app,
+        Method::POST,
+        "/api/setup",
+        None,
+        Some(first_account()),
+    )
+    .await;
     assert_eq!(answer.status, StatusCode::CREATED);
     assert_eq!(answer.body["name"], "Alex Doe");
     assert_eq!(answer.body["email"], "alex@example.com");
@@ -96,7 +109,14 @@ async fn the_first_account_is_the_admin_and_is_signed_in(pool: PgPool) {
     assert!(set_cookie.contains("HttpOnly"), "{set_cookie}");
     assert!(set_cookie.contains("SameSite=Lax"), "{set_cookie}");
 
-    let me = call(&app, Method::GET, "/api/me", Some(&answer.session_cookie()), None).await;
+    let me = call(
+        &app,
+        Method::GET,
+        "/api/me",
+        Some(&answer.session_cookie()),
+        None,
+    )
+    .await;
     assert_eq!(me.status, StatusCode::OK);
     assert_eq!(me.body, answer.body);
 }
@@ -112,7 +132,14 @@ async fn the_first_account_needs_the_setup_code(pool: PgPool) {
 
     // A server that printed no code takes none.
     let no_code = app_without_code(pool);
-    let answer = call(&no_code, Method::POST, "/api/setup", None, Some(first_account())).await;
+    let answer = call(
+        &no_code,
+        Method::POST,
+        "/api/setup",
+        None,
+        Some(first_account()),
+    )
+    .await;
     assert_eq!(answer.status, StatusCode::FORBIDDEN);
     assert_error(&answer.body, "setup_code_wrong");
 }
@@ -127,7 +154,14 @@ async fn no_account_can_be_created_from_outside_once_one_exists(pool: PgPool) {
     admin(&app).await;
 
     // The same code again, even on a new run that still had it.
-    let answer = call(&app, Method::POST, "/api/setup", None, Some(first_account())).await;
+    let answer = call(
+        &app,
+        Method::POST,
+        "/api/setup",
+        None,
+        Some(first_account()),
+    )
+    .await;
     assert_eq!(answer.status, StatusCode::CONFLICT);
     assert_error(&answer.body, "setup_done");
     let restarted = server(pool.clone());
@@ -186,7 +220,14 @@ async fn signing_in_takes_the_email_in_any_case(pool: PgPool) {
     let answer = sign_in(&app, " ALEX@example.COM", ADMIN_PASSWORD).await;
     assert_eq!(answer.status, StatusCode::OK);
     assert_eq!(answer.body["email"], "alex@example.com");
-    let me = call(&app, Method::GET, "/api/me", Some(&answer.session_cookie()), None).await;
+    let me = call(
+        &app,
+        Method::GET,
+        "/api/me",
+        Some(&answer.session_cookie()),
+        None,
+    )
+    .await;
     assert_eq!(me.status, StatusCode::OK);
 }
 
@@ -242,7 +283,11 @@ async fn without_a_live_session_private_routes_answer_401(pool: PgPool) {
             (Method::POST, "/api/users"),
         ] {
             let answer = call(&app, method.clone(), path, cookie, Some(json!({}))).await;
-            assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{method} {path} {cookie:?}");
+            assert_eq!(
+                answer.status,
+                StatusCode::UNAUTHORIZED,
+                "{method} {path} {cookie:?}"
+            );
             assert_error(&answer.body, "unauthorized");
         }
     }
@@ -256,7 +301,14 @@ async fn signing_out_ends_this_session_only(pool: PgPool) {
         .await
         .session_cookie();
 
-    let answer = call(&app, Method::DELETE, "/api/session", Some(&first_device), None).await;
+    let answer = call(
+        &app,
+        Method::DELETE,
+        "/api/session",
+        Some(&first_device),
+        None,
+    )
+    .await;
     assert_eq!(answer.status, StatusCode::NO_CONTENT);
     let cleared = answer.headers["set-cookie"].to_str().unwrap();
     assert!(cleared.starts_with("rahvo_session=;"), "{cleared}");
@@ -348,4 +400,82 @@ async fn the_database_keeps_no_password_or_token_in_clear(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(stored, 0);
+}
+
+/// The router with sign-up open (`RAHVO_SIGN_UP=open`).
+fn open_server(pool: PgPool) -> Router {
+    let state = AppState::new(pool).with_sign_up(SignUp::Open);
+    state.setup.set(CODE);
+    app(state)
+}
+
+fn newcomer() -> Value {
+    json!({ "name": "Mia Lund", "email": "Mia@Example.com", "password": USER_PASSWORD })
+}
+
+async fn users(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn by_default_nobody_signs_up_on_their_own(pool: PgPool) {
+    let app = server(pool.clone());
+    admin(&app).await;
+    let answer = call(&app, Method::POST, "/api/sign-up", None, Some(newcomer())).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    assert_error(&answer.body, "sign_up_closed");
+    assert_eq!(users(&pool).await, 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn with_sign_up_open_anyone_creates_an_account_and_is_signed_in(pool: PgPool) {
+    let app = open_server(pool.clone());
+    admin(&app).await;
+    let status = call(&app, Method::GET, "/api/setup", None, None).await;
+    assert_eq!(
+        status.body,
+        json!({ "needed": false, "sign_up_open": true })
+    );
+
+    let answer = call(&app, Method::POST, "/api/sign-up", None, Some(newcomer())).await;
+    assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.body);
+    assert_eq!(answer.body["email"], "mia@example.com");
+    assert_eq!(answer.body["is_admin"], false);
+    let me = call(
+        &app,
+        Method::GET,
+        "/api/me",
+        Some(&answer.session_cookie()),
+        None,
+    )
+    .await;
+    assert_eq!(me.body, answer.body);
+
+    let again = sign_in(&app, "mia@example.com", USER_PASSWORD).await;
+    assert_eq!(again.status, StatusCode::OK);
+
+    // An email belongs to one account, also through sign-up.
+    let twice = call(&app, Method::POST, "/api/sign-up", None, Some(newcomer())).await;
+    assert_eq!(twice.status, StatusCode::CONFLICT);
+    assert_error(&twice.body, "email_taken");
+
+    // And the same rules as any new account.
+    let mut short = newcomer();
+    short["email"] = json!("other@example.com");
+    short["password"] = json!("short");
+    let answer = call(&app, Method::POST, "/api/sign-up", None, Some(short)).await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    assert_error(&answer.body, "password_too_short");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sign_up_never_creates_the_first_account(pool: PgPool) {
+    let app = open_server(pool.clone());
+    let answer = call(&app, Method::POST, "/api/sign-up", None, Some(newcomer())).await;
+    assert_eq!(answer.status, StatusCode::CONFLICT);
+    assert_error(&answer.body, "setup_needed");
+    assert_eq!(users(&pool).await, 0);
 }

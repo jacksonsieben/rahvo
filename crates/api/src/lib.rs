@@ -32,6 +32,8 @@ pub struct AppState {
     pub setup: auth::setup::SetupCode,
     /// Sign-in failures, so repeated ones wait longer.
     pub throttle: auth::throttle::Throttle,
+    /// Whether people may create their own account.
+    pub sign_up: config::SignUp,
 }
 
 impl AppState {
@@ -42,7 +44,14 @@ impl AppState {
             web_dir: None,
             setup: auth::setup::SetupCode::default(),
             throttle: auth::throttle::Throttle::default(),
+            sign_up: config::SignUp::Closed,
         }
+    }
+
+    /// Lets people create their own account, or not (the default).
+    pub fn with_sign_up(mut self, sign_up: config::SignUp) -> Self {
+        self.sign_up = sign_up;
+        self
     }
 
     /// Also serves the compiled app in `dir`, if any.
@@ -55,7 +64,7 @@ impl AppState {
 /// The API's routes, then the app's files when `state.web_dir` is set (see
 /// [`web`]). Anything else answers a JSON error (see [`ApiError`]).
 ///
-/// Only `/health`, `/api/setup` and signing in are public; every other route
+/// Only `/health`, `/api/setup`, signing in and signing up are public; every other route
 /// needs a session (see [`auth`]).
 pub fn app(state: AppState) -> Router {
     Router::new()

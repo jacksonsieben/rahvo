@@ -4,6 +4,7 @@
 //! |---|---|---|
 //! | `GET /api/setup` | anyone | whether the server still needs its first account |
 //! | `POST /api/setup` | anyone with the setup code | creates the first account, the admin, and signs in |
+//! | `POST /api/sign-up` | anyone, if `RAHVO_SIGN_UP=open` | creates an account and signs in |
 //! | `POST /api/session` | anyone | signs in with an email and a password |
 //! | `DELETE /api/session` | signed in | signs out this device |
 //! | `GET /api/me` | signed in | who is signed in |
@@ -12,13 +13,17 @@
 //! A person is a row of `users`; how they sign in is an `identities` row. A
 //! password is the only kind today; signing in with Google or GitHub (issue #19)
 //! adds a provider and a route that ends in [`session::start`], nothing else.
+//!
+//! Every account comes to exist through [`create_account`], whoever creates
+//! it, so what a new account gets (later, a plan or a trial) is added there
+//! once. Data hangs off `users.id`, which never changes.
 
 mod password;
 pub mod session;
 pub mod setup;
 pub mod throttle;
 
-use api_types::{Me, NewUser, SetupRequest, SetupStatus, SignInRequest, User};
+use api_types::{Me, NewUser, SetupRequest, SetupStatus, SignInRequest, SignUpRequest, User};
 use axum::{
     Json, Router,
     extract::State,
@@ -31,7 +36,7 @@ use rahvo_domain::auth::{check_new_password, initials, normalize_email, normaliz
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::{ApiError, AppState, json::JsonBody};
+use crate::{ApiError, AppState, config::SignUp, json::JsonBody};
 pub use session::CurrentUser;
 
 /// The throttle's key for setup codes, apart from any email.
@@ -44,6 +49,7 @@ pub(crate) fn public() -> Router<AppState> {
     Router::new()
         .route("/api/setup", get(setup_status).post(create_first_account))
         .route("/api/session", post(sign_in))
+        .route("/api/sign-up", post(sign_up))
 }
 
 /// The routes that need a session: [`session::require_session`] answers 401
@@ -62,6 +68,7 @@ pub(crate) fn private(state: AppState) -> Router<AppState> {
 async fn setup_status(State(state): State<AppState>) -> Result<Json<SetupStatus>, ApiError> {
     Ok(Json(SetupStatus {
         needed: setup::needed(&state.pool).await?,
+        sign_up_open: state.sign_up == SignUp::Open,
     }))
 }
 
@@ -100,7 +107,7 @@ async fn create_first_account(
     if !empty {
         return Err(setup_done());
     }
-    let id = insert_user(&mut tx, &name, &email, true, &hash).await?;
+    let id = create_account(&mut tx, &name, &email, Role::Admin, &hash).await?;
     tx.commit().await?;
     state.setup.clear();
     state.throttle.succeeded(SETUP_KEY);
@@ -142,6 +149,37 @@ async fn sign_in(
     signed_in(&state.pool, id, &headers, StatusCode::OK).await
 }
 
+/// Someone creates their own account, when the server allows it. Never the
+/// first one: that needs the setup code, so a fresh server can't be taken.
+async fn sign_up(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    JsonBody(body): JsonBody<SignUpRequest>,
+) -> Result<Response, ApiError> {
+    if state.sign_up != SignUp::Open {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "sign_up_closed",
+            "This server does not take new accounts: ask whoever runs it to add you",
+        ));
+    }
+    if setup::needed(&state.pool).await? {
+        return Err(ApiError::conflict(
+            "setup_needed",
+            "This server has no account yet: create the first one with the setup code",
+        ));
+    }
+    let name = normalize_name(&body.name)?;
+    let email = normalize_email(&body.email)?;
+    check_new_password(&body.password)?;
+    let hash = password::hash(body.password).await?;
+
+    let mut tx = state.pool.begin().await?;
+    let id = create_account(&mut tx, &name, &email, Role::Member, &hash).await?;
+    tx.commit().await?;
+    signed_in(&state.pool, id, &headers, StatusCode::CREATED).await
+}
+
 async fn sign_out(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -173,7 +211,7 @@ async fn add_user(
     let hash = password::hash(body.password).await?;
 
     let mut tx = state.pool.begin().await?;
-    let id = insert_user(&mut tx, &name, &email, false, &hash).await?;
+    let id = create_account(&mut tx, &name, &email, Role::Member, &hash).await?;
     tx.commit().await?;
     Ok((
         StatusCode::CREATED,
@@ -186,14 +224,25 @@ async fn add_user(
     ))
 }
 
-/// A user and their password. An email already taken is 409 `email_taken`.
-async fn insert_user(
+/// What a new account may do on this server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// Runs the server: adds people.
+    Admin,
+    Member,
+}
+
+/// A new account: the user and their password, in the caller's transaction.
+/// The one way an account comes to exist (setup, the admin, sign-up). An email
+/// already taken is 409 `email_taken`.
+async fn create_account(
     tx: &mut Transaction<'_, Postgres>,
     name: &str,
     email: &str,
-    is_admin: bool,
+    role: Role,
     hash: &str,
 ) -> Result<Uuid, ApiError> {
+    let is_admin = role == Role::Admin;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO users (name, email, is_admin) VALUES ($1, $2, $3) RETURNING id",
     )

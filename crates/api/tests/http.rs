@@ -68,3 +68,19 @@ async fn a_body_that_is_not_json_is_a_json_error() {
     assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
     assert_error(&body, "bad_request");
 }
+
+/// Sign-up is closed unless the server opens it: refused before the database.
+#[tokio::test]
+async fn sign_up_is_closed_by_default() {
+    let app = app(unreachable_db());
+    let answer = common::call(
+        &app,
+        Method::POST,
+        "/api/sign-up",
+        None,
+        Some(serde_json::json!({ "name": "Mia", "email": "mia@example.com", "password": "a long passphrase" })),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    assert_error(&answer.body, "sign_up_closed");
+}

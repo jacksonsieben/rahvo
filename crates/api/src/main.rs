@@ -1,6 +1,10 @@
 use std::time::Duration;
 
-use rahvo_api::{AppState, MIGRATOR, app, auth, config::Config, web};
+use rahvo_api::{
+    AppState, MIGRATOR, app, auth,
+    config::{Config, SignUp},
+    web,
+};
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
 
@@ -41,7 +45,12 @@ async fn run() -> Result<(), String> {
         .await
         .map_err(|error| format!("migrations failed: {error}"))?;
 
-    let state = AppState::new(pool).with_web_dir(config.web_dir);
+    let state = AppState::new(pool)
+        .with_web_dir(config.web_dir)
+        .with_sign_up(config.sign_up);
+    if state.sign_up == SignUp::Open {
+        tracing::info!("sign-up is open: anyone who reaches this server can create an account");
+    }
     if let Some(code) = auth::setup::prepare(&state.pool, &state.setup)
         .await
         .map_err(|error| format!("cannot read the users: {error}"))?
@@ -58,9 +67,9 @@ async fn run() -> Result<(), String> {
     tracing::info!("listening on {}", config.listen);
 
     axum::serve(listener, app(state))
-    .with_graceful_shutdown(shutdown())
-    .await
-    .map_err(|error| format!("server error: {error}"))
+        .with_graceful_shutdown(shutdown())
+        .await
+        .map_err(|error| format!("server error: {error}"))
 }
 
 /// Ctrl-C, or SIGTERM from `docker compose stop`.

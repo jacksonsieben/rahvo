@@ -29,13 +29,15 @@ impl Health {
     };
 }
 
-/// Body of `GET /api/setup`: whether this server still needs its first account.
-/// Public, so the app knows whether to show "Create the first account" or
-/// "Sign in".
+/// Body of `GET /api/setup`: whether this server still needs its first account,
+/// and whether people may create their own. Public, so the app knows which of
+/// "Create the first account", "Sign in" and "Create an account" to offer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct SetupStatus {
     pub needed: bool,
+    /// `RAHVO_SIGN_UP=open`: `POST /api/sign-up` takes new accounts.
+    pub sign_up_open: bool,
 }
 
 /// Body of `POST /api/setup`: the first account, which becomes the admin. Only
@@ -59,6 +61,16 @@ pub struct SignInRequest {
     pub password: String,
 }
 
+/// Body of `POST /api/sign-up`: someone creates their own account, when the
+/// server allows it (`SetupStatus::sign_up_open`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct SignUpRequest {
+    pub name: String,
+    pub email: String,
+    pub password: String,
+}
+
 /// Body of `POST /api/users`: the admin adds a person to this server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
@@ -69,7 +81,7 @@ pub struct NewUser {
 }
 
 /// The signed-in user: the body of `GET /api/me`, and of a successful
-/// `POST /api/session` or `POST /api/setup`.
+/// `POST /api/session`, `POST /api/setup` or `POST /api/sign-up`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct Me {

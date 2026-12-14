@@ -9,6 +9,28 @@ use std::{net::SocketAddr, path::PathBuf};
 /// Where the API listens when `RAHVO_LISTEN` is not set.
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
 
+/// `RAHVO_SIGN_UP`: whether people may create their own account
+/// (`POST /api/sign-up`). Closed unless the server says otherwise: then only
+/// the admin adds people.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SignUp {
+    #[default]
+    Closed,
+    Open,
+}
+
+impl SignUp {
+    fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "closed" => Ok(Self::Closed),
+            "open" => Ok(Self::Open),
+            _ => Err(format!(
+                "RAHVO_SIGN_UP is `open` or `closed`, not `{value}`"
+            )),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     /// `DATABASE_URL` or `DATABASE_URL_FILE`, required:
@@ -18,6 +40,8 @@ pub struct Config {
     pub listen: SocketAddr,
     /// `RAHVO_WEB_DIR`: the compiled app (`app/dist`) to serve, if any.
     pub web_dir: Option<PathBuf>,
+    /// `RAHVO_SIGN_UP`: `closed` (the default) or `open`.
+    pub sign_up: SignUp,
 }
 
 impl Config {
@@ -42,10 +66,15 @@ impl Config {
             .parse()
             .map_err(|_| format!("RAHVO_LISTEN is not an address and port: {listen}"))?;
         let web_dir = var("RAHVO_WEB_DIR").map(PathBuf::from);
+        let sign_up = var("RAHVO_SIGN_UP")
+            .map(|value| SignUp::parse(&value))
+            .transpose()?
+            .unwrap_or_default();
         Ok(Self {
             database_url,
             listen,
             web_dir,
+            sign_up,
         })
     }
 }
@@ -183,5 +212,20 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(parsed.web_dir, Some(PathBuf::from("/usr/share/rahvo/web")));
+    }
+
+    #[test]
+    fn sign_up_is_closed_unless_opened() {
+        let parsed = config(&[("DATABASE_URL", "postgres://x")]).unwrap();
+        assert_eq!(parsed.sign_up, SignUp::Closed);
+
+        for (value, expected) in [("open", SignUp::Open), ("closed", SignUp::Closed)] {
+            let parsed = config(&[("DATABASE_URL", "postgres://x"), ("RAHVO_SIGN_UP", value)]);
+            assert_eq!(parsed.unwrap().sign_up, expected);
+        }
+
+        let error =
+            config(&[("DATABASE_URL", "postgres://x"), ("RAHVO_SIGN_UP", "yes")]).unwrap_err();
+        assert!(error.contains("RAHVO_SIGN_UP"), "{error}");
     }
 }

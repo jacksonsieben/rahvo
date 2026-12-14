@@ -2,7 +2,7 @@
 
 /**
  * The signed-in user: the body of `GET /api/me`, and of a successful
- * `POST /api/session` or `POST /api/setup`.
+ * `POST /api/session`, `POST /api/setup` or `POST /api/sign-up`.
  */
 export type Me = { id: string, name: string, email: string | null, 
 /**
