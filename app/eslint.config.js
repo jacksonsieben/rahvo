@@ -9,7 +9,12 @@ export default ts.config(
   js.configs.recommended,
   ...ts.configs.strict,
   ...svelte.configs.recommended,
-  { languageOptions: { globals: { ...globals.browser, ...globals.node } } },
+  {
+    languageOptions: {
+      // __RAHVO_VERSION__ is set by vite.config.ts (`define`).
+      globals: { ...globals.browser, ...globals.node, __RAHVO_VERSION__: 'readonly' },
+    },
+  },
   {
     files: ['**/*.svelte', '**/*.svelte.ts'],
     languageOptions: {
