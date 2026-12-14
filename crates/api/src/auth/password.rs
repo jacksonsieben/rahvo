@@ -3,18 +3,15 @@
 
 use std::sync::LazyLock;
 
-use argon2::{
-    Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString,
-};
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use rand_core::OsRng;
 
 use crate::ApiError;
 
 /// A hash to check against when the email has no password, so a wrong email
 /// takes as long as a wrong password and the timing tells nothing.
-static NOBODY: LazyLock<String> = LazyLock::new(|| {
-    hash_now("no one has this password").expect("hashing a fixed password works")
-});
+static NOBODY: LazyLock<String> =
+    LazyLock::new(|| hash_now("no one has this password").expect("hashing a fixed password works"));
 
 fn hash_now(password: &str) -> Result<String, argon2::password_hash::Error> {
     let salt = SaltString::generate(&mut OsRng);

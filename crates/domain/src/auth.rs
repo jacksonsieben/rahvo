@@ -113,7 +113,10 @@ pub fn setup_code(random: &[u8]) -> String {
     assert!(random.len() >= 2 * SETUP_HALF, "a setup code needs 8 bytes");
     let pick = |byte: &u8| SETUP_ALPHABET[usize::from(*byte) % SETUP_ALPHABET.len()] as char;
     let first: String = random[..SETUP_HALF].iter().map(pick).collect();
-    let second: String = random[SETUP_HALF..2 * SETUP_HALF].iter().map(pick).collect();
+    let second: String = random[SETUP_HALF..2 * SETUP_HALF]
+        .iter()
+        .map(pick)
+        .collect();
     format!("{first}-{second}")
 }
 
@@ -201,7 +204,10 @@ mod tests {
         assert_eq!(check_new_password("a long passphrase"), Ok(()));
         // Characters, not bytes: twelve accented letters are enough.
         assert_eq!(check_new_password(&"é".repeat(12)), Ok(()));
-        assert_eq!(check_new_password(&"é".repeat(11)), Err(Invalid::PasswordTooShort));
+        assert_eq!(
+            check_new_password(&"é".repeat(11)),
+            Err(Invalid::PasswordTooShort)
+        );
         assert_eq!(
             check_new_password(&"x".repeat(PASSWORD_MAX_CHARS + 1)),
             Err(Invalid::PasswordTooLong)
@@ -217,7 +223,12 @@ mod tests {
             Invalid::PasswordTooShort,
             Invalid::PasswordTooLong,
         ] {
-            assert!(invalid.code().chars().all(|c| c.is_ascii_lowercase() || c == '_'));
+            assert!(
+                invalid
+                    .code()
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c == '_')
+            );
             assert!(!invalid.message().is_empty());
         }
     }
@@ -239,7 +250,11 @@ mod tests {
     #[test]
     fn the_alphabet_has_no_lookalikes() {
         for lookalike in b"0O1IL5S2Z8B" {
-            assert!(!SETUP_ALPHABET.contains(lookalike), "{}", *lookalike as char);
+            assert!(
+                !SETUP_ALPHABET.contains(lookalike),
+                "{}",
+                *lookalike as char
+            );
         }
     }
 
