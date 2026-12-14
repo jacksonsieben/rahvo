@@ -515,6 +515,27 @@
       '<button class="btn btn--block" type="button" data-close style="margin-top:20px">Done</button></div></div>';
   }
 
+  /* ------------------------------------------------------- the account
+   * The avatar in the top bar (and the user block of the rail and sidebar)
+   * opens this menu: the Rahvo account itself (sign-in by e-mail and
+   * password or OAuth2) and the settings. The account screen is not
+   * designed here: see the open questions on the index. */
+  function accountSheet() {
+    return '<div class="sheet mo-acc" id="account" role="dialog" aria-modal="true" aria-labelledby="account-t"><div class="sheet__scrim" data-close></div>' +
+      '<div class="sheet__panel"><div class="sheet__grip"></div>' +
+      '<div class="mo-acc__who"><span class="avatar mo-acc__av" aria-hidden="true">A</span><span><b id="account-t">Alex</b>' +
+      '<span class="mo-acc__how">Signed in with e-mail and password</span></span></div>' +
+      '<ul class="list mo-acc__list">' +
+      '<li><a class="lrow" href="#account" data-acc-todo><span class="lrow__body"><span class="lrow__title">Your account</span>' +
+      '<span class="lrow__meta">E-mail, password, sign-in with Google or Apple, devices signed in</span></span><span class="lrow__trail" data-icon="chevron"></span></a></li>' +
+      '<li><a class="lrow" href="../shell/settings.html"><span class="lrow__body"><span class="lrow__title">Settings</span>' +
+      '<span class="lrow__meta">Main income, categories, currency, theme</span></span><span class="lrow__trail" data-icon="chevron"></span></a></li>' +
+      '<li><button class="lrow mo-acc__out" type="button" data-close><span class="lrow__body"><span class="lrow__title">Sign out</span></span></button></li>' +
+      '</ul>' +
+      '<p class="caption mo-acc__note" hidden>The account screen is not designed yet: see the open questions on the index.</p>' +
+      '</div></div>';
+  }
+
   /* ------------------------------------------------------------ the page */
   document.addEventListener("DOMContentLoaded", function () {
     var name = document.body.dataset.state;
@@ -524,10 +545,25 @@
     var current = "free", wide = window.matchMedia(WIDE);
 
     // Navigation: the other places live in the shell mockups.
-    document.querySelectorAll(".nav a, .topbar__settings").forEach(function (a) {
+    document.querySelectorAll(".nav a").forEach(function (a) {
       var h = a.getAttribute("href");
       if (h && h !== "month.html" && h.indexOf("../") !== 0) a.setAttribute("href", "../shell/" + h);
     });
+    // The account: the avatar takes the place of the settings gear in the
+    // phone top bar, and the user block of the rail and sidebar opens the same menu.
+    document.querySelectorAll(".topbar__settings").forEach(function (g) {
+      g.outerHTML = '<button class="mo-account" type="button" data-open-account aria-label="Account and settings · Alex" aria-haspopup="dialog">' +
+        '<span class="avatar" aria-hidden="true">A</span></button>';
+    });
+    document.querySelectorAll(".nav__user").forEach(function (u) {
+      u.setAttribute("role", "button"); u.setAttribute("tabindex", "0");
+      u.setAttribute("aria-label", "Account and settings · Alex"); u.setAttribute("aria-haspopup", "dialog");
+      u.setAttribute("data-open-account", "");
+    });
+    document.body.insertAdjacentHTML("beforeend", accountSheet());
+    var acc = document.getElementById("account");
+    acc.querySelectorAll("[data-icon]").forEach(function (el) { el.innerHTML = window.rahvoIcon(el.dataset.icon); });
+    if (location.hash === "#account") acc.classList.add("is-open");
     var sub = document.querySelector(".mo-sub");
     if (sub) sub.textContent = s.sub;
 
@@ -558,12 +594,15 @@
         sheet.classList.add("is-open");
         return;
       }
+      if (e.target.closest("[data-open-account]")) { acc.classList.add("is-open"); return; }
+      if (e.target.closest("[data-acc-todo]")) { e.preventDefault(); acc.querySelector(".mo-acc__note").hidden = false; return; }
       if (e.target.closest("[data-open-carry]")) { document.getElementById("carry").classList.add("is-open"); return; }
       var c = e.target.closest("[data-close]");
       if (c) c.closest(".sheet").classList.remove("is-open");
     });
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape") document.querySelectorAll(".sheet.is-open").forEach(function (x) { x.classList.remove("is-open"); });
+      if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(".nav__user")) { e.preventDefault(); acc.classList.add("is-open"); }
     });
     wide.addEventListener && wide.addEventListener("change", function () { sheet.classList.remove("is-open"); select(current, false); });
 
