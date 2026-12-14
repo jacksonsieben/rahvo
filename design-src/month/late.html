@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="b" data-force-dir="b">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Month · salary late</title>
+<link rel="stylesheet" href="../shell/assets/base.css">
+<link rel="stylesheet" href="../shell/assets/b-piste.css">
+<link rel="stylesheet" href="assets/month.css">
+<script src="../shell/assets/dotmatrix.js"></script>
+<script src="../shell/assets/mockup.js"></script>
+<script src="assets/month.js"></script>
+</head>
+<body data-shell="app" data-page="month" data-state="late">
+<div class="app">
+  <div class="app__main">
+    <header class="topbar">
+      <h1 class="topbar__title"><span data-dm="DECEMBER">December</span></h1>
+      <span class="mo-period">
+        <a class="icon-btn" href="close.html" aria-label="Previous month: November" data-icon="back"></a>
+        <a class="icon-btn" href="#" aria-label="Next month" aria-disabled="true" data-icon="chevron"></a>
+      </span>
+    </header>
+
+    <main class="content mo stack-lg">
+      <p class="topbar__sub mo-sub"></p>
+      <div class="mo-main stack-lg" id="mo-main"></div>
+      <aside class="mo-aside" id="mo-aside" aria-label="What is behind the selected line"></aside>
+
+      <div class="dn">
+        <ul>
+          <li>The salary was expected 26–28 Dec; three days after the window, with nothing booked, Rahvo says so. The period stays open ("27 Nov – open"), and no January is invented.</li>
+          <li>With no end date there is no amount a day: the hero shows a dash for it instead of a made-up number.</li>
+          <li>Two ways out, both from spec 04: the salary may have landed in an account Rahvo does not see, or the user moves the start of the next period by hand (an override that wins over detection).</li>
+          <li><b>Fixed item missing</b>: the home insurance is usually paid by the 22nd and nothing is linked to it. It is still reserved in Fixed (planned until paid), marked ◆ in the list and on the strip of the period. "Link a payment" opens the Fixed line.</li>
+        </ul>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div class="sheet mo-sheet" id="line-sheet" role="dialog" aria-modal="true" aria-label="What is behind this line">
+  <div class="sheet__scrim" data-close></div>
+  <div class="sheet__panel">
+    <div class="sheet__grip"></div>
+    <div class="mo-sheet__close"><button class="icon-btn" type="button" data-close aria-label="Close">✕</button></div>
+    <div class="mo-sheet-body"></div>
+  </div>
+</div>
+</body>
+</html>

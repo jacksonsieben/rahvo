@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="b" data-force-dir="b">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · The month (the cascade)</title>
+<link rel="stylesheet" href="../shell/assets/base.css">
+<link rel="stylesheet" href="../shell/assets/b-piste.css">
+<link rel="stylesheet" href="assets/month.css">
+<script src="../shell/assets/dotmatrix.js"></script>
+<script src="../shell/assets/mockup.js"></script>
+</head>
+<body>
+<div class="doc">
+  <header>
+    <span data-logo="lg"></span>
+    <h1 style="margin-top: 24px">The month: the cascade</h1>
+    <p class="lead">Mockups for issue #5, from <a href="https://github.com/jacksonsieben/rahvo/blob/main/docs/spec/04-month.md">spec 04</a>. The home screen of Rahvo: how much came in, how much is committed, how much is free, and how much of that is still free today. Built on the approved direction B and the shell's components; no app code.</p>
+    <p class="small muted" style="margin-top: 12px">Each state is the same screen with other made-up data. The figures add up: the page works the cascade out with the rules of spec 04. Phone first; open a page on a wide window for the desktop layout. The pill at the top right switches the theme and hides the design notes.</p>
+  </header>
+
+  <section>
+    <h2>States</h2>
+    <div class="mo-states">
+      <a class="mo-state" href="month.html"><b>A normal month</b><span>18 Dec, day 22 of 30. Free now €112.70, 9 days to salary, €12.52 a day. Tap any line to see what is behind it.</span><code>month.html</code></a>
+      <a class="mo-state" href="over.html"><b>Over budget</b><span>22 Dec. A car repair and heavy groceries: free now −€113.50. Signal: heavier than usual.</span><code>over.html</code></a>
+      <a class="mo-state" href="late.html"><b>Salary late</b><span>31 Dec. Expected 26–28 Dec, nothing yet: December stays open. Signal: fixed item missing (home insurance).</span><code>late.html</code></a>
+      <a class="mo-state" href="calendar.html"><b>No main income yet</b><span>Calendar month, 1–31 Dec. Rahvo suggests the salary and asks once. Nothing to carry: first month.</span><code>calendar.html</code></a>
+      <a class="mo-state" href="close.html"><b>Closing November</b><span>27 Nov, payday. November closed at −€80.00: carry all of it (default), nothing or part. December changes as you choose.</span><code>close.html · close.html#carry opens the choice</code></a>
+    </div>
+  </section>
+
+  <section>
+    <h2>The lines and their shapes</h2>
+    <p class="intro">The cascade is the approved cascade chart turned into the screen: every line is a row with its cells under it (one cell ≈ €100), each step starting where the one above leaves off. The shapes keep the meanings they have in the charts.</p>
+    <ul class="shape-key">
+      <li><span data-dm-cell="circle"></span><b>Income received</b><span>main income and any other income in the period</span></li>
+      <li><span data-dm-cell="bar"></span><b>Carried</b><span>last month's result: ▬ a deficit, ● a surplus</span></li>
+      <li><span data-dm-cell="square"></span><b>Fixed</b><span>planned until paid, then the actual</span></li>
+      <li><span data-dm-cell="vbar"></span><b>Saving</b><span>comes off the top, but is kept, not spent</span></li>
+      <li><span data-dm-cell="triangle"></span><b>Variable</b><span>envelopes, reserved in full while the month is open</span></li>
+      <li><span data-dm-cell="half"></span><b>Free to spend · Free now</b><span>the two subtotals</span></li>
+      <li><span data-dm-cell="quarter"></span><b>Unplanned so far</b><span>expenses linked to no plan item</span></li>
+      <li><span data-dm-cell="diamond"></span><b>Overrun · below zero</b><span>what went over; free now under zero</span></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>What is decided here</h2>
+    <ul class="mo-q">
+      <li><b>Free now leads.</b> The yellow hero of the shell, with two facts under it: days to the salary (or to month end, or "salary late") and the amount a day. Negative: the block turns red, the second fact becomes "Over by".</li>
+      <li><b>Every line opens what is behind it.</b> Phone: a bottom sheet. Tablet: the same sheet as a centred dialog. Desktop: a panel beside the cascade, always open, showing Free now first.</li>
+      <li><b>Signals are banners above the figure</b>, in the shell's banner colours: yellow ◗ for attention (heavier than usual, fixed item missing, salary late), blue for a question (is this your salary?). Each has at most two actions, and one of them leads to the line concerned.</li>
+      <li><b>The carry choice</b> is made when a month closes, on payday, in a card at the top of the new month; it can be changed later from the Carried line.</li>
+      <li><b>The avatar is the way in to the account.</b> The settings gear of the shell's phone top bar is now the user's avatar: it opens a menu with the Rahvo account (e-mail and password or OAuth2 sign-in), the settings and sign out. On tablets it stays in the top bar; on desktop the user block at the foot of the sidebar opens the same menu. Try it: <a href="calendar.html#account">calendar.html#account</a>.</li>
+      <li><b>Below the notch.</b> The pages ask for <code>viewport-fit=cover</code>, and the top bar adds <code>env(safe-area-inset-top)</code> (and the side insets in landscape) to its padding, so the title and the avatar sit below the notch or dynamic island. The bottom bar already kept clear of the home indicator.</li>
+      <li><b>A value that does not exist is a dash</b>, never 0.00: nothing carried in the first month, no amount a day while the salary is late.</li>
+      <li><b>Charts:</b> only approved ones: the cascade rows, the budget cells (20 per envelope) and the period strip of fixed costs. No proportion chart on this screen.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Open questions</h2>
+    <ol class="mo-q">
+      <li><b>Counting what goes over.</b> Spec 04 counts a variable envelope as max(planned, actual) <i>and</i> shows overrun on its own line; taken literally the excess is subtracted twice. The mockups count each item at most at its planned amount on its line and the excess only on Overrun. Should the spec's table say so?</li>
+      <li><b>Where the closing card lives.</b> Shown at the top of the new month on payday. Should it stay until dismissed, or go after a few days (the choice stays reachable from the Carried line)?</li>
+      <li><b>Salary late, and the next fixed costs.</b> While December stays open past its expected end, January's rent (1 Jan) would land in December. Count it there, or hold it for the next period?</li>
+      <li><b>"Heavier than usual" threshold.</b> "Clearly above" the median of the last six periods at the same day: proposed as more than 1.5× and at least €50 more.</li>
+      <li><b>Unplanned and overrun on the hero.</b> Kept off the hero to keep it to one figure. Would a third fact ("€109.90 outside the plan") help on the phone?</li>
+    </ol>
+    <h3 style="margin-top: 24px">The account (not designed here)</h3>
+    <p class="intro">The menu only leads to the account. The account screen needs decisions these mockups do not make:</p>
+    <ol class="mo-q">
+      <li><b>Ways to sign in.</b> E-mail and password, OAuth2, or both? Which providers (Google, Apple, GitHub, any OIDC provider for a self-hosted install)? Can one account link several?</li>
+      <li><b>What the account screen holds.</b> Change e-mail and password, linked logins, devices or sessions signed in, export my data, delete the account. Which of these are in the first version?</li>
+      <li><b>More than one user.</b> The shell's sidebar shows "Alex · Admin". On a self-hosted install with several users, does the menu also manage users or invites, and does a household share anything?</li>
+      <li><b>The avatar.</b> Initials on a colour, as here, or the picture from the OAuth provider when there is one?</li>
+      <li><b>Settings in two places.</b> The shell's rail and sidebar still have a Settings place. Keep it there as well as in the avatar menu, or move it into the menu only?</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Other screens</h2>
+    <ul class="linklist">
+      <li><a href="../shell/index.html">Identity, navigation and sign-in <span>approved design, direction B</span></a></li>
+      <li><a href="../shell/charts.html">Charts in direction B <span>the approved chart ideas</span></a></li>
+    </ul>
+  </section>
+</div>
+</body>
+</html>

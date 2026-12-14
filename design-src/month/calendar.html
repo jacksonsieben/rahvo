@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="b" data-force-dir="b">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Month · no main income yet</title>
+<link rel="stylesheet" href="../shell/assets/base.css">
+<link rel="stylesheet" href="../shell/assets/b-piste.css">
+<link rel="stylesheet" href="assets/month.css">
+<script src="../shell/assets/dotmatrix.js"></script>
+<script src="../shell/assets/mockup.js"></script>
+<script src="assets/month.js"></script>
+</head>
+<body data-shell="app" data-page="month" data-state="calendar">
+<div class="app">
+  <div class="app__main">
+    <header class="topbar">
+      <h1 class="topbar__title"><span data-dm="DECEMBER">December</span></h1>
+      <span class="mo-period">
+        <a class="icon-btn" href="close.html" aria-label="Previous month: November" data-icon="back"></a>
+        <a class="icon-btn" href="#" aria-label="Next month" aria-disabled="true" data-icon="chevron"></a>
+      </span>
+    </header>
+
+    <main class="content mo stack-lg">
+      <p class="topbar__sub mo-sub"></p>
+      <div class="mo-main stack-lg" id="mo-main"></div>
+      <aside class="mo-aside" id="mo-aside" aria-label="What is behind the selected line"></aside>
+
+      <div class="dn">
+        <ul>
+          <li>Until a main income is confirmed, periods are calendar months (spec 04), and the subtitle says so: "1–31 Dec · calendar month". The second fact counts the days to the end of the month, not to a salary.</li>
+          <li>Rahvo suggests the salary (a credit that recurs monthly from the same payer, at a similar amount and day) and asks once, in a blue banner above the figure. "Yes" turns it into the main income source, and the month starts on payday (it leads to the normal month here).</li>
+          <li>In the income line the suggested credit carries a "Salary?" chip, not "Main income".</li>
+          <li>There is no month before this one, so <b>Carried</b> is a dash with "Nothing to carry · first month": a value that does not exist is never 0.00.</li>
+        </ul>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div class="sheet mo-sheet" id="line-sheet" role="dialog" aria-modal="true" aria-label="What is behind this line">
+  <div class="sheet__scrim" data-close></div>
+  <div class="sheet__panel">
+    <div class="sheet__grip"></div>
+    <div class="mo-sheet__close"><button class="icon-btn" type="button" data-close aria-label="Close">✕</button></div>
+    <div class="mo-sheet-body"></div>
+  </div>
+</div>
+</body>
+</html>
