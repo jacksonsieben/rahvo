@@ -22,7 +22,8 @@ In development, Vite forwards `/health` and `/api` to the API at
 RAHVO_API_URL=http://<host>:8080 npm run dev
 ```
 
-A build that is not served by the API's own origin (the Tauri app, or another
+In the image, the API serves `dist/` itself (`RAHVO_WEB_DIR`), so the app and
+the API share an origin and need no URL. A build that is not served by the API's own origin (the Tauri app, or another
 host) needs the API's URL at build time: `VITE_API_URL=https://<domain> npm run build`.
 
 ## Checks

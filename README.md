@@ -26,6 +26,44 @@ TLS in front of it.
 
 Stop with `docker compose down` (add `-v` to also delete the data).
 
+The API also serves the app: open `http://127.0.0.1:8080/` in a browser.
+
+## Image
+
+One image, `ghcr.io/jacksonsieben/rahvo`, carries the API and the compiled app
+on port 8080, with a container health check on `GET /health`. CI builds it for
+linux/amd64 and publishes it from `main` (`latest`, `sha-<commit>`); it is never
+built on the server.
+
+| Variable | |
+|---|---|
+| `DATABASE_URL` or `DATABASE_URL_FILE` | Required. The `_FILE` form names a file holding the URL (Docker secrets, e.g. `/run/secrets/database_url`). Set one, not both |
+| `RAHVO_LISTEN` | Default `0.0.0.0:8080` |
+| `RAHVO_WEB_DIR` | The app the API serves; set by the image |
+| `RUST_LOG` | Default `info` |
+
+```sh
+docker run -d -p 127.0.0.1:8080:8080 \
+  -v ./database_url:/run/secrets/database_url:ro \
+  -e DATABASE_URL_FILE=/run/secrets/database_url \
+  ghcr.io/jacksonsieben/rahvo:latest
+```
+
+### Preview
+
+The Dockerfile's `preview` target is a whole Rahvo in one container: Postgres,
+the API and the app, filled with the invented data of
+[`deploy/preview/seed.sql`](deploy/preview/seed.sql). It needs no configuration
+and keeps nothing: never put real data in it. CI smoke-tests it on every pull
+request and publishes it as `preview-pr-<number>` (and `preview` from `main`),
+for the per-PR previews.
+
+```sh
+docker build --target preview -t rahvo:preview .
+docker run --rm -p 127.0.0.1:8080:8080 rahvo:preview
+# http://127.0.0.1:8080/
+```
+
 ## API
 
 | Method | Path | Answer |

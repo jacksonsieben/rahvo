@@ -1,0 +1,172 @@
+name: Image
+
+# The image ghcr.io/jacksonsieben/rahvo, built here (linux/amd64) and never on
+# the server:
+#
+#   preview-pr-<number>   target `preview` of a pull request (Postgres + fake data)
+#   preview               target `preview` of main
+#   latest, sha-<commit>  the image itself (last stage), from main
+#
+# Every build of the preview target is started and smoke-tested before it is
+# pushed. Pull requests from forks are tested but not pushed.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/jacksonsieben/rahvo
+  PUBLISH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+
+jobs:
+  preview:
+    name: Preview image (build, smoke test, publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the preview target
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: preview
+          platforms: linux/amd64
+          load: true
+          tags: rahvo:preview-smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Start
+        run: docker run -d --name rahvo-preview -p 127.0.0.1:8080:8080 rahvo:preview-smoke
+
+      - name: Wait until it is ready (health and fake data)
+        run: |
+          for _ in $(seq 1 90); do
+            if docker logs rahvo-preview 2>&1 | grep -q 'rahvo-preview: ready'; then
+              curl -fsS http://127.0.0.1:8080/health | tee health.json
+              grep -q '"status":"ok"' health.json
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' rahvo-preview)" != true ]; then
+              echo "::error::The preview container stopped"; exit 1
+            fi
+            sleep 2
+          done
+          echo "::error::The preview was not ready after 3 minutes"; exit 1
+
+      - name: The app's page, and its script
+        run: |
+          curl -fsS -H 'Accept: text/html' http://127.0.0.1:8080/ | tee index.html
+          grep -q '<title>Rahvo</title>' index.html
+          grep -q '<div id="app">' index.html
+          script=$(grep -o 'src="/assets/[^"]*\.js"' index.html | head -n 1 | cut -d'"' -f2)
+          test -n "$script"
+          curl -fsS -o /dev/null -w '%{http_code} %{content_type}\n' "http://127.0.0.1:8080$script"
+
+      - name: A page of the app reloads (index.html)
+        run: |
+          curl -fsS -H 'Accept: text/html' http://127.0.0.1:8080/qualquer/pagina -o page.html
+          grep -q '<title>Rahvo</title>' page.html
+
+      - name: The API keeps its JSON errors
+        run: |
+          code=$(curl -s -o body.json -w '%{http_code}' http://127.0.0.1:8080/api/nope)
+          cat body.json
+          test "$code" = 404
+          grep -q '"code":"not_found"' body.json
+
+      - name: The fake data is loaded
+        run: |
+          users=$(docker exec rahvo-preview psql -h 127.0.0.1 -U rahvo -d rahvo -tAc 'SELECT count(*) FROM users')
+          echo "users: $users"
+          test "$users" -ge 1
+
+      - name: Logs
+        if: always()
+        run: docker logs rahvo-preview || true
+
+      - name: Stop
+        if: always()
+        run: docker rm -f rahvo-preview || true
+
+      - name: Log in to the GitHub container registry
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tags
+        if: env.PUBLISH == 'true'
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -n "$PR" ]; then
+            echo "TAGS=$IMAGE:preview-pr-$PR" >> "$GITHUB_ENV"
+          else
+            echo "TAGS=$IMAGE:preview" >> "$GITHUB_ENV"
+          fi
+
+      - name: Publish the preview image
+        if: env.PUBLISH == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: preview
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.TAGS }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.description=Rahvo preview: Postgres, API and app with fake data
+          cache-from: type=gha
+
+  image:
+    name: Image (publish from main)
+    needs: preview
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.description=Rahvo: the API, serving the app
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -10,7 +10,7 @@ use sqlx::PgPool;
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn health_is_ok_with_a_database(pool: PgPool) {
-    let (status, body) = send(app(AppState { pool }), Method::GET, "/health").await;
+    let (status, body) = send(app(AppState::new(pool)), Method::GET, "/health").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, serde_json::json!({ "status": "ok" }));
 }
