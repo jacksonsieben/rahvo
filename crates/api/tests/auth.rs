@@ -320,8 +320,8 @@ async fn signing_out_ends_this_session_only(pool: PgPool) {
     assert_eq!(me.status, StatusCode::OK);
 }
 
-/// Rahvo's apps get the token in a header, not a cookie, and send it back as
-/// `Authorization: Bearer`; a web page signing in never sees one.
+/// Rahvo's apps ask for the token in a header, not a cookie, and send it back
+/// as `Authorization: Bearer`; a web page signing in never sees one.
 #[sqlx::test(migrations = "../../migrations")]
 async fn the_apps_sign_in_with_a_bearer_token(pool: PgPool) {
     let app = server(pool);
@@ -332,7 +332,7 @@ async fn the_apps_sign_in_with_a_bearer_token(pool: PgPool) {
         &app,
         Method::POST,
         "/api/session",
-        &[("origin", "tauri://localhost")],
+        &[("origin", "tauri://localhost"), ("rahvo-client", "app")],
         Some(credentials.clone()),
     )
     .await;
@@ -372,13 +372,13 @@ async fn the_apps_sign_in_with_a_bearer_token(pool: PgPool) {
     .await;
     assert_eq!(me.status, StatusCode::UNAUTHORIZED);
 
-    // The web app's own origin, or none, gets the cookie and no token.
-    for origin in [&[("origin", "https://rahvo.app")][..], &[]] {
+    // The web app, even on an app's origin, gets the cookie and no token.
+    for headers in [&[("origin", "tauri://localhost")][..], &[]] {
         let answer = call_with(
             &app,
             Method::POST,
             "/api/session",
-            origin,
+            headers,
             Some(credentials.clone()),
         )
         .await;

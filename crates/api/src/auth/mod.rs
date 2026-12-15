@@ -284,7 +284,7 @@ async fn load_me(pool: &PgPool, user_id: Uuid) -> Result<Me, ApiError> {
 }
 
 /// Starts a session: the user as the body, the cookie in `Set-Cookie`, or for
-/// one of Rahvo's apps the token in [`session::TOKEN_HEADER`].
+/// one of Rahvo's apps that asks for it the token in [`session::TOKEN_HEADER`].
 async fn signed_in(
     pool: &PgPool,
     user_id: Uuid,
@@ -293,7 +293,7 @@ async fn signed_in(
 ) -> Result<Response, ApiError> {
     let token = session::start(pool, user_id).await?;
     let me = load_me(pool, user_id).await?;
-    let header = if session::from_app(headers) {
+    let header = if session::wants_token(headers) {
         (
             HeaderName::from_static(session::TOKEN_HEADER),
             HeaderValue::from_str(&token).expect("a URL-safe token is a valid header"),

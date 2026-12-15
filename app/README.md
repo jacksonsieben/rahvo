@@ -30,9 +30,11 @@ The desktop and Android apps ask for the server on first run (**Server
 address**, which checks `GET /health`) and keep it on the device; the server
 pill on **Sign in** changes it. There `VITE_API_URL`, if set, only fills in the
 field. The API lets the apps' origins (`tauri://localhost`,
-`http(s)://tauri.localhost`) call it, and gives them their session as a token
-in the `Rahvo-Session` header, sent back as `Authorization: Bearer`, since
-their webviews keep no cookie for another site.
+`http(s)://tauri.localhost`) call it. Since their webviews keep no cookie for
+another site, the apps sign in with `Rahvo-Client: app` and get their session
+as a token in the `Rahvo-Session` header, sent back as `Authorization: Bearer`.
+In `npm run tauri dev` the window is on the Vite dev server: give it
+`http://localhost:5173`, whose proxy reaches the API.
 
 ## Checks
 

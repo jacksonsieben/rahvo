@@ -87,8 +87,9 @@ pub fn app(state: AppState) -> Router {
 }
 
 /// Lets Rahvo's Android and desktop apps ([`auth::session::APP_ORIGINS`]) call
-/// the API from their own origin. They send the session as `Authorization:
-/// Bearer`, not as a cookie, so no credentials are allowed. Any other origin
+/// the API from their own origin. They ask for their session as a token
+/// (`Rahvo-Client: app`) and send it as `Authorization: Bearer`, not as a
+/// cookie, so no credentials are allowed. Any other origin
 /// gets no CORS headers, and its browser keeps the answers from it.
 pub fn cors() -> CorsLayer {
     CorsLayer::new()
@@ -96,7 +97,12 @@ pub fn cors() -> CorsLayer {
             auth::session::APP_ORIGINS.map(HeaderValue::from_static),
         ))
         .allow_methods([Method::GET, Method::POST, Method::DELETE])
-        .allow_headers([header::ACCEPT, header::AUTHORIZATION, header::CONTENT_TYPE])
+        .allow_headers([
+            header::ACCEPT,
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            HeaderName::from_static(auth::session::CLIENT_HEADER),
+        ])
         .expose_headers([
             HeaderName::from_static(auth::session::TOKEN_HEADER),
             header::RETRY_AFTER,

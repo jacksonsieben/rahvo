@@ -98,7 +98,10 @@ async fn the_apps_may_call_the_api_from_their_origin() {
             &[
                 ("origin", origin),
                 ("access-control-request-method", "POST"),
-                ("access-control-request-headers", "content-type"),
+                (
+                    "access-control-request-headers",
+                    "content-type,rahvo-client",
+                ),
             ],
             None,
         )
@@ -110,6 +113,7 @@ async fn the_apps_may_call_the_api_from_their_origin() {
             .unwrap();
         assert!(allowed.contains("authorization"), "{allowed}");
         assert!(allowed.contains("content-type"), "{allowed}");
+        assert!(allowed.contains("rahvo-client"), "{allowed}");
         // The session travels as a bearer token, never as a cross-site cookie.
         assert!(
             !answer

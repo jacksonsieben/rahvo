@@ -34,8 +34,9 @@ export const TOKEN_HEADER = 'rahvo-session';
 
 /**
  * Talks to one Rahvo API. On the web the session lives in an HttpOnly cookie
- * the browser sends. The Android and desktop apps pass `tokens`: the API then
- * hands them a token on sign-in, sent back as `Authorization: Bearer`.
+ * the browser sends. The Android and desktop apps pass `tokens`: they ask for
+ * the session as a token (`Rahvo-Client: app`), which the API hands them on
+ * sign-in and they send back as `Authorization: Bearer`.
  */
 export class Api {
   constructor(
@@ -47,6 +48,7 @@ export class Api {
   private async send(method: string, path: string, body?: unknown): Promise<Response> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (this.tokens) headers['Rahvo-Client'] = 'app';
     const token = this.tokens?.get();
     if (token) headers['Authorization'] = `Bearer ${token}`;
     const init: RequestInit = {

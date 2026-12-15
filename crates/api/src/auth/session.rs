@@ -1,11 +1,12 @@
 //! Sessions: a random token in an `HttpOnly` cookie, its SHA-256 in `sessions`.
 //!
 //! Rahvo's Android and desktop apps (Tauri) are the exception. Their page is not
-//! served by the API, so they call it from another origin, and their webviews
-//! don't keep a cross-site cookie. A sign-in from one of [`APP_ORIGINS`] gets the
-//! token in the [`TOKEN_HEADER`] response header instead, and the app sends it
-//! back as `Authorization: Bearer`. A browser always sends a page's true
-//! `Origin`, so a web page never receives a token it could keep.
+//! served by the API, so they call it from another origin ([`APP_ORIGINS`]), and
+//! their webviews don't keep a cross-site cookie. They sign in with
+//! `Rahvo-Client: app` ([`CLIENT_HEADER`]) and get the token in the
+//! [`TOKEN_HEADER`] response header instead, which they send back as
+//! `Authorization: Bearer`. A page of another site can't send that header: its
+//! browser asks first (CORS), and only the apps' origins are let in.
 //!
 //! Every route behind [`require_session`] needs one; the handler then reads the
 //! [`CurrentUser`] and filters every query on its id.
@@ -37,6 +38,8 @@ pub const APP_ORIGINS: [&str; 3] = [
 ];
 /// The response header that hands a new session's token to an app.
 pub const TOKEN_HEADER: &str = "rahvo-session";
+/// The request header with which an app asks for its session as a token.
+pub const CLIENT_HEADER: &str = "rahvo-client";
 
 /// Who is signed in, for a route behind [`require_session`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,12 +156,13 @@ fn cookie_in(headers: &HeaderMap) -> Option<&str> {
         .map(|(_, value)| value)
 }
 
-/// Whether the request comes from one of Rahvo's apps ([`APP_ORIGINS`]).
-pub(crate) fn from_app(headers: &HeaderMap) -> bool {
+/// Whether one of Rahvo's apps asks for the session as a token
+/// (`Rahvo-Client: app`), not as a cookie.
+pub(crate) fn wants_token(headers: &HeaderMap) -> bool {
     headers
-        .get(header::ORIGIN)
+        .get(CLIENT_HEADER)
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|origin| APP_ORIGINS.contains(&origin))
+        .is_some_and(|client| client.trim().eq_ignore_ascii_case("app"))
 }
 
 /// The `Set-Cookie` that holds a new session. `Secure` when the request came
@@ -230,18 +234,21 @@ mod tests {
     }
 
     #[test]
-    fn only_the_apps_origins_are_the_apps() {
-        for origin in APP_ORIGINS {
-            assert!(from_app(&headers(&[("origin", origin)])), "{origin}");
+    fn only_an_app_asking_for_it_gets_a_token() {
+        for client in ["app", "App", " app "] {
+            assert!(
+                wants_token(&headers(&[("rahvo-client", client)])),
+                "{client}"
+            );
         }
-        for origin in [
-            "https://rahvo.app",
-            "http://localhost:5173",
-            "tauri://localhost.evil",
-        ] {
-            assert!(!from_app(&headers(&[("origin", origin)])), "{origin}");
+        for client in ["", "web", "apps"] {
+            assert!(
+                !wants_token(&headers(&[("rahvo-client", client)])),
+                "{client}"
+            );
         }
-        assert!(!from_app(&HeaderMap::new()));
+        assert!(!wants_token(&headers(&[("origin", APP_ORIGINS[0])])));
+        assert!(!wants_token(&HeaderMap::new()));
     }
 
     #[test]

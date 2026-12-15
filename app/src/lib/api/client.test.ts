@@ -79,7 +79,7 @@ describe('Api', () => {
     await api.me();
     expect(fetchFn.mock.calls[1]?.[1]).toMatchObject({
       credentials: 'omit',
-      headers: { Accept: 'application/json', Authorization: 'Bearer tok-1' },
+      headers: { Accept: 'application/json', 'Rahvo-Client': 'app', Authorization: 'Bearer tok-1' },
     });
 
     await api.signOut();
