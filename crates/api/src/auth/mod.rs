@@ -27,7 +27,7 @@ use api_types::{Me, NewUser, SetupRequest, SetupStatus, SignInRequest, SignUpReq
 use axum::{
     Json, Router,
     extract::State,
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -283,7 +283,8 @@ async fn load_me(pool: &PgPool, user_id: Uuid) -> Result<Me, ApiError> {
     })
 }
 
-/// Starts a session: the user as the body, the cookie in `Set-Cookie`.
+/// Starts a session: the user as the body, the cookie in `Set-Cookie`, or for
+/// one of Rahvo's apps the token in [`session::TOKEN_HEADER`].
 async fn signed_in(
     pool: &PgPool,
     user_id: Uuid,
@@ -292,12 +293,15 @@ async fn signed_in(
 ) -> Result<Response, ApiError> {
     let token = session::start(pool, user_id).await?;
     let me = load_me(pool, user_id).await?;
-    Ok((
-        status,
-        [(header::SET_COOKIE, session::set_cookie(&token, headers))],
-        Json(me),
-    )
-        .into_response())
+    let header = if session::from_app(headers) {
+        (
+            HeaderName::from_static(session::TOKEN_HEADER),
+            HeaderValue::from_str(&token).expect("a URL-safe token is a valid header"),
+        )
+    } else {
+        (header::SET_COOKIE, session::set_cookie(&token, headers))
+    };
+    Ok((status, [header], Json(me)).into_response())
 }
 
 fn setup_done() -> ApiError {

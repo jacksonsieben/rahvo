@@ -1,5 +1,12 @@
 //! Sessions: a random token in an `HttpOnly` cookie, its SHA-256 in `sessions`.
 //!
+//! Rahvo's Android and desktop apps (Tauri) are the exception. Their page is not
+//! served by the API, so they call it from another origin, and their webviews
+//! don't keep a cross-site cookie. A sign-in from one of [`APP_ORIGINS`] gets the
+//! token in the [`TOKEN_HEADER`] response header instead, and the app sends it
+//! back as `Authorization: Bearer`. A browser always sends a page's true
+//! `Origin`, so a web page never receives a token it could keep.
+//!
 //! Every route behind [`require_session`] needs one; the handler then reads the
 //! [`CurrentUser`] and filters every query on its id.
 
@@ -21,6 +28,15 @@ use crate::{ApiError, AppState};
 pub const COOKIE: &str = "rahvo_session";
 /// How long a session lasts on a device, from the moment of signing in.
 pub const SESSION_DAYS: i32 = 30;
+/// The origins of Rahvo's own apps: Tauri on macOS and Linux, then on Windows
+/// and Android (plain, or with its HTTPS scheme turned on).
+pub const APP_ORIGINS: [&str; 3] = [
+    "tauri://localhost",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+];
+/// The response header that hands a new session's token to an app.
+pub const TOKEN_HEADER: &str = "rahvo-session";
 
 /// Who is signed in, for a route behind [`require_session`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,8 +129,20 @@ fn token_hash(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-/// The session token in the request's `Cookie` headers, if any.
+/// The session token: `Authorization: Bearer` (the apps), else the `Cookie`
+/// headers (the web).
 pub(crate) fn token_in(headers: &HeaderMap) -> Option<&str> {
+    bearer_in(headers).or_else(|| cookie_in(headers))
+}
+
+fn bearer_in(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = value.trim().split_once(' ')?;
+    let token = token.trim();
+    (scheme.eq_ignore_ascii_case("bearer") && !token.is_empty()).then_some(token)
+}
+
+fn cookie_in(headers: &HeaderMap) -> Option<&str> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -123,6 +151,14 @@ pub(crate) fn token_in(headers: &HeaderMap) -> Option<&str> {
         .filter_map(|pair| pair.trim().split_once('='))
         .find(|(name, value)| *name == COOKIE && !value.is_empty())
         .map(|(_, value)| value)
+}
+
+/// Whether the request comes from one of Rahvo's apps ([`APP_ORIGINS`]).
+pub(crate) fn from_app(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|origin| APP_ORIGINS.contains(&origin))
 }
 
 /// The `Set-Cookie` that holds a new session. `Secure` when the request came
@@ -172,6 +208,40 @@ mod tests {
             map.append(*name, HeaderValue::from_static(value));
         }
         map
+    }
+
+    #[test]
+    fn a_bearer_token_comes_before_the_cookie() {
+        let map = headers(&[
+            ("authorization", "Bearer abc-123"),
+            ("cookie", "rahvo_session=xyz"),
+        ]);
+        assert_eq!(token_in(&map), Some("abc-123"));
+        let map = headers(&[("authorization", "bearer  abc-123 ")]);
+        assert_eq!(token_in(&map), Some("abc-123"));
+    }
+
+    #[test]
+    fn other_authorization_schemes_are_no_token() {
+        for value in ["Basic YWxleDpwdw==", "Bearer ", "Bearer", "abc-123"] {
+            let map = headers(&[("authorization", value), ("cookie", "rahvo_session=xyz")]);
+            assert_eq!(token_in(&map), Some("xyz"), "{value}");
+        }
+    }
+
+    #[test]
+    fn only_the_apps_origins_are_the_apps() {
+        for origin in APP_ORIGINS {
+            assert!(from_app(&headers(&[("origin", origin)])), "{origin}");
+        }
+        for origin in [
+            "https://rahvo.app",
+            "http://localhost:5173",
+            "tauri://localhost.evil",
+        ] {
+            assert!(!from_app(&headers(&[("origin", origin)])), "{origin}");
+        }
+        assert!(!from_app(&HeaderMap::new()));
     }
 
     #[test]

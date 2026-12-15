@@ -4,4 +4,9 @@ import type { HealthStatus } from "./HealthStatus";
 /**
  * Body of `GET /health`.
  */
-export type Health = { status: HealthStatus, };
+export type Health = { status: HealthStatus, 
+/**
+ * The server's version (`0.1.0`), so an app can say which Rahvo it found
+ * and refuse one too old for it.
+ */
+version: string, };

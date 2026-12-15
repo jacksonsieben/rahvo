@@ -11,11 +11,18 @@ mod health;
 mod json;
 pub mod web;
 
-use axum::{Router, routing::get};
-use std::path::PathBuf;
+use axum::{
+    Router,
+    http::{HeaderName, HeaderValue, Method, header},
+    routing::get,
+};
+use std::{path::PathBuf, time::Duration};
 
 use sqlx::{PgPool, migrate::Migrator};
-use tower_http::trace::TraceLayer;
+use tower_http::{
+    cors::{AllowOrigin, CorsLayer},
+    trace::TraceLayer,
+};
 
 pub use error::ApiError;
 
@@ -65,7 +72,8 @@ impl AppState {
 /// [`web`]). Anything else answers a JSON error (see [`ApiError`]).
 ///
 /// Only `/health`, `/api/setup`, signing in and signing up are public; every other route
-/// needs a session (see [`auth`]).
+/// needs a session (see [`auth`]). Rahvo's own apps may call it from their
+/// origins (see [`cors`]).
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health::health))
@@ -74,5 +82,24 @@ pub fn app(state: AppState) -> Router {
         .fallback(web::fallback)
         .method_not_allowed_fallback(error::method_not_allowed)
         .layer(TraceLayer::new_for_http())
+        .layer(cors())
         .with_state(state)
+}
+
+/// Lets Rahvo's Android and desktop apps ([`auth::session::APP_ORIGINS`]) call
+/// the API from their own origin. They send the session as `Authorization:
+/// Bearer`, not as a cookie, so no credentials are allowed. Any other origin
+/// gets no CORS headers, and its browser keeps the answers from it.
+pub fn cors() -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(
+            auth::session::APP_ORIGINS.map(HeaderValue::from_static),
+        ))
+        .allow_methods([Method::GET, Method::POST, Method::DELETE])
+        .allow_headers([header::ACCEPT, header::AUTHORIZATION, header::CONTENT_TYPE])
+        .expose_headers([
+            HeaderName::from_static(auth::session::TOKEN_HEADER),
+            header::RETRY_AFTER,
+        ])
+        .max_age(Duration::from_secs(60 * 60))
 }

@@ -7,7 +7,7 @@ use axum::{
     Router,
     http::{Method, StatusCode},
 };
-use common::{Answer, assert_error, call};
+use common::{Answer, assert_error, call, call_with};
 use rahvo_api::{AppState, app, config::SignUp};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -318,6 +318,74 @@ async fn signing_out_ends_this_session_only(pool: PgPool) {
     assert_eq!(me.status, StatusCode::UNAUTHORIZED);
     let me = call(&app, Method::GET, "/api/me", Some(&second_device), None).await;
     assert_eq!(me.status, StatusCode::OK);
+}
+
+/// Rahvo's apps get the token in a header, not a cookie, and send it back as
+/// `Authorization: Bearer`; a web page signing in never sees one.
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_apps_sign_in_with_a_bearer_token(pool: PgPool) {
+    let app = server(pool);
+    admin(&app).await;
+    let credentials = json!({ "email": "alex@example.com", "password": ADMIN_PASSWORD });
+
+    let answer = call_with(
+        &app,
+        Method::POST,
+        "/api/session",
+        &[("origin", "tauri://localhost")],
+        Some(credentials.clone()),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    assert!(!answer.headers.contains_key("set-cookie"));
+    let token = answer.headers["rahvo-session"].to_str().unwrap().to_owned();
+    assert!(token.len() >= 40, "{token}");
+    let bearer = format!("Bearer {token}");
+
+    let me = call_with(
+        &app,
+        Method::GET,
+        "/api/me",
+        &[("authorization", &bearer)],
+        None,
+    )
+    .await;
+    assert_eq!(me.status, StatusCode::OK);
+    assert_eq!(me.body["email"], "alex@example.com");
+
+    let out = call_with(
+        &app,
+        Method::DELETE,
+        "/api/session",
+        &[("authorization", &bearer)],
+        None,
+    )
+    .await;
+    assert_eq!(out.status, StatusCode::NO_CONTENT);
+    let me = call_with(
+        &app,
+        Method::GET,
+        "/api/me",
+        &[("authorization", &bearer)],
+        None,
+    )
+    .await;
+    assert_eq!(me.status, StatusCode::UNAUTHORIZED);
+
+    // The web app's own origin, or none, gets the cookie and no token.
+    for origin in [&[("origin", "https://rahvo.app")][..], &[]] {
+        let answer = call_with(
+            &app,
+            Method::POST,
+            "/api/session",
+            origin,
+            Some(credentials.clone()),
+        )
+        .await;
+        assert_eq!(answer.status, StatusCode::OK);
+        assert!(answer.headers.contains_key("set-cookie"));
+        assert!(!answer.headers.contains_key("rahvo-session"));
+    }
 }
 
 /// Each user reads only their own data, and one signing out leaves the other

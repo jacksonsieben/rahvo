@@ -84,3 +84,95 @@ async fn sign_up_is_closed_by_default() {
     assert_eq!(answer.status, StatusCode::FORBIDDEN);
     assert_error(&answer.body, "sign_up_closed");
 }
+
+/// Rahvo's Android and desktop apps call the API from their own origin: the
+/// browser in them asks first, and the API says yes to them and no one else.
+#[tokio::test]
+async fn the_apps_may_call_the_api_from_their_origin() {
+    let app = app(unreachable_db());
+    for origin in ["tauri://localhost", "http://tauri.localhost"] {
+        let answer = common::call_with(
+            &app,
+            Method::OPTIONS,
+            "/api/session",
+            &[
+                ("origin", origin),
+                ("access-control-request-method", "POST"),
+                ("access-control-request-headers", "content-type"),
+            ],
+            None,
+        )
+        .await;
+        assert!(answer.status.is_success(), "{origin}: {}", answer.status);
+        assert_eq!(answer.headers["access-control-allow-origin"], origin);
+        let allowed = answer.headers["access-control-allow-headers"]
+            .to_str()
+            .unwrap();
+        assert!(allowed.contains("authorization"), "{allowed}");
+        assert!(allowed.contains("content-type"), "{allowed}");
+        // The session travels as a bearer token, never as a cross-site cookie.
+        assert!(
+            !answer
+                .headers
+                .contains_key("access-control-allow-credentials")
+        );
+    }
+
+    // An answer to the app shows it the session and Retry-After headers.
+    let answer = common::call_with(
+        &app,
+        Method::GET,
+        "/api/me",
+        &[("origin", "tauri://localhost")],
+        None,
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        answer.headers["access-control-allow-origin"],
+        "tauri://localhost"
+    );
+    let exposed = answer.headers["access-control-expose-headers"]
+        .to_str()
+        .unwrap();
+    assert!(exposed.contains("rahvo-session"), "{exposed}");
+    assert!(exposed.contains("retry-after"), "{exposed}");
+}
+
+#[tokio::test]
+async fn other_origins_get_no_cors_headers() {
+    let app = app(unreachable_db());
+    for origin in ["https://evil.example", "tauri://localhost.evil.example"] {
+        let answer = common::call_with(
+            &app,
+            Method::OPTIONS,
+            "/api/session",
+            &[
+                ("origin", origin),
+                ("access-control-request-method", "POST"),
+            ],
+            None,
+        )
+        .await;
+        assert!(
+            !answer.headers.contains_key("access-control-allow-origin"),
+            "{origin}"
+        );
+    }
+}
+
+/// `Authorization` other than `Bearer` is no session: 401, before the database.
+#[tokio::test]
+async fn another_authorization_scheme_is_no_session() {
+    let app = app(unreachable_db());
+    let answer = common::call_with(
+        &app,
+        Method::GET,
+        "/api/me",
+        &[("authorization", "Basic YWxleDpwdw==")],
+        None,
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+    assert_error(&answer.body, "unauthorized");
+}

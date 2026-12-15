@@ -70,9 +70,23 @@ pub async fn call(
     cookie: Option<&str>,
     body: Option<Value>,
 ) -> Answer {
+    match cookie {
+        Some(cookie) => call_with(app, method, path, &[("cookie", cookie)], body).await,
+        None => call_with(app, method, path, &[], body).await,
+    }
+}
+
+/// Sends one request with these headers and an optional JSON body.
+pub async fn call_with(
+    app: &Router,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<Value>,
+) -> Answer {
     let mut request = Request::builder().method(method).uri(path);
-    if let Some(cookie) = cookie {
-        request = request.header("cookie", cookie);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
     }
     let request = match body {
         Some(body) => request

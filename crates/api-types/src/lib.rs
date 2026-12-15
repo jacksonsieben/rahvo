@@ -13,6 +13,9 @@ use uuid::Uuid;
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct Health {
     pub status: HealthStatus,
+    /// The server's version (`0.1.0`), so an app can say which Rahvo it found
+    /// and refuse one too old for it.
+    pub version: String,
 }
 
 /// Whether the API is up.
@@ -24,9 +27,13 @@ pub enum HealthStatus {
 }
 
 impl Health {
-    pub const OK: Self = Self {
-        status: HealthStatus::Ok,
-    };
+    /// Up, at `version`.
+    pub fn ok(version: impl Into<String>) -> Self {
+        Self {
+            status: HealthStatus::Ok,
+            version: version.into(),
+        }
+    }
 }
 
 /// Body of `GET /api/setup`: whether this server still needs its first account,
@@ -125,8 +132,11 @@ mod tests {
 
     #[test]
     fn health_serializes_as_the_app_expects() {
-        let json = serde_json::to_value(Health::OK).unwrap();
-        assert_eq!(json, serde_json::json!({ "status": "ok" }));
+        let json = serde_json::to_value(Health::ok("0.1.0")).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "status": "ok", "version": "0.1.0" })
+        );
     }
 
     #[test]
