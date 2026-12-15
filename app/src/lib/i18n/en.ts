@@ -21,6 +21,8 @@ export const en = {
   'auth.hide_password': 'Hide password',
   'auth.working': 'One moment…',
 
+  'sheet.close': 'Close',
+
   'amounts.hidden': 'Amount hidden. Tap to show it.',
 
   'server.title': 'Where is your Rahvo?',
@@ -132,6 +134,14 @@ export const en = {
   'accounts.by_hand_section': 'Kept by hand',
   'accounts.by_hand': 'Add an account by hand',
   'accounts.by_hand_text': 'An account of yours that no bank connection reaches',
+  'accounts.choose_bank': 'Choose your bank',
+  'accounts.search_banks': 'Search banks in Portugal',
+  'accounts.search_banks_label': 'Search banks',
+  'accounts.no_bank': 'No bank called “{query}” yet.',
+  'accounts.bank_site':
+    'You continue at your bank’s own site. Rahvo never sees your bank password.',
+  'accounts.bank_later':
+    'Connecting {bank} comes in the next version of Rahvo: this server can’t reach the banks yet.',
   'accounts.preview': 'Preview: a connection',
   'accounts.preview_label': 'What a connection looks like',
   'accounts.sample_bank': 'Your bank',
@@ -166,6 +176,8 @@ export const en = {
   'settings.open_banking_text': 'Not set: needed to connect a bank',
   'settings.to_do': 'To do',
   'settings.later': 'Not in this version yet',
+  'settings.later_text':
+    'This comes in a later version of Rahvo. This one brings signing in, the screens and their empty states.',
   'settings.version': 'Rahvo {version}',
   'settings.sign_out': 'Sign out',
 } as const;

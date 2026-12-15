@@ -8,7 +8,7 @@
   import { Api, ApiError, apiBaseUrl, type Me, type SetupStatus } from './lib/api/client';
   import { locale, t, type MessageKey } from './lib/i18n/index.svelte';
   import { current, go, pathOf, PRIVATE, type Place } from './lib/router.svelte';
-  import { isApp, savedServer, savedToken, saveServer } from './lib/server';
+  import { hostOf, isApp, savedServer, savedToken, saveServer } from './lib/server';
   import ErrorBanner from './lib/ui/ErrorBanner.svelte';
   import Logo from './lib/ui/Logo.svelte';
   import Shell from './lib/ui/Shell.svelte';
@@ -171,7 +171,7 @@
     {:else if place === 'accounts'}
       <Accounts />
     {:else}
-      <Settings {me} onSignOut={signOut} />
+      <Settings {me} onSignOut={signOut} server={native ? hostOf(server ?? '') : location.host} />
     {/if}
   </Shell>
 {:else if place === 'setup'}

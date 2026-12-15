@@ -250,13 +250,31 @@ describe('signed in', () => {
     expect(screen.getByText('alex@example.com · Admin')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'This server' })).toBeInTheDocument();
 
-    await fireEvent.change(screen.getByRole('combobox'), { target: { value: 'pt-BR' } });
+    expect(screen.getByText('Rahvo 0.1.0').nextElementSibling).toHaveTextContent(location.host);
+    await fireEvent.click(screen.getByRole('button', { name: /^Language\s*English/ }));
+    const sheet = screen.getByRole('dialog', { name: 'Language' });
+    expect(within(sheet).getByRole('radio', { name: 'English' })).toBeChecked();
+    await fireEvent.click(within(sheet).getByRole('radio', { name: 'Português (Brasil)' }));
     expect(await screen.findByRole('heading', { name: 'Ajustes' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(document.documentElement.lang).toBe('pt-BR');
 
     await fireEvent.click(screen.getByRole('button', { name: 'Sair' }));
     expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeInTheDocument();
     expect(calls.map((c) => `${c.method} ${c.path}`)).toContain('DELETE /api/session');
+  });
+
+  it('the rows for later work say so when opened', async () => {
+    const { api } = server({ me: ALEX });
+    open('/settings');
+    render(App, { api, today: TODAY });
+
+    await fireEvent.click(await screen.findByRole('button', { name: /^Signed-in devices/ }));
+    const sheet = screen.getByRole('dialog', { name: 'Signed-in devices' });
+    expect(within(sheet).getByRole('status')).toHaveTextContent('This comes in a later version');
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await fireEvent.click(screen.getByRole('button', { name: /^Open banking credentials/ }));
+    expect(screen.getByRole('dialog', { name: 'Open banking credentials' })).toBeInTheDocument();
   });
 
   it('someone who is not the admin sees no server settings', async () => {
@@ -373,7 +391,10 @@ describe('the Android and desktop apps', () => {
     expect(localStorage.getItem('rahvo-token')).toBe('token-1');
 
     await fireEvent.click(screen.getAllByRole('link', { name: 'Settings' })[0] as HTMLElement);
-    await fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect((await screen.findByText('Rahvo 0.1.0')).nextElementSibling).toHaveTextContent(
+      'rahvo.example.com',
+    );
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     const signOut = fetchFn.mock.calls.find(([, init]) => init?.method === 'DELETE');
     expect(signOut?.[1]?.headers).toMatchObject({ Authorization: 'Bearer token-1' });
     expect(localStorage.getItem('rahvo-token')).toBeNull();
@@ -393,5 +414,43 @@ describe('the Android and desktop apps', () => {
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Server/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('choosing a bank', () => {
+  it('Connect a bank opens the sheet, which searches the banks and closes again', async () => {
+    const { api } = server({ me: ALEX });
+    open('/accounts');
+    render(App, { api, today: TODAY });
+
+    const connect = await screen.findByRole('button', { name: 'Connect a bank' });
+    connect.focus();
+    await fireEvent.click(connect);
+    const sheet = screen.getByRole('dialog', { name: 'Choose your bank' });
+    const search = within(sheet).getByRole('searchbox', { name: 'Search banks' });
+    expect(search).toHaveFocus();
+    const names = () =>
+      within(sheet)
+        .queryAllByRole('button', { pressed: false })
+        .map((b) => b.textContent?.replace(/\s+/g, ' ').trim());
+    expect(names()).toEqual(['BP BPI', 'AB ActivoBank', 'WI Wise']);
+
+    await fireEvent.input(search, { target: { value: 'activo' } });
+    expect(names()).toEqual(['AB ActivoBank']);
+    await fireEvent.click(within(sheet).getByRole('button', { name: /ActivoBank/ }));
+    expect(within(sheet).getByRole('status')).toHaveTextContent(
+      'Connecting ActivoBank comes in the next version of Rahvo',
+    );
+
+    await fireEvent.input(search, { target: { value: 'caixa' } });
+    expect(within(sheet).getByText('No bank called “caixa” yet.')).toBeInTheDocument();
+
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(connect).toHaveFocus();
+
+    await fireEvent.click(connect);
+    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

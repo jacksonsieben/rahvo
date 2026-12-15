@@ -23,6 +23,8 @@ export const ptBR: Messages = {
   'auth.hide_password': 'Esconder a senha',
   'auth.working': 'Um momento…',
 
+  'sheet.close': 'Fechar',
+
   'amounts.hidden': 'Valor escondido. Toque para mostrar.',
 
   'server.title': 'Onde está o seu Rahvo?',
@@ -138,6 +140,14 @@ export const ptBR: Messages = {
   'accounts.by_hand_section': 'Mantidas à mão',
   'accounts.by_hand': 'Adicionar uma conta à mão',
   'accounts.by_hand_text': 'Uma conta sua que nenhuma conexão com banco alcança',
+  'accounts.choose_bank': 'Escolha o seu banco',
+  'accounts.search_banks': 'Buscar bancos em Portugal',
+  'accounts.search_banks_label': 'Buscar bancos',
+  'accounts.no_bank': 'Ainda não há banco chamado “{query}”.',
+  'accounts.bank_site':
+    'Você continua no site do próprio banco. O Rahvo nunca vê a senha do seu banco.',
+  'accounts.bank_later':
+    'Conectar o {bank} chega na próxima versão do Rahvo: este servidor ainda não alcança os bancos.',
   'accounts.preview': 'Prévia: uma conexão',
   'accounts.preview_label': 'Como é uma conexão',
   'accounts.sample_bank': 'Seu banco',
@@ -173,6 +183,8 @@ export const ptBR: Messages = {
   'settings.open_banking_text': 'Não configuradas: necessárias para conectar um banco',
   'settings.to_do': 'A fazer',
   'settings.later': 'Ainda não nesta versão',
+  'settings.later_text':
+    'Isto chega numa próxima versão do Rahvo. Esta traz a entrada, as telas e os seus estados vazios.',
   'settings.version': 'Rahvo {version}',
   'settings.sign_out': 'Sair',
 };

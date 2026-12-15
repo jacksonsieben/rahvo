@@ -1,19 +1,49 @@
 <!--
   Settings. Theme, hiding amounts, language and signing out work; the rows for
   what later issues build (password, devices, users, open banking, currency,
-  formats) are shown as in the design but cannot be opened yet.
+  formats) are shown as in the design and open a sheet that says so.
 -->
 <script lang="ts">
   import type { Me } from '../lib/api/client';
   import { LOCALES, locale, setLocale, t, type Locale } from '../lib/i18n/index.svelte';
   import { prefs, setHideAmounts, setTheme, type Theme } from '../lib/prefs.svelte';
   import Icon from '../lib/ui/Icon.svelte';
+  import Sheet from '../lib/ui/Sheet.svelte';
 
   let {
     me,
     onSignOut,
     version = __RAHVO_VERSION__,
-  }: { me: Me; onSignOut: () => Promise<void>; version?: string } = $props();
+    server = location.host,
+  }: {
+    me: Me;
+    onSignOut: () => Promise<void>;
+    version?: string;
+    /** The address of the server this app talks to. */
+    server?: string;
+  } = $props();
+
+  type Later =
+    | 'settings.currency'
+    | 'settings.format'
+    | 'settings.change_password'
+    | 'settings.devices'
+    | 'settings.users'
+    | 'settings.open_banking';
+
+  let choosingLanguage = $state(false);
+  let showingLater = $state(false);
+  let later = $state<Later>('settings.currency');
+
+  function openLater(row: Later) {
+    later = row;
+    showingLater = true;
+  }
+
+  function choose(next: Locale) {
+    setLocale(next);
+    choosingLanguage = false;
+  }
 
   const THEMES: {
     value: Theme;
@@ -88,41 +118,51 @@
   <div class="card card--flush">
     <ul class="list">
       <li>
-        <label class="lrow lrow--select">
+        <button
+          class="lrow"
+          type="button"
+          aria-haspopup="dialog"
+          onclick={() => (choosingLanguage = true)}
+        >
           <span class="lrow__lead"><Icon name="globe" /></span>
           <span class="lrow__body">
             <span class="lrow__title d-block">{t('settings.language')}</span>
+            <span class="lrow__meta d-block">
+              {LOCALES.find((option) => option.code === locale())?.name}
+            </span>
           </span>
-          <span class="lrow__trail">
-            <select
-              class="input"
-              value={locale()}
-              onchange={(e) => setLocale(e.currentTarget.value as Locale)}
-            >
-              {#each LOCALES as option (option.code)}
-                <option value={option.code} lang={option.code}>{option.name}</option>
-              {/each}
-            </select>
-          </span>
-        </label>
+          <Icon name="chevron" class="lrow__chev" />
+        </button>
       </li>
       <li>
-        <div class="lrow" title={t('settings.later')}>
+        <button
+          class="lrow"
+          type="button"
+          aria-haspopup="dialog"
+          onclick={() => openLater('settings.currency')}
+        >
           <span class="lrow__lead">€</span>
           <span class="lrow__body">
             <span class="lrow__title d-block">{t('settings.currency')}</span>
             <span class="lrow__meta d-block">{t('settings.currency_text')}</span>
           </span>
-        </div>
+          <Icon name="chevron" class="lrow__chev" />
+        </button>
       </li>
       <li>
-        <div class="lrow" title={t('settings.later')}>
+        <button
+          class="lrow"
+          type="button"
+          aria-haspopup="dialog"
+          onclick={() => openLater('settings.format')}
+        >
           <span class="lrow__lead">1,0</span>
           <span class="lrow__body">
             <span class="lrow__title d-block">{t('settings.format')}</span>
             <span class="lrow__meta d-block">{t('settings.later')}</span>
           </span>
-        </div>
+          <Icon name="chevron" class="lrow__chev" />
+        </button>
       </li>
     </ul>
   </div>
@@ -133,22 +173,34 @@
   <div class="card card--flush">
     <ul class="list">
       <li>
-        <div class="lrow" title={t('settings.later')}>
+        <button
+          class="lrow"
+          type="button"
+          aria-haspopup="dialog"
+          onclick={() => openLater('settings.change_password')}
+        >
           <span class="lrow__lead"><Icon name="key" /></span>
           <span class="lrow__body">
             <span class="lrow__title d-block">{t('settings.change_password')}</span>
             <span class="lrow__meta d-block">{t('settings.later')}</span>
           </span>
-        </div>
+          <Icon name="chevron" class="lrow__chev" />
+        </button>
       </li>
       <li>
-        <div class="lrow" title={t('settings.later')}>
+        <button
+          class="lrow"
+          type="button"
+          aria-haspopup="dialog"
+          onclick={() => openLater('settings.devices')}
+        >
           <span class="lrow__lead"><Icon name="lock" /></span>
           <span class="lrow__body">
             <span class="lrow__title d-block">{t('settings.devices')}</span>
             <span class="lrow__meta d-block">{t('settings.later')}</span>
           </span>
-        </div>
+          <Icon name="chevron" class="lrow__chev" />
+        </button>
       </li>
     </ul>
   </div>
@@ -163,29 +215,42 @@
     <div class="card card--flush">
       <ul class="list">
         <li>
-          <div class="lrow" title={t('settings.later')}>
+          <button
+            class="lrow"
+            type="button"
+            aria-haspopup="dialog"
+            onclick={() => openLater('settings.users')}
+          >
             <span class="lrow__lead"><Icon name="users" /></span>
             <span class="lrow__body">
               <span class="lrow__title d-block">{t('settings.users')}</span>
               <span class="lrow__meta d-block">{t('settings.users_text')}</span>
             </span>
-          </div>
+            <Icon name="chevron" class="lrow__chev" />
+          </button>
         </li>
         <li>
-          <div class="lrow" title={t('settings.later')}>
+          <button
+            class="lrow"
+            type="button"
+            aria-haspopup="dialog"
+            onclick={() => openLater('settings.open_banking')}
+          >
             <span class="lrow__lead"><Icon name="server" /></span>
             <span class="lrow__body">
               <span class="lrow__title d-block">{t('settings.open_banking')}</span>
               <span class="lrow__meta d-block">{t('settings.open_banking_text')}</span>
             </span>
             <span class="chip chip--warn">{t('settings.to_do')}</span>
-          </div>
+            <Icon name="chevron" class="lrow__chev" />
+          </button>
         </li>
         <li>
           <div class="lrow">
             <span class="lrow__lead"><Icon name="info" /></span>
             <span class="lrow__body">
               <span class="lrow__title d-block">{t('settings.version', { version })}</span>
+              <span class="lrow__meta d-block">{server}</span>
             </span>
           </div>
         </li>
@@ -197,3 +262,33 @@
 <button class="btn btn--danger btn--block" type="button" disabled={signingOut} onclick={signOut}>
   <Icon name="logout" />{t('settings.sign_out')}
 </button>
+
+<Sheet bind:open={choosingLanguage} id="language" title={t('settings.language')}>
+  <div class="card card--flush">
+    <ul class="list" role="radiogroup" aria-label={t('settings.language')}>
+      {#each LOCALES as option (option.code)}
+        <li>
+          <label class="lrow">
+            <span class="lrow__body">
+              <span class="lrow__title d-block" lang={option.code}>{option.name}</span>
+            </span>
+            <input
+              type="radio"
+              name="language"
+              value={option.code}
+              checked={locale() === option.code}
+              onchange={() => choose(option.code)}
+            />
+          </label>
+        </li>
+      {/each}
+    </ul>
+  </div>
+</Sheet>
+
+<Sheet bind:open={showingLater} id="later" title={t(later)}>
+  <div class="banner" role="status">
+    <Icon name="info" />
+    <div>{t('settings.later_text')}</div>
+  </div>
+</Sheet>

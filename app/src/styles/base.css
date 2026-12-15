@@ -1156,20 +1156,6 @@ button.lrow {
 }
 /* A row with a select: on a narrow screen the select goes under the label
    rather than squeezing it. */
-.lrow--select {
-  flex-wrap: wrap;
-}
-.lrow--select .lrow__body {
-  flex: 1 1 6rem;
-}
-.lrow--select .lrow__trail {
-  flex: 0 1 12rem;
-  margin-left: auto;
-}
-.lrow--select select {
-  width: 100%;
-}
-
 /* A row for later work: shown, but it does nothing yet. */
 .lrow[aria-disabled='true'] {
   opacity: 0.45;
