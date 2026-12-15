@@ -88,7 +88,7 @@
   <div class="card card--flush">
     <ul class="list">
       <li>
-        <label class="lrow">
+        <label class="lrow lrow--select">
           <span class="lrow__lead"><Icon name="globe" /></span>
           <span class="lrow__body">
             <span class="lrow__title d-block">{t('settings.language')}</span>

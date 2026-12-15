@@ -23,6 +23,25 @@ export const ptBR: Messages = {
   'auth.hide_password': 'Esconder a senha',
   'auth.working': 'Um momento…',
 
+  'amounts.hidden': 'Valor escondido. Toque para mostrar.',
+
+  'server.title': 'Onde está o seu Rahvo?',
+  'server.title_short': 'Servidor',
+  'server.lead':
+    'O Rahvo roda no seu próprio servidor. Digite o endereço em que você o abre no navegador.',
+  'server.address': 'Endereço do servidor',
+  'server.hint': 'O mesmo endereço funciona em todos os aparelhos.',
+  'server.check': 'Verificar endereço',
+  'server.not_an_address': 'Digite um endereço da web, como https://rahvo.example.com.',
+  'server.unreachable': 'Nenhum Rahvo responde neste endereço.',
+  'server.too_old': 'Este Rahvo é antigo demais para este app (precisa da {version} ou mais nova).',
+  'server.found': 'Rahvo {version} encontrado.',
+  'server.found_new': 'Este servidor ainda não tem usuários: você vai criar o primeiro.',
+  'server.found_users': 'Entre com a sua conta nele.',
+  'server.continue': 'Continuar',
+  'server.pill': 'Servidor',
+  'server.change': 'Trocar de servidor',
+
   'sign_in.title': 'Entrar',
   'sign_in.submit': 'Entrar',
   'sign_in.failed': 'E-mail ou senha errados.',

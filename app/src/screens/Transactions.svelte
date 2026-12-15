@@ -2,6 +2,7 @@
 <script lang="ts">
   import { locale, t } from '../lib/i18n/index.svelte';
   import { navigate } from '../lib/router.svelte';
+  import Amount from '../lib/ui/Amount.svelte';
   import EmptyState from '../lib/ui/EmptyState.svelte';
   import Icon from '../lib/ui/Icon.svelte';
 
@@ -42,7 +43,11 @@
           <span class="lrow__title d-block">{t('transactions.sample_shop')}</span>
           <span class="lrow__meta d-block">{t('transactions.sample_shop_meta')}</span>
         </span>
-        <span class="lrow__trail amount">{money.format(-23.4).replace('-', '−')}</span>
+        <Amount
+          decorative
+          class="lrow__trail amount"
+          value={money.format(-23.4).replace('-', '−')}
+        />
       </li>
       <li class="lrow">
         <span class="lrow__lead">SA</span>
@@ -50,7 +55,7 @@
           <span class="lrow__title d-block">{t('transactions.sample_salary')}</span>
           <span class="lrow__meta d-block">{t('transactions.sample_salary_meta')}</span>
         </span>
-        <span class="lrow__trail amount amount--in">+{money.format(2150)}</span>
+        <Amount decorative class="lrow__trail amount amount--in" value="+{money.format(2150)}" />
       </li>
       <li class="lrow">
         <span class="lrow__lead"><Icon name="review" /></span>
@@ -58,7 +63,7 @@
           <span class="lrow__title d-block">{t('transactions.sample_savings')}</span>
           <span class="lrow__meta d-block">{t('transactions.sample_transfer')}</span>
         </span>
-        <span class="lrow__trail amount amount--transfer">{money.format(300)}</span>
+        <Amount decorative class="lrow__trail amount amount--transfer" value={money.format(300)} />
       </li>
     </ul>
   </div>

@@ -23,8 +23,16 @@ RAHVO_API_URL=http://<host>:8080 npm run dev
 ```
 
 In the image, the API serves `dist/` itself (`RAHVO_WEB_DIR`), so the app and
-the API share an origin and need no URL. A build that is not served by the API's own origin (the Tauri app, or another
-host) needs the API's URL at build time: `VITE_API_URL=https://<domain> npm run build`.
+the API share an origin and need no URL. A web build served from another host
+needs the API's URL at build time: `VITE_API_URL=https://<domain> npm run build`.
+
+The desktop and Android apps ask for the server on first run (**Server
+address**, which checks `GET /health`) and keep it on the device; the server
+pill on **Sign in** changes it. There `VITE_API_URL`, if set, only fills in the
+field. The API lets the apps' origins (`tauri://localhost`,
+`http(s)://tauri.localhost`) call it, and gives them their session as a token
+in the `Rahvo-Session` header, sent back as `Authorization: Bearer`, since
+their webviews keep no cookie for another site.
 
 ## Checks
 

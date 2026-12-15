@@ -60,4 +60,41 @@ describe('Api', () => {
     const fetchFn = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
     await expect(new Api('', fetchFn).setupStatus()).rejects.toMatchObject({ status: undefined });
   });
+
+  it('in the apps, keeps the token it is handed and sends it as a bearer', async () => {
+    let stored: string | null = null;
+    const tokens = { get: () => stored, set: (t: string | null) => (stored = t) };
+    const me = { id: 'u1', name: 'Alex', email: 'alex@example.com', initials: 'A', is_admin: true };
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(me, { headers: { 'Rahvo-Session': 'tok-1' } }))
+      .mockResolvedValueOnce(Response.json(me))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const api = new Api('https://rahvo.example.com', fetchFn, tokens);
+
+    await api.signIn({ email: 'alex@example.com', password: 'pw' });
+    expect(stored).toBe('tok-1');
+    expect(fetchFn.mock.calls[0]?.[1]).toMatchObject({ credentials: 'omit' });
+
+    await api.me();
+    expect(fetchFn.mock.calls[1]?.[1]).toMatchObject({
+      credentials: 'omit',
+      headers: { Accept: 'application/json', Authorization: 'Bearer tok-1' },
+    });
+
+    await api.signOut();
+    expect(stored).toBeNull();
+  });
+
+  it('in the apps, forgets a token the server no longer knows', async () => {
+    let stored: string | null = 'old';
+    const tokens = { get: () => stored, set: (t: string | null) => (stored = t) };
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({ error: { code: 'unauthorized', message: 'Sign in' } }, { status: 401 }),
+      );
+    await expect(new Api('', fetchFn, tokens).me()).rejects.toMatchObject({ status: 401 });
+    expect(stored).toBeNull();
+  });
 });

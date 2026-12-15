@@ -3,16 +3,25 @@
   import { errorText } from '../lib/errors';
   import { t } from '../lib/i18n/index.svelte';
   import { navigate } from '../lib/router.svelte';
+  import { hostOf } from '../lib/server';
   import DmText from '../lib/ui/DmText.svelte';
   import ErrorBanner from '../lib/ui/ErrorBanner.svelte';
+  import Icon from '../lib/ui/Icon.svelte';
   import Logo from '../lib/ui/Logo.svelte';
   import PasswordField from '../lib/ui/PasswordField.svelte';
 
   let {
     api,
     signUpOpen,
+    server = null,
     onSignedIn,
-  }: { api: Api; signUpOpen: boolean; onSignedIn: (me: Me) => void } = $props();
+  }: {
+    api: Api;
+    signUpOpen: boolean;
+    /** In the apps, the server they talk to: shown as a pill that leads to Server address. */
+    server?: string | null;
+    onSignedIn: (me: Me) => void;
+  } = $props();
 
   let email = $state('');
   let password = $state('');
@@ -69,6 +78,11 @@
           {t('sign_in.no_account')}
           <a href="/sign-up" onclick={(e) => navigate(e, '/sign-up')}>{t('sign_in.sign_up')}</a>
         </p>
+      {/if}
+      {#if server}
+        <a class="server-pill" href="/server" onclick={(e) => navigate(e, '/server')}>
+          <Icon name="server" /><span>{t('server.pill')}</span><b>{hostOf(server)}</b>
+        </a>
       {/if}
     </div>
   </div>

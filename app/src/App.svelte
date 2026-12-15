@@ -1,30 +1,56 @@
 <!--
   Boots the app: asks the API who is signed in; without a session, whether the
   server still needs its first account. Then shows the place the path names,
-  or the screen that must come first (setup, sign in).
+  or the screen that must come first (setup, sign in). The Android and desktop
+  apps first ask which server to talk to.
 -->
 <script lang="ts">
-  import { Api, ApiError, type Me, type SetupStatus } from './lib/api/client';
+  import { Api, ApiError, apiBaseUrl, type Me, type SetupStatus } from './lib/api/client';
   import { locale, t, type MessageKey } from './lib/i18n/index.svelte';
   import { current, go, pathOf, PRIVATE, type Place } from './lib/router.svelte';
+  import { isApp, savedServer, savedToken, saveServer } from './lib/server';
   import ErrorBanner from './lib/ui/ErrorBanner.svelte';
   import Logo from './lib/ui/Logo.svelte';
   import Shell from './lib/ui/Shell.svelte';
   import Accounts from './screens/Accounts.svelte';
   import Month from './screens/Month.svelte';
   import Review from './screens/Review.svelte';
+  import Server from './screens/Server.svelte';
   import Settings from './screens/Settings.svelte';
   import Setup from './screens/Setup.svelte';
   import SignIn from './screens/SignIn.svelte';
   import Transactions from './screens/Transactions.svelte';
 
-  let { api = new Api(), today = new Date() }: { api?: Api; today?: Date } = $props();
+  let {
+    api: given,
+    native = isApp(),
+    fetchFn = (...args) => fetch(...args),
+    today = new Date(),
+  }: {
+    /** The API to use; by default the page's own server, or in the apps the one chosen. */
+    api?: Api;
+    /** Runs as the Android or desktop app, which asks for its server. */
+    native?: boolean;
+    fetchFn?: typeof fetch;
+    today?: Date;
+  } = $props();
 
-  let phase = $state<'loading' | 'unreachable' | 'ready'>('loading');
+  // svelte-ignore state_referenced_locally
+  let server = $state(native ? savedServer() : null);
+
+  const api = $derived(
+    given ?? (native ? new Api(server ?? '', fetchFn, savedToken) : new Api(apiBaseUrl, fetchFn)),
+  );
+
+  let phase = $state<'server' | 'loading' | 'unreachable' | 'ready'>('loading');
   let me = $state<Me | null>(null);
   let status = $state<SetupStatus>({ needed: false, sign_up_open: false });
 
   async function boot() {
+    if (native && !server) {
+      phase = 'server';
+      return;
+    }
     phase = 'loading';
     try {
       me = await api.me();
@@ -49,6 +75,7 @@
 
   /** Where someone in this state may be; any other path is sent here. */
   function allowed(place: Place): Place {
+    if (place === 'server' && native) return 'server';
     if (me) return PRIVATE.includes(place) ? place : 'month';
     if (status.needed) return 'setup';
     if (place === 'sign-up' && status.sign_up_open) return 'sign-up';
@@ -62,6 +89,14 @@
       go(pathOf(place), { replace: true });
     }
   });
+
+  function chosen(chosenServer: string) {
+    if (chosenServer !== server) me = null;
+    saveServer(chosenServer);
+    server = chosenServer;
+    go('/', { replace: true });
+    boot();
+  }
 
   function signedIn(who: Me) {
     me = who;
@@ -94,10 +129,13 @@
     'sign-in': 'sign_in.title',
     setup: 'setup.title',
     'sign-up': 'sign_up.title',
+    server: 'server.title_short',
   };
 </script>
 
-{#if phase === 'loading'}
+{#if phase === 'server' || place === 'server'}
+  <Server initial={server ?? apiBaseUrl} {fetchFn} onChosen={chosen} />
+{:else if phase === 'loading'}
   <div class="boot" aria-busy="true">
     <Logo big />
     <p class="sr-only" role="status">{t('app.loading')}</p>
@@ -108,6 +146,18 @@
       <div class="auth__head"><Logo big /></div>
       <ErrorBanner message={t('app.unreachable')} />
       <button class="btn btn--block" type="button" onclick={boot}>{t('app.retry')}</button>
+      {#if native}
+        <button
+          class="btn btn--secondary btn--block"
+          type="button"
+          onclick={() => {
+            phase = 'server';
+            go('/server');
+          }}
+        >
+          {t('server.change')}
+        </button>
+      {/if}
     </div>
   </main>
 {:else if me && place && PRIVATE.includes(place)}
@@ -129,5 +179,5 @@
 {:else if place === 'sign-up'}
   <Setup {api} mode="sign-up" onSignedIn={signedIn} />
 {:else if place === 'sign-in'}
-  <SignIn {api} signUpOpen={status.sign_up_open} onSignedIn={signedIn} />
+  <SignIn {api} signUpOpen={status.sign_up_open} {server} onSignedIn={signedIn} />
 {/if}

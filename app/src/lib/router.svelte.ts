@@ -11,6 +11,7 @@ export const ROUTES = {
   '/sign-in': 'sign-in',
   '/setup': 'setup',
   '/sign-up': 'sign-up',
+  '/server': 'server',
 } as const;
 
 export type Path = keyof typeof ROUTES;

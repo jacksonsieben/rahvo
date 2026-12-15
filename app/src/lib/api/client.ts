@@ -5,6 +5,7 @@ import type { SetupRequest } from './generated/SetupRequest';
 import type { SetupStatus } from './generated/SetupStatus';
 import type { SignInRequest } from './generated/SignInRequest';
 import type { SignUpRequest } from './generated/SignUpRequest';
+import type { TokenStore } from '../server';
 
 export type { Health, Me, SetupRequest, SetupStatus, SignInRequest, SignUpRequest };
 
@@ -28,21 +29,30 @@ export class ApiError extends Error {
   }
 }
 
-/** Talks to one Rahvo API. The session lives in an HttpOnly cookie the browser sends. */
+/** The response header in which the API hands a session token to the apps. */
+export const TOKEN_HEADER = 'rahvo-session';
+
+/**
+ * Talks to one Rahvo API. On the web the session lives in an HttpOnly cookie
+ * the browser sends. The Android and desktop apps pass `tokens`: the API then
+ * hands them a token on sign-in, sent back as `Authorization: Bearer`.
+ */
 export class Api {
   constructor(
     readonly baseUrl: string = apiBaseUrl,
     private readonly fetchFn: typeof fetch = (...args) => fetch(...args),
+    private readonly tokens?: TokenStore,
   ) {}
 
   private async send(method: string, path: string, body?: unknown): Promise<Response> {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const token = this.tokens?.get();
+    if (token) headers['Authorization'] = `Bearer ${token}`;
     const init: RequestInit = {
       method,
-      credentials: 'include',
-      headers:
-        body === undefined
-          ? { Accept: 'application/json' }
-          : { Accept: 'application/json', 'Content-Type': 'application/json' },
+      credentials: this.tokens ? 'omit' : 'include',
+      headers,
     };
     if (body !== undefined) init.body = JSON.stringify(body);
     let response: Response;
@@ -50,6 +60,11 @@ export class Api {
       response = await this.fetchFn(`${this.baseUrl}${path}`, init);
     } catch (cause) {
       throw new ApiError(`API unreachable: ${String(cause)}`);
+    }
+    if (this.tokens) {
+      const handed = response.headers.get(TOKEN_HEADER);
+      if (handed) this.tokens.set(handed);
+      else if (response.status === 401 && token) this.tokens.set(null);
     }
     if (!response.ok) throw await errorFrom(response);
     return response;
@@ -84,6 +99,7 @@ export class Api {
 
   async signOut(): Promise<void> {
     await this.send('DELETE', '/api/session');
+    this.tokens?.set(null);
   }
 
   /** The signed-in user; rejects with status 401 without a session. */
