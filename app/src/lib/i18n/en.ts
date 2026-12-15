@@ -21,6 +21,13 @@ export const en = {
   'auth.hide_password': 'Hide password',
   'auth.working': 'One moment…',
 
+  'account.menu': 'Account and settings · {name}',
+  'account.signed_in_with_password': 'Signed in with e-mail and password',
+  'account.yours': 'Your account',
+  'account.yours_text': 'E-mail, password, devices signed in',
+  'account.settings_text': 'Theme, language, currency',
+  'account.later': 'Your account’s own screen comes in a later version of Rahvo.',
+
   'sheet.close': 'Close',
 
   'amounts.hidden': 'Amount hidden. Tap to show it.',
@@ -134,14 +141,6 @@ export const en = {
   'accounts.by_hand_section': 'Kept by hand',
   'accounts.by_hand': 'Add an account by hand',
   'accounts.by_hand_text': 'An account of yours that no bank connection reaches',
-  'accounts.choose_bank': 'Choose your bank',
-  'accounts.search_banks': 'Search banks in Portugal',
-  'accounts.search_banks_label': 'Search banks',
-  'accounts.no_bank': 'No bank called “{query}” yet.',
-  'accounts.bank_site':
-    'You continue at your bank’s own site. Rahvo never sees your bank password.',
-  'accounts.bank_later':
-    'Connecting {bank} comes in the next version of Rahvo: this server can’t reach the banks yet.',
   'accounts.preview': 'Preview: a connection',
   'accounts.preview_label': 'What a connection looks like',
   'accounts.sample_bank': 'Your bank',

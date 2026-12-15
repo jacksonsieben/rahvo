@@ -9,10 +9,18 @@
 
   let {
     open = $bindable(false),
-    title,
+    title = '',
     id,
+    header,
     children,
-  }: { open?: boolean; title: string; id: string; children: Snippet } = $props();
+  }: {
+    open?: boolean;
+    title?: string;
+    id: string;
+    /** In place of the title: it must hold an element with the id `{id}-title`. */
+    header?: Snippet;
+    children: Snippet;
+  } = $props();
 
   let panel = $state<HTMLElement>();
   let opener: HTMLElement | null = null;
@@ -41,7 +49,7 @@
     <div class="sheet__panel stack" bind:this={panel} tabindex="-1">
       <div class="sheet__grip"></div>
       <div class="row row--between">
-        <h2 id="{id}-title">{title}</h2>
+        {#if header}{@render header()}{:else}<h2 id="{id}-title">{title}</h2>{/if}
         <button
           class="icon-btn"
           type="button"

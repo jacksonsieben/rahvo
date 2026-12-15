@@ -161,7 +161,7 @@
     </div>
   </main>
 {:else if me && place && PRIVATE.includes(place)}
-  <Shell {me} {place} title={place === 'month' ? monthName : t(TITLES[place])}>
+  <Shell {me} {place} title={place === 'month' ? monthName : t(TITLES[place])} onSignOut={signOut}>
     {#if place === 'month'}
       <Month {today} />
     {:else if place === 'transactions'}

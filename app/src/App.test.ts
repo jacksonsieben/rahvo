@@ -417,40 +417,35 @@ describe('the Android and desktop apps', () => {
   });
 });
 
-describe('choosing a bank', () => {
-  it('Connect a bank opens the sheet, which searches the banks and closes again', async () => {
-    const { api } = server({ me: ALEX });
-    open('/accounts');
+describe('the account menu', () => {
+  it('the avatar opens the account, the settings and signing out', async () => {
+    const { api, calls } = server({ me: ALEX });
+    open('/');
     render(App, { api, today: TODAY });
 
-    const connect = await screen.findByRole('button', { name: 'Connect a bank' });
-    connect.focus();
-    await fireEvent.click(connect);
-    const sheet = screen.getByRole('dialog', { name: 'Choose your bank' });
-    const search = within(sheet).getByRole('searchbox', { name: 'Search banks' });
-    expect(search).toHaveFocus();
-    const names = () =>
-      within(sheet)
-        .queryAllByRole('button', { pressed: false })
-        .map((b) => b.textContent?.replace(/\s+/g, ' ').trim());
-    expect(names()).toEqual(['BP BPI', 'AB ActivoBank', 'WI Wise']);
+    const [avatar] = await screen.findAllByRole('button', {
+      name: 'Account and settings · Alex Doe',
+    });
+    await fireEvent.click(avatar as HTMLElement);
+    let menu = screen.getByRole('dialog', { name: 'Alex Doe' });
+    expect(within(menu).getByText('Signed in with e-mail and password')).toBeInTheDocument();
 
-    await fireEvent.input(search, { target: { value: 'activo' } });
-    expect(names()).toEqual(['AB ActivoBank']);
-    await fireEvent.click(within(sheet).getByRole('button', { name: /ActivoBank/ }));
-    expect(within(sheet).getByRole('status')).toHaveTextContent(
-      'Connecting ActivoBank comes in the next version of Rahvo',
+    await fireEvent.click(within(menu).getByRole('button', { name: /^Your account/ }));
+    expect(within(menu).getByRole('status')).toHaveTextContent(
+      'Your account’s own screen comes in a later version',
     );
 
-    await fireEvent.input(search, { target: { value: 'caixa' } });
-    expect(within(sheet).getByText('No bank called “caixa” yet.')).toBeInTheDocument();
-
-    await fireEvent.keyDown(window, { key: 'Escape' });
+    await fireEvent.click(within(menu).getByRole('link', { name: /^Settings/ }));
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    expect(location.pathname).toBe('/settings');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(connect).toHaveFocus();
 
-    await fireEvent.click(connect);
-    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const [again] = screen.getAllByRole('button', { name: 'Account and settings · Alex Doe' });
+    await fireEvent.click(again as HTMLElement);
+    menu = screen.getByRole('dialog', { name: 'Alex Doe' });
+    expect(within(menu).queryByRole('status')).not.toBeInTheDocument();
+    await fireEvent.click(within(menu).getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toContain('DELETE /api/session');
   });
 });
