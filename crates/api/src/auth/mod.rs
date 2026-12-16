@@ -8,6 +8,8 @@
 //! | `POST /api/session` | anyone | signs in with an email and a password |
 //! | `DELETE /api/session` | signed in | signs out this device |
 //! | `GET /api/me` | signed in | who is signed in |
+//! | `PATCH /api/me` | signed in | changes their name |
+//! | `PUT /api/me/password` | signed in | changes their password and signs out their other devices |
 //! | `POST /api/users` | the admin | adds a person |
 //!
 //! A person is a row of `users`; how they sign in is an `identities` row. A
@@ -23,14 +25,17 @@ pub mod session;
 pub mod setup;
 pub mod throttle;
 
-use api_types::{Me, NewUser, SetupRequest, SetupStatus, SignInRequest, SignUpRequest, User};
+use api_types::{
+    Me, NewUser, PasswordChange, ProfileUpdate, SetupRequest, SetupStatus, SignInRequest,
+    SignUpRequest, User,
+};
 use axum::{
     Json, Router,
     extract::State,
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use rahvo_domain::auth::{check_new_password, initials, normalize_email, normalize_name};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -57,7 +62,8 @@ pub(crate) fn public() -> Router<AppState> {
 pub(crate) fn private(state: AppState) -> Router<AppState> {
     Router::new()
         .route("/api/session", axum::routing::delete(sign_out))
-        .route("/api/me", get(me))
+        .route("/api/me", get(me).patch(update_profile))
+        .route("/api/me/password", put(change_password))
         .route("/api/users", post(add_user))
         .route_layer(middleware::from_fn_with_state(
             state,
@@ -195,6 +201,63 @@ async fn sign_out(
 
 async fn me(State(state): State<AppState>, user: CurrentUser) -> Result<Json<Me>, ApiError> {
     Ok(Json(load_me(&state.pool, user.id).await?))
+}
+
+async fn update_profile(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    JsonBody(body): JsonBody<ProfileUpdate>,
+) -> Result<Json<Me>, ApiError> {
+    let name = normalize_name(&body.name)?;
+    sqlx::query("UPDATE users SET name = $2 WHERE id = $1")
+        .bind(user.id)
+        .bind(&name)
+        .execute(&state.pool)
+        .await?;
+    Ok(Json(load_me(&state.pool, user.id).await?))
+}
+
+/// Takes the current password too, so an unlocked device left alone is not
+/// enough to take the account. A wrong one is 403, not 401: the session is fine.
+async fn change_password(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    JsonBody(body): JsonBody<PasswordChange>,
+) -> Result<Response, ApiError> {
+    check_new_password(&body.new)?;
+    // Apart from the email's count, so failures here never delay signing in.
+    let key = format!("\u{0}password:{}", user.id);
+    if let Some(wait) = state.throttle.wait(&key) {
+        return Ok(too_many_attempts(wait));
+    }
+    let hash: Option<String> = sqlx::query_scalar(
+        "SELECT secret_hash FROM identities WHERE user_id = $1 AND provider = 'password'",
+    )
+    .bind(user.id)
+    .fetch_optional(&state.pool)
+    .await?;
+    if !password::verify(body.current, hash).await {
+        state.throttle.failed(&key);
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "password_wrong",
+            "The current password is wrong",
+        ));
+    }
+    state.throttle.succeeded(&key);
+    let hash = password::hash(body.new).await?;
+
+    let mut tx = state.pool.begin().await?;
+    sqlx::query(
+        "UPDATE identities SET secret_hash = $2 WHERE user_id = $1 AND provider = 'password'",
+    )
+    .bind(user.id)
+    .bind(hash)
+    .execute(&mut *tx)
+    .await?;
+    session::end_others(&mut tx, user).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 async fn add_user(

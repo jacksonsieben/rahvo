@@ -100,6 +100,23 @@ pub struct Me {
     pub is_admin: bool,
 }
 
+/// Body of `PATCH /api/me`: what a person changes of their own profile. The
+/// answer is the new [`Me`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct ProfileUpdate {
+    pub name: String,
+}
+
+/// Body of `PUT /api/me/password`: a person changes their own password.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct PasswordChange {
+    /// The password they sign in with now.
+    pub current: String,
+    pub new: String,
+}
+
 /// Another user, as the admin sees it: the body of a successful
 /// `POST /api/users`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

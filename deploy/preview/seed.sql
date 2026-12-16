@@ -25,4 +25,4 @@ VALUES (
     '00000000-0000-4000-8000-000000000001',
     '$argon2id$v=19$m=19456,t=2,p=1$hrfCSpja+EZQ3kEuz8CaEg$MIzcjBeOGiKm2VbWBCTLShXH9XRl+D2g4G8/Irx7dOk'
 )
-ON CONFLICT (provider, subject) DO NOTHING;
+ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
