@@ -93,6 +93,7 @@ async function type(label: string | RegExp, value: string) {
 }
 
 beforeEach(() => {
+  vi.unstubAllGlobals();
   localStorage.clear();
   setHideAmounts(false);
   setLocale('en');
@@ -451,6 +452,31 @@ describe('the Android and desktop apps', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Check address' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter a web address');
   });
+
+  it.each([
+    ['en', true, 'The certificate is not valid.'],
+    ['pt-BR', true, 'O certificado não é válido.'],
+    ['en', false, 'No Rahvo answers at this address.'],
+  ] as const)(
+    'tell a bad certificate from no answer (%s, %s)',
+    async (locale, invalid, message) => {
+      setLocale(locale);
+      const invoke = vi.fn().mockResolvedValue(invalid);
+      vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+      const fetchFn = vi.fn().mockRejectedValue(new TypeError('Load failed'));
+      render(App, { native: true, fetchFn, today: TODAY });
+
+      await fireEvent.input(await screen.findByRole('textbox'), {
+        target: { value: 'rahvo.example.com' },
+      });
+      await fireEvent.click(screen.getByRole('button'));
+      expect(await screen.findByRole('alert')).toHaveTextContent(message);
+      expect(invoke.mock.calls[0]?.slice(0, 2)).toEqual([
+        'certificate_invalid',
+        { server: 'https://rahvo.example.com' },
+      ]);
+    },
+  );
 
   it('sign in with a token, and the server pill leads back to the address', async () => {
     localStorage.setItem('rahvo-server', 'https://rahvo.example.com');

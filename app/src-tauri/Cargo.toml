@@ -19,3 +19,17 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+# To tell a bad certificate from no answer (src/certificate.rs). `ring`, because
+# it cross-compiles to Android without CMake.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rustls-platform-verifier = "0.7"
+
+# The system's verifier on Android needs a Kotlin component in the Android
+# project; Mozilla's roots are close enough to only word an error.
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-roots = "1"
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }

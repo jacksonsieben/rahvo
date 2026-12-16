@@ -41,6 +41,7 @@ export const en = {
   'server.check': 'Check address',
   'server.not_an_address': 'Enter a web address, like https://rahvo.example.com.',
   'server.unreachable': 'No Rahvo answers at this address.',
+  'server.bad_certificate': 'The certificate is not valid.',
   'server.too_old': 'This Rahvo is too old for this app (needs {version} or later).',
   'server.found': 'Rahvo {version} found.',
   'server.found_new': 'This server has no users yet: you will create the first one.',

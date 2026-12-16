@@ -44,6 +44,7 @@ export const ptBR: Messages = {
   'server.check': 'Verificar endereço',
   'server.not_an_address': 'Digite um endereço da web, como https://rahvo.example.com.',
   'server.unreachable': 'Nenhum Rahvo responde neste endereço.',
+  'server.bad_certificate': 'O certificado não é válido.',
   'server.too_old': 'Este Rahvo é antigo demais para este app (precisa da {version} ou mais nova).',
   'server.found': 'Rahvo {version} encontrado.',
   'server.found_new': 'Este servidor ainda não tem usuários: você vai criar o primeiro.',
