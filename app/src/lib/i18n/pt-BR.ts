@@ -26,11 +26,21 @@ export const ptBR: Messages = {
   'account.menu': 'Conta e ajustes · {name}',
   'account.signed_in_with_password': 'Entrou com e-mail e senha',
   'account.yours': 'Sua conta',
-  'account.yours_text': 'E-mail, senha, aparelhos conectados',
+  'account.yours_text': 'Nome, e-mail, senha',
   'account.settings_text': 'Tema, idioma, moeda',
-  'account.later': 'A tela da sua conta chega numa próxima versão do Rahvo.',
+  'account.edit': 'Editar perfil',
+  'account.email_fixed': 'Você entra com ele. Não dá para mudá-lo nesta versão.',
+  'account.save': 'Salvar',
+  'account.ways': 'Formas de entrar',
+  'account.password_way': 'E-mail e senha',
+
+  'password.current': 'Senha atual',
+  'password.new': 'Nova senha',
+  'password.others': 'Seus outros aparelhos serão desconectados. Este continua conectado.',
+  'password.done': 'Senha alterada. Seus outros aparelhos foram desconectados.',
 
   'sheet.close': 'Fechar',
+  'sheet.done': 'Pronto',
 
   'amounts.hidden': 'Valor escondido. Toque para mostrar.',
 
@@ -88,6 +98,8 @@ export const ptBR: Messages = {
   'error.setup_done': 'Este servidor já tem a primeira conta. Entre com ela.',
   'error.setup_needed':
     'Este servidor ainda não tem conta: crie a primeira com o código de instalação.',
+  'error.password_wrong': 'A senha atual está errada.',
+  'error.unauthorized': 'Sua sessão terminou. Recarregue o Rahvo e entre de novo.',
   'error.generic': 'Algo deu errado. Tente de novo.',
 
   'month.period': '1–{last} {month} · mês do calendário',

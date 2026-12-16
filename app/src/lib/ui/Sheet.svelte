@@ -28,7 +28,7 @@
   $effect(() => {
     if (!open || !panel) return;
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    (panel.querySelector<HTMLElement>('input, button:not([data-close])') ?? panel).focus();
+    (panel.querySelector<HTMLElement>('input, a[href], button:not([data-close])') ?? panel).focus();
     return () => opener?.focus();
   });
 

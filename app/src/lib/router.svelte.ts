@@ -8,6 +8,7 @@ export const ROUTES = {
   '/review': 'review',
   '/accounts': 'accounts',
   '/settings': 'settings',
+  '/account': 'account',
   '/sign-in': 'sign-in',
   '/setup': 'setup',
   '/sign-up': 'sign-up',
@@ -24,6 +25,7 @@ export const PRIVATE: readonly Place[] = [
   'review',
   'accounts',
   'settings',
+  'account',
 ];
 
 export function placeOf(pathname: string): Place | null {

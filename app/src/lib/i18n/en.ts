@@ -24,11 +24,21 @@ export const en = {
   'account.menu': 'Account and settings · {name}',
   'account.signed_in_with_password': 'Signed in with e-mail and password',
   'account.yours': 'Your account',
-  'account.yours_text': 'E-mail, password, devices signed in',
+  'account.yours_text': 'Name, e-mail, password',
   'account.settings_text': 'Theme, language, currency',
-  'account.later': 'Your account’s own screen comes in a later version of Rahvo.',
+  'account.edit': 'Edit profile',
+  'account.email_fixed': 'You sign in with it. It can’t be changed in this version.',
+  'account.save': 'Save',
+  'account.ways': 'Ways to sign in',
+  'account.password_way': 'E-mail and password',
+
+  'password.current': 'Current password',
+  'password.new': 'New password',
+  'password.others': 'Your other devices will be signed out. This one stays signed in.',
+  'password.done': 'Password changed. Your other devices were signed out.',
 
   'sheet.close': 'Close',
+  'sheet.done': 'Done',
 
   'amounts.hidden': 'Amount hidden. Tap to show it.',
 
@@ -82,6 +92,8 @@ export const en = {
   'error.sign_up_closed': 'This server doesn’t take new accounts. Ask whoever runs it to add you.',
   'error.setup_done': 'This server already has its first account. Sign in instead.',
   'error.setup_needed': 'This server has no account yet: create the first one with the setup code.',
+  'error.password_wrong': 'The current password is wrong.',
+  'error.unauthorized': 'You were signed out. Reload Rahvo and sign in again.',
   'error.generic': 'Something went wrong. Try again.',
 
   'month.period': '1–{last} {month} · calendar month',

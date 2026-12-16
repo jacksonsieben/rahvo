@@ -1,13 +1,24 @@
 import type { ErrorBody } from './generated/ErrorBody';
 import type { Health } from './generated/Health';
 import type { Me } from './generated/Me';
+import type { PasswordChange } from './generated/PasswordChange';
+import type { ProfileUpdate } from './generated/ProfileUpdate';
 import type { SetupRequest } from './generated/SetupRequest';
 import type { SetupStatus } from './generated/SetupStatus';
 import type { SignInRequest } from './generated/SignInRequest';
 import type { SignUpRequest } from './generated/SignUpRequest';
 import type { TokenStore } from '../server';
 
-export type { Health, Me, SetupRequest, SetupStatus, SignInRequest, SignUpRequest };
+export type {
+  Health,
+  Me,
+  PasswordChange,
+  ProfileUpdate,
+  SetupRequest,
+  SetupStatus,
+  SignInRequest,
+  SignUpRequest,
+};
 
 /** Base URL of the API. Empty means the page's own origin (the dev proxy). */
 export const apiBaseUrl: string = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
@@ -107,6 +118,15 @@ export class Api {
   /** The signed-in user; rejects with status 401 without a session. */
   me(): Promise<Me> {
     return this.json('GET', '/api/me');
+  }
+
+  updateProfile(body: ProfileUpdate): Promise<Me> {
+    return this.json('PATCH', '/api/me', body);
+  }
+
+  /** Changes the password; signs out the person's other devices, not this one. */
+  async changePassword(body: PasswordChange): Promise<void> {
+    await this.send('PUT', '/api/me/password', body);
   }
 }
 

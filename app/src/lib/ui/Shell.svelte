@@ -75,7 +75,7 @@
 
   <div class="app__main">
     <header class="topbar">
-      {#if place === 'settings'}
+      {#if place === 'settings' || place === 'account'}
         <a
           class="icon-btn only-phone"
           href="/"

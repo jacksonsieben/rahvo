@@ -1,13 +1,12 @@
 <!--
   The account menu (month design, #16): the avatar in the top bar, or the user
   block of the sidebar, opens it. It leads to the Rahvo account, the settings
-  and signing out. The account screen itself is not designed yet, so its row
-  says that it comes later.
+  and signing out.
 -->
 <script lang="ts">
   import type { Me } from '../api/client';
   import { t } from '../i18n/index.svelte';
-  import { navigate } from '../router.svelte';
+  import { navigate, type Path } from '../router.svelte';
   import Icon from './Icon.svelte';
   import Sheet from './Sheet.svelte';
 
@@ -17,16 +16,11 @@
     onSignOut,
   }: { open?: boolean; me: Me; onSignOut: () => Promise<void> } = $props();
 
-  let accountLater = $state(false);
   let signingOut = $state(false);
 
-  $effect(() => {
-    if (open) accountLater = false;
-  });
-
-  function settings(event: MouseEvent) {
+  function follow(event: MouseEvent, path: Path) {
     open = false;
-    navigate(event, '/settings');
+    navigate(event, path);
   }
 
   async function signOut() {
@@ -53,17 +47,17 @@
   <div class="card card--flush">
     <ul class="list">
       <li>
-        <button class="lrow" type="button" onclick={() => (accountLater = true)}>
+        <a class="lrow" href="/account" onclick={(e) => follow(e, '/account')}>
           <span class="lrow__lead"><Icon name="key" /></span>
           <span class="lrow__body">
             <span class="lrow__title d-block">{t('account.yours')}</span>
             <span class="lrow__meta d-block">{t('account.yours_text')}</span>
           </span>
           <Icon name="chevron" class="lrow__chev" />
-        </button>
+        </a>
       </li>
       <li>
-        <a class="lrow" href="/settings" onclick={settings}>
+        <a class="lrow" href="/settings" onclick={(e) => follow(e, '/settings')}>
           <span class="lrow__lead"><Icon name="settings" /></span>
           <span class="lrow__body">
             <span class="lrow__title d-block">{t('nav.settings')}</span>
@@ -82,10 +76,4 @@
       </li>
     </ul>
   </div>
-  {#if accountLater}
-    <div class="banner" role="status">
-      <Icon name="info" />
-      <div>{t('account.later')}</div>
-    </div>
-  {/if}
 </Sheet>
