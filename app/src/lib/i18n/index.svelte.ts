@@ -75,6 +75,20 @@ export function t(key: MessageKey, values: Record<string, string | number> = {})
   );
 }
 
+/** A message with one text for 1 (`…_one`) and one for the rest (`…_other`). */
+export type PluralKey = {
+  [K in MessageKey]: K extends `${infer Base}_one` ? Base : never;
+}[MessageKey];
+
+/** The message for `count` things, with `{count}` filled in. */
+export function tn(
+  key: PluralKey,
+  count: number,
+  values: Record<string, string | number> = {},
+): string {
+  return t(`${key}_${count === 1 ? 'one' : 'other'}`, { count, ...values });
+}
+
 /** Whether `key` is a message: for turning an API error code into words. */
 export function hasMessage(key: string): key is MessageKey {
   return key in en;

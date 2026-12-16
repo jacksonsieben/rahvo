@@ -1,0 +1,230 @@
+/*
+ * The words of the month screen: what each line is called and what it is made
+ * of. Amounts come out as •••• while "Hide amounts" is on.
+ */
+import type { Month, MonthItem, MonthTransaction } from '../api/client';
+import { capital, dayRange, listOf, monthName, shortDay } from '../dates';
+import { t, tn } from '../i18n/index.svelte';
+import { money, type MoneyOptions } from '../money';
+import { prefs } from '../prefs.svelte';
+import type { LineKey } from './cascade';
+
+export const HIDDEN = '••••';
+
+/** An amount inside a sentence or a button, where it can't be tapped to show. */
+export function amount(minor: number, currency: string, options?: MoneyOptions): string {
+  return prefs.hideAmounts ? HIDDEN : money(minor, currency, options);
+}
+
+export function isClosed(month: Month): boolean {
+  return month.period.ending === 'closed';
+}
+
+/** "December", for a title or the start of a sentence. */
+export function title(month: Month): string {
+  return capital(monthName(month.period.month));
+}
+
+/** "26–28 Dec", when the salary is expected. */
+export function expectedRange(month: Month): string {
+  const expected = month.period.expected;
+  return expected ? dayRange(expected.from, expected.to) : '';
+}
+
+/**
+ * Where the month stands with its end: closed, the calendar, a salary to wait
+ * for, one that is due about now, or one that is late.
+ */
+export function ending(month: Month): 'closed' | 'calendar' | 'salary' | 'due' | 'late' {
+  const { period } = month;
+  if (period.ending === 'closed') return 'closed';
+  if (period.ending === 'calendar_month') return 'calendar';
+  if (period.expected?.late) return 'late';
+  return period.days_left === null ? 'due' : 'salary';
+}
+
+/** The line under the title: "27 Nov – 26 Dec · day 22 of 30". */
+export function subtitle(month: Month): string {
+  const { start, end, day, days } = month.period;
+  const range = dayRange(start, end);
+  switch (ending(month)) {
+    case 'closed':
+      return t('month.sub_closed', { range });
+    case 'calendar':
+      return t('month.sub_calendar', { range });
+    case 'late':
+      return t('month.sub_late', { start: shortDay(start), day: day ?? 0 });
+    case 'due':
+      return t('month.sub_due', { start: shortDay(start), day: day ?? 0 });
+    case 'salary':
+      return t('month.sub_day', { range, day: day ?? 0, days });
+  }
+}
+
+export function lineLabel(key: LineKey, month: Month): string {
+  if (key === 'free_now') return t(isClosed(month) ? 'month.line_result' : 'month.free_now');
+  if (key === 'unplanned' && isClosed(month)) return t('month.line_unplanned_closed');
+  return t(`month.line_${key}`);
+}
+
+/** The same in full, as the detail is titled: "Carried from November". */
+export function lineTitle(key: LineKey, month: Month): string {
+  return key === 'carried' && month.previous
+    ? t('month.line_carried_from', { month: monthName(month.previous.month) })
+    : lineLabel(key, month);
+}
+
+export function itemsOf(month: Month, type: MonthItem['type']): MonthItem[] {
+  return month.items.filter((item) => item.type === type);
+}
+
+/** The items that went over their plan, on any line. */
+export function overItems(month: Month): MonthItem[] {
+  return month.items.filter((item) => item.type !== 'expected_income' && item.over_minor > 0);
+}
+
+/** "9 days to salary · €12.52 a day" */
+export function daysLine(month: Month, currency: string): string {
+  const { days_left } = month.period;
+  const perDay = month.cascade.per_day_minor;
+  const parts: string[] = [];
+  if (days_left !== null) {
+    const until = t(ending(month) === 'calendar' ? 'month.to_month_end' : 'month.to_salary');
+    parts.push(`${tn('month.days', days_left)} ${until}`);
+  } else if (ending(month) === 'calendar') {
+    parts.push(t('month.last_day'));
+  }
+  if (perDay !== null) parts.push(t('month.a_day', { amount: amount(perDay, currency) }));
+  return parts.join(' · ');
+}
+
+/** What a line is made of, in a few words. */
+export function lineMeta(key: LineKey, month: Month, currency: string): string {
+  const closed = isClosed(month);
+  const nothing = t(closed ? 'month.meta_nothing_closed' : 'month.meta_nothing');
+  switch (key) {
+    case 'income': {
+      const count = month.income.length;
+      if (count === 0) return nothing;
+      if (!month.income.some((credit) => credit.main_income)) {
+        return tn('month.meta_credits', count);
+      }
+      return count === 1
+        ? t('month.meta_salary')
+        : t('month.meta_salary_other', { count: count - 1 });
+    }
+    case 'carried':
+      return month.previous
+        ? t('month.meta_from', { month: monthName(month.previous.month) })
+        : t('month.meta_first');
+    case 'fixed':
+    case 'saving':
+      return reservedMeta(key, month, currency);
+    case 'variable': {
+      const items = itemsOf(month, 'variable');
+      if (items.length === 0) return t('month.meta_not_planned');
+      const spent = amount(sum(items, 'actual_minor'), currency);
+      return closed
+        ? t('month.meta_spent_closed', { spent })
+        : t('month.meta_spent', { spent, planned: amount(sum(items, 'planned_minor'), currency) });
+    }
+    case 'free_to_spend':
+      return t('month.meta_leaves');
+    case 'unplanned': {
+      const count = month.unplanned.length;
+      return count === 0 ? nothing : tn('month.meta_expenses', count);
+    }
+    case 'overrun': {
+      const names = overItems(month).map((item) => item.name);
+      return names.length === 0
+        ? t('month.meta_not_over')
+        : t('month.meta_over', { names: names.join(', ') });
+    }
+    case 'free_now':
+      switch (ending(month)) {
+        case 'closed':
+          return t('month.meta_result', { month: monthName(month.period.month) });
+        case 'late':
+          return t('month.late_expected', { range: expectedRange(month) });
+        case 'due':
+          return t('month.due_expected', { range: expectedRange(month) });
+        default:
+          return daysLine(month, currency);
+      }
+  }
+}
+
+/** "6 of 7 paid · €120.00 to come" */
+function reservedMeta(key: 'fixed' | 'saving', month: Month, currency: string): string {
+  const moved = key === 'saving' ? month.other_saving.length : 0;
+  const items = itemsOf(month, key).filter((item) => item.status !== 'skipped');
+  const parts: string[] = [];
+  if (items.length > 0) {
+    const unpaid = items.filter((item) => item.status !== 'paid');
+    const missing = items.filter((item) => item.status === 'missing').length;
+    parts.push(
+      t(key === 'fixed' ? 'month.meta_paid' : 'month.meta_done', {
+        done: items.length - unpaid.length,
+        total: items.length,
+      }),
+    );
+    if (isClosed(month)) {
+      if (unpaid.length > 0) parts.push(t('month.meta_never_paid', { count: unpaid.length }));
+    } else if (missing > 0) {
+      parts.push(t('month.meta_missing', { count: missing }));
+    } else if (unpaid.length > 0) {
+      const left = amount(sum(unpaid, 'counted_minor'), currency);
+      parts.push(t('month.meta_to_come', { amount: left }));
+    }
+  }
+  if (moved > 0) parts.push(t('month.meta_moved', { count: moved }));
+  return parts.length > 0 ? parts.join(' · ') : t('month.meta_not_planned');
+}
+
+function sum(
+  items: MonthItem[],
+  field: 'actual_minor' | 'planned_minor' | 'counted_minor',
+): number {
+  return items.reduce((total, item) => total + item[field], 0);
+}
+
+/** What one plan item did this month. */
+export function itemMeta(item: MonthItem, month: Month, currency: string): string {
+  const figures = (minor: number) => amount(minor, currency);
+  if (item.status === 'skipped') return t('month.item_skipped');
+  if (item.type === 'variable') {
+    const parts = [
+      t('month.item_spent', {
+        actual: figures(item.actual_minor),
+        planned: figures(item.planned_minor),
+      }),
+      tn('month.item_payments', item.payments),
+    ];
+    const left = item.planned_minor - item.actual_minor;
+    if (!isClosed(month) && left > 0) parts.push(t('month.item_left', { amount: figures(left) }));
+    return parts.join(' · ');
+  }
+  if (item.status === 'paid') {
+    const day = item.last_payment_on ? shortDay(item.last_payment_on) : '';
+    const paid = t(item.type === 'saving' ? 'month.item_done' : 'month.item_paid', { day }).trim();
+    return item.actual_minor === item.planned_minor
+      ? paid
+      : `${paid} · ${t('month.item_planned', { amount: figures(item.planned_minor) })}`;
+  }
+  if (isClosed(month)) return t('month.item_never_paid', { month: monthName(month.period.month) });
+  if (!item.due_on) return t('month.item_to_come');
+  const day = shortDay(item.due_on);
+  return t(item.status === 'missing' ? 'month.item_missing' : 'month.item_due', { day });
+}
+
+/** "2 Dec, 2 Nov and 1 Oct" */
+export function dayList(days: string[]): string {
+  return listOf(days.map(shortDay));
+}
+
+/** Two letters for a transaction, as it has no logo. */
+export function initials(transaction: MonthTransaction): string {
+  const [first = '?', second] = transaction.name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const letters = second ? first.charAt(0) + second.charAt(0) : first.slice(0, 2);
+  return letters.toLocaleUpperCase();
+}

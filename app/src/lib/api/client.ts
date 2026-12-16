@@ -1,6 +1,16 @@
+import type { Carry } from './generated/Carry';
+import type { Cascade } from './generated/Cascade';
+import type { ClosedPeriod } from './generated/ClosedPeriod';
 import type { ErrorBody } from './generated/ErrorBody';
 import type { Health } from './generated/Health';
+import type { MainIncomeRequest } from './generated/MainIncomeRequest';
 import type { Me } from './generated/Me';
+import type { Month } from './generated/Month';
+import type { MonthItem } from './generated/MonthItem';
+import type { MonthTransaction } from './generated/MonthTransaction';
+import type { MonthView } from './generated/MonthView';
+import type { PeriodStartRequest } from './generated/PeriodStartRequest';
+import type { PlanItemLinkRequest } from './generated/PlanItemLinkRequest';
 import type { SetupRequest } from './generated/SetupRequest';
 import type { SetupStatus } from './generated/SetupStatus';
 import type { SignInRequest } from './generated/SignInRequest';
@@ -8,6 +18,7 @@ import type { SignUpRequest } from './generated/SignUpRequest';
 import type { TokenStore } from '../server';
 
 export type { Health, Me, SetupRequest, SetupStatus, SignInRequest, SignUpRequest };
+export type { Carry, Cascade, ClosedPeriod, Month, MonthItem, MonthTransaction, MonthView };
 
 /** Base URL of the API. Empty means the page's own origin (the dev proxy). */
 export const apiBaseUrl: string = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
@@ -107,6 +118,61 @@ export class Api {
   /** The signed-in user; rejects with status 401 without a session. */
   me(): Promise<Me> {
     return this.json('GET', '/api/me');
+  }
+
+  /*
+   * The month. `today` is the day it is for the person ("2026-12-18"): the
+   * server may be in another time zone.
+   */
+
+  /** The period holding the day `period`, or the open one. */
+  month(today: string, period: string | null = null): Promise<MonthView> {
+    const query = new URLSearchParams({ today });
+    if (period) query.set('period', period);
+    return this.json('GET', `/api/month?${query}`);
+  }
+
+  /** "Yes, it is my salary": periods start on its arrivals from now on. */
+  async confirmMainIncome(transactionId: string): Promise<void> {
+    const body: MainIncomeRequest = { transaction_id: transactionId };
+    await this.send('PUT', '/api/main-income', body);
+  }
+
+  /** "No": this payer is not suggested again. */
+  async declineMainIncome(transactionId: string): Promise<void> {
+    const body: MainIncomeRequest = { transaction_id: transactionId };
+    await this.send('POST', '/api/main-income/declined', body);
+  }
+
+  /** A period starts on `day`, whatever was detected. */
+  async setPeriodStart(today: string, day: string): Promise<void> {
+    const body: PeriodStartRequest = { replaces: null };
+    await this.send('PUT', `/api/period-starts/${day}?today=${today}`, body);
+  }
+
+  /** Back to the start Rahvo works out. */
+  async clearPeriodStart(today: string, day: string): Promise<void> {
+    await this.send('DELETE', `/api/period-starts/${day}?today=${today}`);
+  }
+
+  /** How much of the result of the closed period holding `day` goes into the next. */
+  async setCarry(today: string, day: string, carry: Carry): Promise<void> {
+    await this.send('PUT', `/api/periods/${day}/carry?today=${today}`, carry);
+  }
+
+  /** A fixed or saving item that won't happen in the period holding `day`. */
+  async skipPlanItem(today: string, id: string, day: string): Promise<void> {
+    await this.send('PUT', `/api/plan-items/${id}/skips/${day}?today=${today}`);
+  }
+
+  async unskipPlanItem(today: string, id: string, day: string): Promise<void> {
+    await this.send('DELETE', `/api/plan-items/${id}/skips/${day}?today=${today}`);
+  }
+
+  /** This transaction is the payment of that plan item. */
+  async linkPlanItem(transactionId: string, planItemId: string): Promise<void> {
+    const body: PlanItemLinkRequest = { plan_item_id: planItemId };
+    await this.send('PUT', `/api/transactions/${transactionId}/plan-item`, body);
   }
 }
 
