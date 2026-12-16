@@ -230,7 +230,7 @@
         aria-label={after ? t('month.next', { month: monthName(after.month) }) : t('month.no_next')}
         onclick={() => after && openMonth(after.start)}
       >
-        <Icon name="chevron" />
+        <Icon name="forward" />
       </button>
     </span>
   {/if}

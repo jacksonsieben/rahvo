@@ -798,6 +798,8 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
  * line on the right, always open. */
 .mo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mo-period { display: flex; gap: 2px; }
+/* › is ‹ mirrored: the dot matrix has a chevron but no back arrow, and the two must match. */
+.mo-period .icon-btn:last-child svg { transform: scaleX(-1); }
 .mo-period .icon-btn[aria-disabled="true"] { opacity: .35; pointer-events: none; }
 .mo-aside { display: none; }
 
@@ -2241,7 +2243,7 @@ button.cz__row:hover { background: var(--surface-2); }
       <h1 class="topbar__title"><span data-dm="DECEMBER">December</span></h1>
       <span class="mo-period">
         <a class="icon-btn" href="close.html" aria-label="Previous month: November" data-icon="back"></a>
-        <a class="icon-btn" href="#" aria-label="Next month" aria-disabled="true" data-icon="chevron"></a>
+        <a class="icon-btn" href="#" aria-label="Next month" aria-disabled="true" data-icon="back"></a>
       </span>
     </header>
 

@@ -184,6 +184,13 @@ describe('other months', () => {
     await show({ open: december(), '2026-10-27': november(), '2026-11-27': december() });
     expect(screen.getByRole('button', { name: 'Next month' })).toBeDisabled();
 
+    // The two arrows are the same line icon, mirrored: the dot matrix has other sizes.
+    for (const name of ['Previous month: November', 'Next month']) {
+      const svg = screen.getByRole('button', { name }).querySelector('svg');
+      expect(svg).toHaveAttribute('viewBox', '0 0 24 24');
+      expect(svg).toHaveAttribute('stroke-width', '1.75');
+    }
+
     await click('Previous month: November');
     expect(await screen.findByRole('heading', { name: 'November' })).toBeInTheDocument();
     expect(screen.getByText('27 OCT – 26 NOV · CLOSED')).toBeInTheDocument();
