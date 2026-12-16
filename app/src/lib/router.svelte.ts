@@ -1,0 +1,69 @@
+/**
+ * The app's places, one per path. The server answers every HTML request with
+ * the app (its SPA fallback), so these paths load directly too.
+ */
+export const ROUTES = {
+  '/': 'month',
+  '/transactions': 'transactions',
+  '/review': 'review',
+  '/accounts': 'accounts',
+  '/settings': 'settings',
+  '/sign-in': 'sign-in',
+  '/setup': 'setup',
+  '/sign-up': 'sign-up',
+  '/server': 'server',
+} as const;
+
+export type Path = keyof typeof ROUTES;
+export type Place = (typeof ROUTES)[Path];
+
+/** The places that need someone signed in. */
+export const PRIVATE: readonly Place[] = [
+  'month',
+  'transactions',
+  'review',
+  'accounts',
+  'settings',
+];
+
+export function placeOf(pathname: string): Place | null {
+  const path = pathname.replace(/\/+$/, '') || '/';
+  return path in ROUTES ? ROUTES[path as Path] : null;
+}
+
+export function pathOf(place: Place): Path {
+  const entry = Object.entries(ROUTES).find(([, value]) => value === place);
+  return (entry?.[0] ?? '/') as Path;
+}
+
+const state = $state<{ path: string }>({ path: location.pathname });
+
+addEventListener('popstate', () => {
+  state.path = location.pathname;
+});
+
+/** The place on screen; an unknown path shows the month. */
+export function current(): Place {
+  return placeOf(state.path) ?? 'month';
+}
+
+/** Goes to `path`; `replace` keeps the history entry (redirects). */
+export function go(path: Path, { replace = false } = {}): void {
+  if (location.pathname !== path) {
+    if (replace) history.replaceState(null, '', path);
+    else history.pushState(null, '', path);
+  }
+  state.path = path;
+  window.scrollTo?.(0, 0);
+}
+
+/**
+ * For an `<a href>`: follows the link inside the app unless the click asks for
+ * a new tab or window.
+ */
+export function navigate(event: MouseEvent, path: Path): void {
+  if (event.defaultPrevented || event.button !== 0) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  go(path);
+}

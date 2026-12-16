@@ -1,5 +1,12 @@
 import { mount } from 'svelte';
 import App from './App.svelte';
+import { locale } from './lib/i18n/index.svelte';
+import { applyTheme } from './lib/prefs.svelte';
+import './styles/base.css';
+import './styles/piste.css';
+
+document.documentElement.lang = locale();
+applyTheme();
 
 const target = document.getElementById('app');
 if (!target) throw new Error('#app not found');

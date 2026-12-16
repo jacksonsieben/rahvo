@@ -1,0 +1,106 @@
+<!--
+  The signed-in frame: the navigation (a bottom bar on a phone, a rail on a
+  tablet, a sidebar on a desktop) and the top bar with the place's title. The
+  user's avatar (in the top bar below 1100 px, at the foot of the sidebar from
+  there) opens the account menu.
+-->
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import type { Me } from '../api/client';
+  import type { MessageKey } from '../i18n/index.svelte';
+  import { t } from '../i18n/index.svelte';
+  import { navigate, pathOf, type Place } from '../router.svelte';
+  import type { DmIcon } from '../dm';
+  import AccountMenu from './AccountMenu.svelte';
+  import DmText from './DmText.svelte';
+  import Icon from './Icon.svelte';
+  import Logo from './Logo.svelte';
+
+  let {
+    me,
+    place,
+    title,
+    onSignOut,
+    children,
+  }: {
+    me: Me;
+    place: Place;
+    title: string;
+    onSignOut: () => Promise<void>;
+    children: Snippet;
+  } = $props();
+
+  let menu = $state(false);
+
+  const PLACES: { id: Place; label: MessageKey; icon: DmIcon }[] = [
+    { id: 'month', label: 'nav.month', icon: 'month' },
+    { id: 'transactions', label: 'nav.transactions', icon: 'txs' },
+    { id: 'review', label: 'nav.review', icon: 'review' },
+    { id: 'accounts', label: 'nav.accounts', icon: 'accounts' },
+    { id: 'settings', label: 'nav.settings', icon: 'settings' },
+  ];
+</script>
+
+<div class="app">
+  <nav class="nav" aria-label={t('nav.main')}>
+    <a class="nav__logo" href="/" aria-label={t('nav.home')} onclick={(e) => navigate(e, '/')}>
+      <Logo />
+    </a>
+    {#each PLACES as p (p.id)}
+      {#if p.id === 'settings'}<span class="nav__spacer"></span>{/if}
+      <a
+        class="nav__item nav__item--{p.id}"
+        href={pathOf(p.id)}
+        aria-current={place === p.id ? 'page' : undefined}
+        onclick={(e) => navigate(e, pathOf(p.id))}
+      >
+        <span class="nav__icon"><Icon name={p.icon} /></span>
+        <span>{t(p.label)}</span>
+      </a>
+    {/each}
+    <button
+      class="nav__user"
+      type="button"
+      aria-haspopup="dialog"
+      aria-label={t('account.menu', { name: me.name })}
+      onclick={() => (menu = true)}
+    >
+      <span class="avatar" aria-hidden="true">{me.initials}</span>
+      <span class="grow">
+        <b>{me.name}</b>
+        {#if me.is_admin}<br /><span class="muted">{t('nav.admin')}</span>{/if}
+      </span>
+    </button>
+  </nav>
+
+  <div class="app__main">
+    <header class="topbar">
+      {#if place === 'settings'}
+        <a
+          class="icon-btn only-phone"
+          href="/"
+          aria-label={t('nav.back')}
+          onclick={(e) => navigate(e, '/')}
+        >
+          <Icon name="back" />
+        </a>
+      {/if}
+      <h1 class="topbar__title"><DmText text={title} /></h1>
+      <button
+        class="topbar__account"
+        type="button"
+        aria-haspopup="dialog"
+        aria-label={t('account.menu', { name: me.name })}
+        onclick={() => (menu = true)}
+      >
+        <span class="avatar" aria-hidden="true">{me.initials}</span>
+      </button>
+    </header>
+
+    <main class="content stack-lg">
+      {@render children()}
+    </main>
+  </div>
+</div>
+
+<AccountMenu bind:open={menu} {me} {onSignOut} />

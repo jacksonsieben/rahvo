@@ -1,43 +1,451 @@
-import { render, screen, fireEvent } from '@testing-library/svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
-import { ApiError, getHealth } from './lib/api/client';
+import { Api, type Me } from './lib/api/client';
+import { setLocale } from './lib/i18n/index.svelte';
+import { setHideAmounts } from './lib/prefs.svelte';
+import { go } from './lib/router.svelte';
 
-describe('App', () => {
-  it('shows the API status when /health answers', async () => {
-    render(App, { check: () => Promise.resolve({ status: 'ok' }) });
-    expect(await screen.findByText('API: ok')).toBeInTheDocument();
-  });
+const ALEX: Me = {
+  id: '00000000-0000-4000-8000-000000000001',
+  name: 'Alex Doe',
+  email: 'alex@example.com',
+  initials: 'AD',
+  is_admin: true,
+};
 
-  it('shows the error when the API is down, and checks again on demand', async () => {
-    const check = vi
-      .fn()
-      .mockRejectedValueOnce(new ApiError('API answered 503', 503))
-      .mockResolvedValueOnce({ status: 'ok' });
-    render(App, { check });
-    expect(await screen.findByText('API indisponível (API answered 503)')).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('button', { name: 'Verificar de novo' }));
-    expect(await screen.findByText('API: ok')).toBeInTheDocument();
-    expect(check).toHaveBeenCalledTimes(2);
+const error = (status: number, code: string) =>
+  Response.json({ error: { code, message: code } }, { status });
+
+/**
+ * A server in memory: who is signed in, whether it needs its first account and
+ * whether sign-up is open. Answers like the API does.
+ */
+function server(
+  state: { me?: Me | null; needed?: boolean; signUpOpen?: boolean; version?: string } = {},
+) {
+  let me = state.me ?? null;
+  const needed = state.needed ?? false;
+  const calls: { method: string; path: string; body?: unknown }[] = [];
+  /** The apps get a token in a header, as the API gives them one. */
+  const token = (init?: RequestInit) =>
+    init?.credentials === 'omit' ? { headers: { 'Rahvo-Session': 'token-1' } } : {};
+  const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    const method = init?.method ?? 'GET';
+    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, string>) : undefined;
+    calls.push({ method, path, body });
+    switch (`${method} ${path.replace(/^https:\/\/rahvo\.example\.com/, '')}`) {
+      case 'GET /health':
+        return Response.json({ status: 'ok', version: state.version ?? '0.1.0' });
+      case 'GET /api/me':
+        return me ? Response.json(me) : error(401, 'unauthorized');
+      case 'GET /api/setup':
+        return Response.json({ needed, sign_up_open: state.signUpOpen ?? false });
+      case 'POST /api/setup':
+        if (body?.['code'] !== 'K7QM-4TPA') return error(403, 'setup_code_wrong');
+        me = { ...ALEX, name: body['name'] ?? '' };
+        return Response.json(me, { status: 201 });
+      case 'POST /api/session':
+        if (body?.['password'] !== 'a long passphrase') return error(401, 'sign_in_failed');
+        me = ALEX;
+        return Response.json(me, token(init));
+      case 'POST /api/sign-up':
+        if (!state.signUpOpen) return error(403, 'sign_up_closed');
+        me = { ...ALEX, name: body?.['name'] ?? '', initials: 'M', is_admin: false };
+        return Response.json(me, { status: 201 });
+      case 'DELETE /api/session':
+        me = null;
+        return new Response(null, { status: 204 });
+    }
+    return error(404, 'not_found');
   });
+  return { api: new Api('', fetchFn), fetchFn, calls };
+}
+
+const TODAY = new Date(2026, 11, 14);
+
+function open(
+  path: '/' | '/accounts' | '/settings' | '/sign-up' | '/setup' | '/review' | '/transactions',
+) {
+  go(path, { replace: true });
+}
+
+async function type(label: string | RegExp, value: string) {
+  await fireEvent.input(screen.getByLabelText(label), { target: { value } });
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  setHideAmounts(false);
+  setLocale('en');
+  open('/');
 });
 
-describe('getHealth', () => {
-  it('calls GET /health on the base URL', async () => {
-    const fetchFn = vi.fn().mockResolvedValue(Response.json({ status: 'ok' }));
-    await expect(getHealth('https://rahvo.app', fetchFn)).resolves.toEqual({ status: 'ok' });
-    expect(fetchFn).toHaveBeenCalledWith('https://rahvo.app/health', {
-      headers: { Accept: 'application/json' },
+describe('first run', () => {
+  it('a server with no users asks for the setup code and makes the admin', async () => {
+    const { api, calls } = server({ needed: true });
+    render(App, { api, today: TODAY });
+
+    expect(await screen.findByRole('heading', { name: 'Welcome to Rahvo' })).toBeInTheDocument();
+    expect(location.pathname).toBe('/setup');
+
+    await type(/^Setup code/, 'K7QM-4TPA');
+    await type('Your name', 'Alex Doe');
+    await type(/^Email/, 'alex@example.com');
+    await type('Password', 'a long passphrase');
+    await fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByRole('heading', { name: 'December' })).toBeInTheDocument();
+    expect(location.pathname).toBe('/');
+    expect(calls).toContainEqual({
+      method: 'POST',
+      path: '/api/setup',
+      body: {
+        code: 'K7QM-4TPA',
+        name: 'Alex Doe',
+        email: 'alex@example.com',
+        password: 'a long passphrase',
+      },
     });
   });
 
-  it('rejects with the status on an error answer', async () => {
-    const fetchFn = vi.fn().mockResolvedValue(new Response('', { status: 500 }));
-    await expect(getHealth('', fetchFn)).rejects.toMatchObject({ status: 500 });
+  it('a wrong setup code says so and stays', async () => {
+    const { api } = server({ needed: true });
+    render(App, { api, today: TODAY });
+    await screen.findByLabelText(/^Setup code/);
+    await type(/^Setup code/, 'AAAA-BBBB');
+    await type('Your name', 'Alex');
+    await type(/^Email/, 'alex@example.com');
+    await type('Password', 'a long passphrase');
+    await fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This is not the setup code in the server’s log.',
+    );
+    expect(location.pathname).toBe('/setup');
+  });
+});
+
+describe('signing in', () => {
+  it('without a session, any place leads to sign in, then to the month', async () => {
+    const { api } = server();
+    open('/accounts');
+    render(App, { api, today: TODAY });
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(location.pathname).toBe('/sign-in');
+    // Sign-up is closed: no way to create an account from here.
+    expect(screen.queryByRole('link', { name: 'Create an account' })).not.toBeInTheDocument();
+
+    await type(/^Email/, 'alex@example.com');
+    await type('Password', 'wrong password!');
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Email or password is wrong.');
+
+    await type('Password', 'a long passphrase');
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('heading', { name: 'December' })).toBeInTheDocument();
   });
 
-  it('rejects when the network fails', async () => {
-    const fetchFn = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
-    await expect(getHealth('', fetchFn)).rejects.toBeInstanceOf(ApiError);
+  it('the eye shows the password and hides it again', async () => {
+    const { api } = server();
+    render(App, { api, today: TODAY });
+    const password = await screen.findByLabelText('Password');
+    expect(password).toHaveAttribute('type', 'password');
+    await fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(password).toHaveAttribute('type', 'text');
+    expect(screen.getByRole('button', { name: 'Hide password' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
+  it('the setup screen is gone once the server has an account', async () => {
+    const { api } = server();
+    open('/setup');
+    render(App, { api, today: TODAY });
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+  });
+});
+
+describe('sign-up', () => {
+  it('is not there while the server keeps it closed', async () => {
+    const { api } = server();
+    open('/sign-up');
+    render(App, { api, today: TODAY });
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(location.pathname).toBe('/sign-in');
+  });
+
+  it('when the server opens it, anyone creates an account, without a setup code', async () => {
+    const { api, calls } = server({ signUpOpen: true });
+    render(App, { api, today: TODAY });
+
+    await fireEvent.click(await screen.findByRole('link', { name: 'Create an account' }));
+    expect(await screen.findByRole('heading', { name: 'Create an account' })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Setup code/)).not.toBeInTheDocument();
+
+    await type('Your name', 'Mia Lund');
+    await type(/^Email/, 'mia@example.com');
+    await type('Password', 'another long passphrase');
+    await fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByRole('heading', { name: 'December' })).toBeInTheDocument();
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toContain('POST /api/sign-up');
+  });
+});
+
+describe('signed in', () => {
+  it('the month starts empty, with the first step to take', async () => {
+    const { api } = server({ me: ALEX });
+    render(App, { api, today: TODAY });
+
+    expect(await screen.findByRole('heading', { name: 'December' })).toBeInTheDocument();
+    expect(screen.getByText('1–31 DEC · CALENDAR MONTH')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'no value yet' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Connect your first bank' })).toBeInTheDocument();
+    expect(screen.getByText('0 of 4')).toBeInTheDocument();
+  });
+
+  it('the navigation moves between the places and marks the current one', async () => {
+    const { api } = server({ me: ALEX });
+    render(App, { api, today: TODAY });
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+
+    expect(within(nav).getByRole('link', { name: 'Month' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await fireEvent.click(within(nav).getByRole('link', { name: 'Accounts' }));
+    expect(await screen.findByRole('heading', { name: 'Accounts' })).toBeInTheDocument();
+    expect(location.pathname).toBe('/accounts');
+    expect(within(nav).getByRole('link', { name: 'Accounts' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(screen.getByRole('heading', { name: 'No bank connected' })).toBeInTheDocument();
+
+    await fireEvent.click(within(nav).getByRole('link', { name: 'Review' }));
+    expect(await screen.findByRole('heading', { name: 'Nothing to review' })).toBeInTheDocument();
+
+    await fireEvent.click(within(nav).getByRole('link', { name: 'Transactions' }));
+    expect(await screen.findByRole('heading', { name: 'No transactions yet' })).toBeInTheDocument();
+  });
+
+  it('the sign-in screens send a signed-in person to the month', async () => {
+    const { api } = server({ me: ALEX });
+    open('/setup');
+    render(App, { api, today: TODAY });
+    expect(await screen.findByRole('heading', { name: 'December' })).toBeInTheDocument();
+    expect(location.pathname).toBe('/');
+  });
+
+  it('settings switch the language and sign out', async () => {
+    const { api, calls } = server({ me: ALEX });
+    open('/settings');
+    render(App, { api, today: TODAY });
+
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getByText('alex@example.com · Admin')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'This server' })).toBeInTheDocument();
+
+    expect(screen.getByText('Rahvo 0.1.0').nextElementSibling).toHaveTextContent(location.host);
+    await fireEvent.click(screen.getByRole('button', { name: /^Language\s*English/ }));
+    const sheet = screen.getByRole('dialog', { name: 'Language' });
+    expect(within(sheet).getByRole('radio', { name: 'English' })).toBeChecked();
+    await fireEvent.click(within(sheet).getByRole('radio', { name: 'Português (Brasil)' }));
+    expect(await screen.findByRole('heading', { name: 'Ajustes' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.documentElement.lang).toBe('pt-BR');
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Sair' }));
+    expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeInTheDocument();
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toContain('DELETE /api/session');
+  });
+
+  it('the rows for later work say so when opened', async () => {
+    const { api } = server({ me: ALEX });
+    open('/settings');
+    render(App, { api, today: TODAY });
+
+    await fireEvent.click(await screen.findByRole('button', { name: /^Signed-in devices/ }));
+    const sheet = screen.getByRole('dialog', { name: 'Signed-in devices' });
+    expect(within(sheet).getByRole('status')).toHaveTextContent('This comes in a later version');
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await fireEvent.click(screen.getByRole('button', { name: /^Open banking credentials/ }));
+    expect(screen.getByRole('dialog', { name: 'Open banking credentials' })).toBeInTheDocument();
+  });
+
+  it('someone who is not the admin sees no server settings', async () => {
+    const { api } = server({ me: { ...ALEX, is_admin: false } });
+    open('/settings');
+    render(App, { api, today: TODAY });
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'This server' })).not.toBeInTheDocument();
+  });
+});
+
+describe('without the server', () => {
+  it('says so and tries again', async () => {
+    const fetchFn = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValue(Response.json(ALEX));
+    render(App, { api: new Api('', fetchFn), today: TODAY });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Rahvo can’t reach its server.');
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'December' })).toBeInTheDocument();
+  });
+});
+
+describe('hide amounts', () => {
+  it('shows •••• in place of every figure until one is tapped', async () => {
+    const { api } = server({ me: ALEX });
+    setHideAmounts(true);
+    open('/transactions');
+    render(App, { api, today: TODAY });
+
+    expect(await screen.findByRole('heading', { name: 'Transactions' })).toBeInTheDocument();
+    expect(screen.queryByText(/2,150/)).not.toBeInTheDocument();
+    const hidden = screen.getAllByRole('button', {
+      name: 'Amount hidden. Tap to show it.',
+      hidden: true,
+    });
+    expect(hidden).toHaveLength(3);
+    const [, salary] = hidden as [HTMLElement, HTMLElement, HTMLElement];
+    expect(salary).toHaveTextContent('••••');
+
+    await fireEvent.click(salary);
+    expect(salary).toHaveTextContent('+€2,150.00');
+    await fireEvent.click(salary);
+    expect(salary).toHaveTextContent('••••');
+  });
+
+  it('shows the figures when it is off', async () => {
+    const { api } = server({ me: ALEX });
+    open('/transactions');
+    render(App, { api, today: TODAY });
+
+    expect(await screen.findByText('+€2,150.00')).toBeInTheDocument();
+  });
+});
+
+describe('the Android and desktop apps', () => {
+  it('first ask for the server, then go on to create its first account', async () => {
+    const { fetchFn, calls } = server({ needed: true });
+    render(App, { native: true, fetchFn, today: TODAY });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Where is your Rahvo?' }),
+    ).toBeInTheDocument();
+    await type(/^Server address/, ' rahvo.example.com/ ');
+    await fireEvent.click(screen.getByRole('button', { name: 'Check address' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Rahvo 0.1.0 found. This server has no users yet: you will create the first one.',
+    );
+    expect(screen.getByLabelText(/^Server address/)).toHaveValue('https://rahvo.example.com');
+    expect(calls.map((c) => c.path)).toEqual([
+      'https://rahvo.example.com/health',
+      'https://rahvo.example.com/api/setup',
+    ]);
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('heading', { name: 'Welcome to Rahvo' })).toBeInTheDocument();
+    expect(localStorage.getItem('rahvo-server')).toBe('https://rahvo.example.com');
+  });
+
+  it('say when no Rahvo answers, or when it is too old', async () => {
+    const { fetchFn } = server({ version: '0.0.9' });
+    const failing = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    failing.mockImplementation(fetchFn);
+    render(App, { native: true, fetchFn: failing, today: TODAY });
+
+    await screen.findByLabelText(/^Server address/);
+    await type(/^Server address/, 'rahvo.example.com');
+    await fireEvent.click(screen.getByRole('button', { name: 'Check address' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No Rahvo answers at this address.');
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Check address' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This Rahvo is too old for this app (needs 0.1.0 or later).',
+    );
+
+    await type(/^Server address/, 'ftp://rahvo.example.com');
+    await fireEvent.click(screen.getByRole('button', { name: 'Check address' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a web address');
+  });
+
+  it('sign in with a token, and the server pill leads back to the address', async () => {
+    localStorage.setItem('rahvo-server', 'https://rahvo.example.com');
+    const { fetchFn } = server();
+    render(App, { native: true, fetchFn, today: TODAY });
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    await type(/^Email/, 'alex@example.com');
+    await type('Password', 'a long passphrase');
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('heading', { name: 'December' })).toBeInTheDocument();
+    expect(localStorage.getItem('rahvo-token')).toBe('token-1');
+
+    await fireEvent.click(screen.getAllByRole('link', { name: 'Settings' })[0] as HTMLElement);
+    expect((await screen.findByText('Rahvo 0.1.0')).nextElementSibling).toHaveTextContent(
+      'rahvo.example.com',
+    );
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    const signOut = fetchFn.mock.calls.find(([, init]) => init?.method === 'DELETE');
+    expect(signOut?.[1]?.headers).toMatchObject({ Authorization: 'Bearer token-1' });
+    expect(localStorage.getItem('rahvo-token')).toBeNull();
+
+    const pill = await screen.findByRole('link', { name: /Server\s*rahvo\.example\.com/ });
+    await fireEvent.click(pill);
+    expect(
+      await screen.findByRole('heading', { name: 'Where is your Rahvo?' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Server address/)).toHaveValue('https://rahvo.example.com');
+  });
+
+  it('on the web, there is no server screen nor pill', async () => {
+    const { api } = server();
+    go('/server' as '/', { replace: true });
+    render(App, { api, today: TODAY });
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Server/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('the account menu', () => {
+  it('the avatar opens the account, the settings and signing out', async () => {
+    const { api, calls } = server({ me: ALEX });
+    open('/');
+    render(App, { api, today: TODAY });
+
+    const [avatar] = await screen.findAllByRole('button', {
+      name: 'Account and settings · Alex Doe',
+    });
+    await fireEvent.click(avatar as HTMLElement);
+    let menu = screen.getByRole('dialog', { name: 'Alex Doe' });
+    expect(within(menu).getByText('Signed in with e-mail and password')).toBeInTheDocument();
+
+    await fireEvent.click(within(menu).getByRole('button', { name: /^Your account/ }));
+    expect(within(menu).getByRole('status')).toHaveTextContent(
+      'Your account’s own screen comes in a later version',
+    );
+
+    await fireEvent.click(within(menu).getByRole('link', { name: /^Settings/ }));
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    expect(location.pathname).toBe('/settings');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    const [again] = screen.getAllByRole('button', { name: 'Account and settings · Alex Doe' });
+    await fireEvent.click(again as HTMLElement);
+    menu = screen.getByRole('dialog', { name: 'Alex Doe' });
+    expect(within(menu).queryByRole('status')).not.toBeInTheDocument();
+    await fireEvent.click(within(menu).getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toContain('DELETE /api/session');
   });
 });

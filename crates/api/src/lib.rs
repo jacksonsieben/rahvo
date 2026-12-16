@@ -4,16 +4,25 @@
 //! Postgres, runs the migrations and serves it, with the compiled app when
 //! `RAHVO_WEB_DIR` is set (see [`web`]).
 
+pub mod auth;
 pub mod config;
 pub mod error;
 mod health;
+mod json;
 pub mod web;
 
-use axum::{Router, routing::get};
-use std::path::PathBuf;
+use axum::{
+    Router,
+    http::{HeaderName, HeaderValue, Method, header},
+    routing::get,
+};
+use std::{path::PathBuf, time::Duration};
 
 use sqlx::{PgPool, migrate::Migrator};
-use tower_http::trace::TraceLayer;
+use tower_http::{
+    cors::{AllowOrigin, CorsLayer},
+    trace::TraceLayer,
+};
 
 pub use error::ApiError;
 
@@ -26,6 +35,12 @@ pub struct AppState {
     pub pool: PgPool,
     /// The compiled app to serve for paths the API does not route, if any.
     pub web_dir: Option<PathBuf>,
+    /// The code that creates the first account, while there is none.
+    pub setup: auth::setup::SetupCode,
+    /// Sign-in failures, so repeated ones wait longer.
+    pub throttle: auth::throttle::Throttle,
+    /// Whether people may create their own account.
+    pub sign_up: config::SignUp,
 }
 
 impl AppState {
@@ -34,17 +49,63 @@ impl AppState {
         Self {
             pool,
             web_dir: None,
+            setup: auth::setup::SetupCode::default(),
+            throttle: auth::throttle::Throttle::default(),
+            sign_up: config::SignUp::Closed,
         }
+    }
+
+    /// Lets people create their own account, or not (the default).
+    pub fn with_sign_up(mut self, sign_up: config::SignUp) -> Self {
+        self.sign_up = sign_up;
+        self
+    }
+
+    /// Also serves the compiled app in `dir`, if any.
+    pub fn with_web_dir(mut self, dir: Option<PathBuf>) -> Self {
+        self.web_dir = dir;
+        self
     }
 }
 
 /// The API's routes, then the app's files when `state.web_dir` is set (see
 /// [`web`]). Anything else answers a JSON error (see [`ApiError`]).
+///
+/// Only `/health`, `/api/setup`, signing in and signing up are public; every other route
+/// needs a session (see [`auth`]). Rahvo's own apps may call it from their
+/// origins (see [`cors`]).
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health::health))
+        .merge(auth::public())
+        .merge(auth::private(state.clone()))
         .fallback(web::fallback)
         .method_not_allowed_fallback(error::method_not_allowed)
         .layer(TraceLayer::new_for_http())
+        .layer(cors())
         .with_state(state)
+}
+
+/// Lets Rahvo's Android and desktop apps ([`auth::session::APP_ORIGINS`]) call
+/// the API from their own origin. They ask for their session as a token
+/// (`Rahvo-Client: app`) and send it as `Authorization: Bearer`, not as a
+/// cookie, so no credentials are allowed. Any other origin
+/// gets no CORS headers, and its browser keeps the answers from it.
+pub fn cors() -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(
+            auth::session::APP_ORIGINS.map(HeaderValue::from_static),
+        ))
+        .allow_methods([Method::GET, Method::POST, Method::DELETE])
+        .allow_headers([
+            header::ACCEPT,
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            HeaderName::from_static(auth::session::CLIENT_HEADER),
+        ])
+        .expose_headers([
+            HeaderName::from_static(auth::session::TOKEN_HEADER),
+            header::RETRY_AFTER,
+        ])
+        .max_age(Duration::from_secs(60 * 60))
 }
