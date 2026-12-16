@@ -61,7 +61,9 @@ Rust types generate.
 
 ## Desktop (Tauri 2)
 
-The shell in `src-tauri/` only opens the app in a window. It needs Rust and the
+The shell in `src-tauri/` opens the app in a window and, when **Server address**
+gets no answer, checks whether the server's certificate is why
+(`src/certificate.rs`; its tests: `cargo test` in `src-tauri/`). It needs Rust and the
 system webview libraries (on Debian/Ubuntu: `libwebkit2gtk-4.1-dev
 libsoup-3.0-dev librsvg2-dev`).
 

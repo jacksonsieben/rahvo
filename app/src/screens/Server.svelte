@@ -4,9 +4,9 @@
   address, so this screen never shows there.
 -->
 <script lang="ts">
-  import { Api, getHealth, type SetupStatus } from '../lib/api/client';
+  import { Api, ApiError, getHealth, type SetupStatus } from '../lib/api/client';
   import { t } from '../lib/i18n/index.svelte';
-  import { isOlder, MIN_SERVER_VERSION, normalizeServer } from '../lib/server';
+  import { certificateInvalid, isOlder, MIN_SERVER_VERSION, normalizeServer } from '../lib/server';
   import DmText from '../lib/ui/DmText.svelte';
   import Icon from '../lib/ui/Icon.svelte';
   import Logo from '../lib/ui/Logo.svelte';
@@ -40,11 +40,14 @@
     }
     busy = true;
     try {
-      // A browser cannot tell a bad certificate from no answer at all, so
-      // both read "No Rahvo answers at this address".
-      const health = await getHealth(server, fetchFn).catch(() => null);
+      let noAnswer = false;
+      const health = await getHealth(server, fetchFn).catch((cause: unknown) => {
+        noAnswer = cause instanceof ApiError && cause.status === undefined;
+        return null;
+      });
       if (health?.status !== 'ok') {
-        error = t('server.unreachable');
+        const badCertificate = noAnswer && (await certificateInvalid(server));
+        error = t(badCertificate ? 'server.bad_certificate' : 'server.unreachable');
         return;
       }
       if (!health.version || isOlder(health.version, MIN_SERVER_VERSION)) {
