@@ -279,6 +279,8 @@ async fn without_a_live_session_private_routes_answer_401(pool: PgPool) {
     ] {
         for (method, path) in [
             (Method::GET, "/api/me"),
+            (Method::PATCH, "/api/me"),
+            (Method::PUT, "/api/me/password"),
             (Method::DELETE, "/api/session"),
             (Method::POST, "/api/users"),
         ] {
@@ -546,4 +548,99 @@ async fn sign_up_never_creates_the_first_account(pool: PgPool) {
     assert_eq!(answer.status, StatusCode::CONFLICT);
     assert_error(&answer.body, "setup_needed");
     assert_eq!(users(&pool).await, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_person_changes_their_own_name_only(pool: PgPool) {
+    let app = server(pool);
+    let admin = admin(&app).await;
+    let (_, rui) = second_user(&app, &admin).await;
+
+    let answer = call(
+        &app,
+        Method::PATCH,
+        "/api/me",
+        Some(&rui),
+        Some(json!({ "name": "  Rui Costa " })),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    assert_eq!(answer.body["name"], "Rui Costa");
+    assert_eq!(answer.body["initials"], "RC");
+    assert_eq!(answer.body["email"], "rui@example.com");
+    let me = call(&app, Method::GET, "/api/me", Some(&rui), None).await;
+    assert_eq!(me.body, answer.body);
+    let me = call(&app, Method::GET, "/api/me", Some(&admin), None).await;
+    assert_eq!(me.body["name"], "Alex Doe");
+
+    let answer = call(
+        &app,
+        Method::PATCH,
+        "/api/me",
+        Some(&rui),
+        Some(json!({ "name": "  " })),
+    )
+    .await;
+    assert_error(&answer.body, "name_missing");
+}
+
+async fn change_password(app: &Router, cookie: &str, current: &str, new: &str) -> Answer {
+    call(
+        app,
+        Method::PUT,
+        "/api/me/password",
+        Some(cookie),
+        Some(json!({ "current": current, "new": new })),
+    )
+    .await
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_new_password_replaces_the_old_and_signs_out_the_other_devices(pool: PgPool) {
+    let app = server(pool);
+    let here = admin(&app).await;
+    let there = sign_in(&app, "alex@example.com", ADMIN_PASSWORD)
+        .await
+        .session_cookie();
+    let (_, rui) = second_user(&app, &here).await;
+
+    let new = "a brand new passphrase";
+    let answer = change_password(&app, &here, ADMIN_PASSWORD, new).await;
+    assert_eq!(answer.status, StatusCode::NO_CONTENT, "{}", answer.body);
+
+    for (cookie, status) in [
+        (&here, StatusCode::OK),
+        (&there, StatusCode::UNAUTHORIZED),
+        (&rui, StatusCode::OK),
+    ] {
+        let me = call(&app, Method::GET, "/api/me", Some(cookie), None).await;
+        assert_eq!(me.status, status);
+    }
+    let old = sign_in(&app, "alex@example.com", ADMIN_PASSWORD).await;
+    assert_eq!(old.status, StatusCode::UNAUTHORIZED);
+    let signed_in = sign_in(&app, "alex@example.com", new).await;
+    assert_eq!(signed_in.status, StatusCode::OK);
+    let other = sign_in(&app, "rui@example.com", USER_PASSWORD).await;
+    assert_eq!(other.status, StatusCode::OK);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn changing_the_password_needs_the_current_one_and_a_good_new_one(pool: PgPool) {
+    let app = server(pool);
+    let cookie = admin(&app).await;
+
+    let answer = change_password(&app, &cookie, ADMIN_PASSWORD, "short").await;
+    assert_error(&answer.body, "password_too_short");
+    for _ in 0..5 {
+        let answer = change_password(&app, &cookie, "not my password", USER_PASSWORD).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN);
+        assert_error(&answer.body, "password_wrong");
+    }
+    let answer = change_password(&app, &cookie, ADMIN_PASSWORD, USER_PASSWORD).await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_error(&answer.body, "too_many_attempts");
+
+    // Nothing changed, and signing in does not wait for it.
+    let answer = sign_in(&app, "alex@example.com", ADMIN_PASSWORD).await;
+    assert_eq!(answer.status, StatusCode::OK);
 }

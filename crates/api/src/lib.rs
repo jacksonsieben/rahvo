@@ -106,7 +106,13 @@ pub fn cors() -> CorsLayer {
         .allow_origin(AllowOrigin::list(
             auth::session::APP_ORIGINS.map(HeaderValue::from_static),
         ))
-        .allow_methods([Method::GET, Method::POST, Method::DELETE])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
         .allow_headers([
             header::ACCEPT,
             header::AUTHORIZATION,

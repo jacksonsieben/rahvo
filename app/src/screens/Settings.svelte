@@ -1,22 +1,28 @@
 <!--
-  Settings. Theme, hiding amounts, language and signing out work; the rows for
-  what later issues build (password, devices, users, open banking, currency,
+  Settings. The profile, theme, hiding amounts, language, password and signing
+  out work; the rows for what later issues build (devices, users, open banking, currency,
   formats) are shown as in the design and open a sheet that says so.
 -->
 <script lang="ts">
-  import type { Me } from '../lib/api/client';
+  import type { Api, Me } from '../lib/api/client';
   import { LOCALES, locale, setLocale, t, type Locale } from '../lib/i18n/index.svelte';
   import { prefs, setHideAmounts, setTheme, type Theme } from '../lib/prefs.svelte';
+  import ChangePassword from '../lib/ui/ChangePassword.svelte';
   import Icon from '../lib/ui/Icon.svelte';
+  import ProfileCard from '../lib/ui/ProfileCard.svelte';
   import Sheet from '../lib/ui/Sheet.svelte';
 
   let {
+    api,
     me,
+    onChanged,
     onSignOut,
     version = __RAHVO_VERSION__,
     server = location.host,
   }: {
+    api: Api;
     me: Me;
+    onChanged: (me: Me) => void;
     onSignOut: () => Promise<void>;
     version?: string;
     /** The address of the server this app talks to. */
@@ -26,12 +32,12 @@
   type Later =
     | 'settings.currency'
     | 'settings.format'
-    | 'settings.change_password'
     | 'settings.devices'
     | 'settings.users'
     | 'settings.open_banking';
 
   let choosingLanguage = $state(false);
+  let changingPassword = $state(false);
   let showingLater = $state(false);
   let later = $state<Later>('settings.currency');
 
@@ -66,17 +72,7 @@
   }
 </script>
 
-<section class="card row">
-  <span class="avatar" style="width: 48px; height: 48px; font-size: 18px" aria-hidden="true">
-    {me.initials}
-  </span>
-  <div class="grow">
-    <b>{me.name}</b>
-    <p class="small muted">
-      {me.email ?? ''}{#if me.is_admin}{me.email ? ' · ' : ''}{t('nav.admin')}{/if}
-    </p>
-  </div>
-</section>
+<ProfileCard {api} {me} {onChanged} />
 
 <section>
   <div class="section-title"><h2>{t('settings.appearance')}</h2></div>
@@ -177,12 +173,11 @@
           class="lrow"
           type="button"
           aria-haspopup="dialog"
-          onclick={() => openLater('settings.change_password')}
+          onclick={() => (changingPassword = true)}
         >
           <span class="lrow__lead"><Icon name="key" /></span>
           <span class="lrow__body">
             <span class="lrow__title d-block">{t('settings.change_password')}</span>
-            <span class="lrow__meta d-block">{t('settings.later')}</span>
           </span>
           <Icon name="chevron" class="lrow__chev" />
         </button>
@@ -262,6 +257,8 @@
 <button class="btn btn--danger btn--block" type="button" disabled={signingOut} onclick={signOut}>
   <Icon name="logout" />{t('settings.sign_out')}
 </button>
+
+<ChangePassword bind:open={changingPassword} {api} {me} />
 
 <Sheet bind:open={choosingLanguage} id="language" title={t('settings.language')}>
   <div class="card card--flush">

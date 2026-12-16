@@ -20,7 +20,7 @@ use axum::{
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{ApiError, AppState};
@@ -142,6 +142,20 @@ pub(crate) async fn end(pool: &PgPool, user: CurrentUser) -> Result<(), sqlx::Er
         .bind(user.session_id)
         .bind(user.id)
         .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Ends every session of the signed-in user but this one, in the caller's
+/// transaction.
+pub(crate) async fn end_others(
+    tx: &mut Transaction<'_, Postgres>,
+    user: CurrentUser,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2")
+        .bind(user.id)
+        .bind(user.session_id)
+        .execute(&mut **tx)
         .await?;
     Ok(())
 }

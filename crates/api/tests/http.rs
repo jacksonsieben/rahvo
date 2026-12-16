@@ -46,6 +46,8 @@ async fn health_without_database_is_a_json_503() {
 async fn private_routes_need_a_session() {
     for (method, path) in [
         (Method::GET, "/api/me"),
+        (Method::PATCH, "/api/me"),
+        (Method::PUT, "/api/me/password"),
         (Method::DELETE, "/api/session"),
         (Method::POST, "/api/users"),
     ] {
@@ -114,6 +116,12 @@ async fn the_apps_may_call_the_api_from_their_origin() {
         assert!(allowed.contains("authorization"), "{allowed}");
         assert!(allowed.contains("content-type"), "{allowed}");
         assert!(allowed.contains("rahvo-client"), "{allowed}");
+        let methods = answer.headers["access-control-allow-methods"]
+            .to_str()
+            .unwrap();
+        for method in ["GET", "POST", "PUT", "PATCH", "DELETE"] {
+            assert!(methods.contains(method), "{methods}");
+        }
         // The session travels as a bearer token, never as a cross-site cookie.
         assert!(
             !answer
