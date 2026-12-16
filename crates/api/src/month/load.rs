@@ -1,0 +1,279 @@
+//! Reads what a user's months are worked out from.
+
+use std::{
+    cmp::Reverse,
+    collections::{HashMap, HashSet},
+};
+
+use chrono::NaiveDate;
+use rahvo_domain::{
+    flow::Flow,
+    month::{
+        Ledger, Tx,
+        carry::{Carry, CarryChoice},
+        period::StartOverride,
+        plan::Skip,
+        salary::{MainIncome, Payer},
+    },
+    record::AccountKind,
+};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::{ApiError, plan};
+
+/// What a user without a transaction or an account sees amounts in.
+const DEFAULT_CURRENCY: &str = "EUR";
+
+pub(crate) struct Loaded {
+    pub ledger: Ledger,
+    /// The currency of everything in the ledger: the main income's, else the one
+    /// most transactions are in.
+    pub currency: String,
+    /// How to show each of the ledger's transactions.
+    pub labels: HashMap<Uuid, Label>,
+    /// The days of the transactions in other currencies, which are not in it.
+    pub other_currencies: Vec<NaiveDate>,
+    /// The payers the user said are not a salary.
+    pub declined: Vec<String>,
+}
+
+pub(crate) struct Label {
+    pub name: String,
+    pub account: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct TxRow {
+    id: Uuid,
+    booked_on: NaiveDate,
+    amount_minor: i64,
+    currency: String,
+    description: String,
+    counterparty_name: Option<String>,
+    counterparty_iban: Option<String>,
+    account: String,
+    kind: String,
+    flow: Option<String>,
+    plan_item_id: Option<Uuid>,
+}
+
+#[derive(sqlx::FromRow)]
+struct IncomeRow {
+    payer_name: Option<String>,
+    payer_iban: Option<String>,
+    currency: String,
+    expected_minor: i64,
+    tolerance_pct: i32,
+    expected_day: i32,
+    window_days: i32,
+    confirmed_on: NaiveDate,
+}
+
+/// A value the database holds and this version doesn't know.
+pub(crate) fn unexpected(what: &'static str, value: &str) -> ApiError {
+    tracing::error!(what, value, "unexpected value in the database");
+    ApiError::internal()
+}
+
+/// The ledger of `user_id` as of `today`, in `currency` if it is given.
+pub(crate) async fn load(
+    pool: &PgPool,
+    user_id: Uuid,
+    today: NaiveDate,
+    currency: Option<String>,
+) -> Result<Loaded, ApiError> {
+    let income: Option<IncomeRow> = sqlx::query_as(
+        "SELECT payer_name, payer_iban, currency, expected_minor, tolerance_pct, expected_day,
+                window_days, confirmed_on
+         FROM income_sources WHERE user_id = $1 AND is_main",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+    let rows: Vec<TxRow> = sqlx::query_as(
+        "SELECT t.id, t.booked_on, t.amount_minor, t.currency, t.description,
+                t.counterparty_name, t.counterparty_iban, a.name AS account, a.kind,
+                f.flow, l.plan_item_id
+         FROM transactions t
+         JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
+         LEFT JOIN transaction_flows f
+             ON f.transaction_id = t.id AND f.user_id = t.user_id AND f.source <> 'suggestion'
+         LEFT JOIN transaction_plan_items l
+             ON l.transaction_id = t.id AND l.user_id = t.user_id AND l.source <> 'suggestion'
+         WHERE t.user_id = $1 AND t.voided_at IS NULL AND a.tracked AND t.booked_on <= $2
+         ORDER BY t.booked_on, t.id",
+    )
+    .bind(user_id)
+    .bind(today)
+    .fetch_all(pool)
+    .await?;
+
+    let currency = match currency.or_else(|| income.as_ref().map(|row| row.currency.clone())) {
+        Some(currency) => currency,
+        None => match most_common(&rows) {
+            Some(currency) => currency,
+            None => first_account_currency(pool, user_id).await?,
+        },
+    };
+
+    let mut labels = HashMap::new();
+    let mut txs = Vec::new();
+    let mut other_currencies = Vec::new();
+    for row in rows {
+        if row.currency != currency {
+            other_currencies.push(row.booked_on);
+            continue;
+        }
+        let name = row.counterparty_name.clone().unwrap_or(row.description);
+        labels.insert(
+            row.id,
+            Label {
+                name,
+                account: row.account,
+            },
+        );
+        txs.push(Tx {
+            id: row.id,
+            booked_on: row.booked_on,
+            amount_minor: row.amount_minor,
+            flow: match row.flow {
+                Some(flow) => Flow::parse(&flow).ok_or_else(|| unexpected("flow", &flow))?,
+                None => Flow::by_default(row.amount_minor),
+            },
+            plan_item: row.plan_item_id,
+            on_savings_account: AccountKind::parse(&row.kind)
+                .ok_or_else(|| unexpected("account kind", &row.kind))?
+                .holds_savings(),
+            payer: Payer {
+                name: row.counterparty_name,
+                iban: row.counterparty_iban,
+            },
+        });
+    }
+
+    let mut ledger = Ledger::new(today);
+    ledger.txs = txs;
+    ledger.plan = plan::load(pool, user_id).await?;
+    ledger.skips = skips(pool, user_id).await?;
+    // A salary in another currency can't be found among these transactions.
+    ledger.main_income = income
+        .filter(|row| row.currency == currency)
+        .map(main_income)
+        .transpose()?;
+    ledger.start_overrides = start_overrides(pool, user_id).await?;
+    ledger.carry_choices = carry_choices(pool, user_id).await?;
+
+    let declined: Vec<String> =
+        sqlx::query_scalar("SELECT payer_key FROM declined_payers WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_all(pool)
+            .await?;
+
+    Ok(Loaded {
+        ledger,
+        currency,
+        labels,
+        other_currencies,
+        declined,
+    })
+}
+
+impl Loaded {
+    /// The transactions that are arrivals of the main income.
+    pub fn arrivals(&self) -> HashSet<Uuid> {
+        match &self.ledger.main_income {
+            Some(source) => source
+                .arrivals(&self.ledger.txs)
+                .iter()
+                .map(|tx| tx.id)
+                .collect(),
+            None => HashSet::new(),
+        }
+    }
+}
+
+/// The first in the alphabet when two are as common.
+fn most_common(rows: &[TxRow]) -> Option<String> {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for row in rows {
+        *counts.entry(&row.currency).or_default() += 1;
+    }
+    counts
+        .into_iter()
+        .max_by_key(|(currency, count)| (*count, Reverse(*currency)))
+        .map(|(currency, _)| currency.to_owned())
+}
+
+async fn first_account_currency(pool: &PgPool, user_id: Uuid) -> Result<String, ApiError> {
+    let currency: Option<String> = sqlx::query_scalar(
+        "SELECT currency FROM accounts WHERE user_id = $1 ORDER BY created_at, id LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(currency.unwrap_or_else(|| DEFAULT_CURRENCY.to_owned()))
+}
+
+fn main_income(row: IncomeRow) -> Result<MainIncome, ApiError> {
+    let number = |value: i32| {
+        u32::try_from(value).map_err(|_| unexpected("income source", &value.to_string()))
+    };
+    Ok(MainIncome {
+        expected_minor: row.expected_minor,
+        tolerance_pct: number(row.tolerance_pct)?,
+        expected_day: number(row.expected_day)?,
+        window_days: number(row.window_days)?,
+        confirmed_on: row.confirmed_on,
+        payer: Payer {
+            name: row.payer_name,
+            iban: row.payer_iban,
+        },
+    })
+}
+
+async fn skips(pool: &PgPool, user_id: Uuid) -> Result<Vec<Skip>, ApiError> {
+    let rows: Vec<(Uuid, NaiveDate)> =
+        sqlx::query_as("SELECT plan_item_id, day FROM plan_item_skips WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_all(pool)
+            .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(plan_item, day)| Skip { plan_item, day })
+        .collect())
+}
+
+async fn start_overrides(pool: &PgPool, user_id: Uuid) -> Result<Vec<StartOverride>, ApiError> {
+    let rows: Vec<(NaiveDate, Option<NaiveDate>)> =
+        sqlx::query_as("SELECT starts_on, replaces FROM period_starts WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_all(pool)
+            .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(starts_on, replaces)| StartOverride {
+            starts_on,
+            replaces,
+        })
+        .collect())
+}
+
+async fn carry_choices(pool: &PgPool, user_id: Uuid) -> Result<Vec<CarryChoice>, ApiError> {
+    let rows: Vec<(NaiveDate, String, Option<i64>)> =
+        sqlx::query_as("SELECT day, carry, part_minor FROM period_carries WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_all(pool)
+            .await?;
+    rows.into_iter()
+        .map(|(day, carry, part)| {
+            let carry = match (carry.as_str(), part) {
+                ("all", None) => Carry::All,
+                ("nothing", None) => Carry::Nothing,
+                ("part", Some(amount)) => Carry::Part(amount),
+                _ => return Err(unexpected("carry", &carry)),
+            };
+            Ok(CarryChoice { day, carry })
+        })
+        .collect()
+}

@@ -1,0 +1,241 @@
+//! A month as the API sends it.
+
+use std::collections::HashSet;
+
+use api_types::month as api;
+use chrono::NaiveDate;
+use rahvo_domain::month::{
+    Month,
+    carry::Carry,
+    cascade::{Cascade, ItemLine, ItemStatus},
+    period::{Ending, Period},
+    plan::PlanItemType,
+    salary::{Payer, suggest},
+};
+use uuid::Uuid;
+
+use super::load::Loaded;
+use crate::{ApiError, plan::kind_to_api};
+
+/// The period holding `wanted`, or the open one.
+pub(super) fn view(loaded: &Loaded, wanted: Option<NaiveDate>) -> Result<api::MonthView, ApiError> {
+    let months = loaded.ledger.months();
+    let index = match wanted {
+        _ if months.is_empty() => None,
+        None => Some(months.len() - 1),
+        Some(day) => Some(
+            months
+                .iter()
+                .position(|month| month.period.contains(day))
+                .ok_or_else(super::no_period)?,
+        ),
+    };
+    Ok(api::MonthView {
+        today: loaded.ledger.today,
+        currency: loaded.currency.clone(),
+        month: index.map(|index| month(loaded, &months, index)),
+    })
+}
+
+fn month(loaded: &Loaded, months: &[Month], index: usize) -> api::Month {
+    let ledger = &loaded.ledger;
+    let this = &months[index];
+    let arrivals = loaded.arrivals();
+    let open = !this.period.is_closed();
+    let previous = index.checked_sub(1).map(|before| &months[before]);
+    let transactions = |ids: &[Uuid]| transactions(loaded, &arrivals, ids);
+
+    api::Month {
+        period: period(loaded, &this.period),
+        previous: previous.map(closed),
+        next: months.get(index + 1).map(|next| api::PeriodRef {
+            start: next.period.start,
+            month: next.period.month,
+        }),
+        just_closed: open && previous.is_some() && nothing_spent(&this.cascade),
+        cascade: cascade(
+            &this.cascade,
+            this.cascade
+                .per_day_minor(this.period.days_left(ledger.today)),
+        ),
+        income: transactions(&this.cascade.income),
+        items: this.cascade.items.iter().map(item).collect(),
+        other_saving: transactions(&this.cascade.other_saving),
+        unplanned: transactions(&this.cascade.unplanned),
+        signals: api::Signals {
+            heavier: open
+                .then(|| ledger.heavier(months))
+                .flatten()
+                .map(|heavier| api::Heavier {
+                    so_far_minor: heavier.so_far_minor,
+                    usual_minor: heavier.usual_minor,
+                    day: heavier.day,
+                }),
+            missing: this.missing().map(|item| item.id).collect(),
+            suggestion: open.then(|| suggestion(loaded)).flatten(),
+        },
+        main_income: main_income(loaded),
+        other_currencies: count(
+            loaded
+                .other_currencies
+                .iter()
+                .filter(|day| this.period.contains(**day))
+                .count(),
+        ),
+    }
+}
+
+/// Neither an expense nor a saving yet; the salary itself doesn't count.
+fn nothing_spent(cascade: &Cascade) -> bool {
+    cascade.unplanned.is_empty()
+        && cascade.other_saving.is_empty()
+        && cascade
+            .items
+            .iter()
+            .all(|item| item.kind == PlanItemType::ExpectedIncome || item.payments.is_empty())
+}
+
+fn period(loaded: &Loaded, period: &Period) -> api::Period {
+    let today = loaded.ledger.today;
+    let open = !period.is_closed();
+    api::Period {
+        start: period.start,
+        end: period.end,
+        month: period.month,
+        ending: match period.ending {
+            Ending::Closed => api::PeriodEnding::Closed,
+            Ending::Salary { .. } => api::PeriodEnding::Salary,
+            Ending::CalendarMonth => api::PeriodEnding::CalendarMonth,
+        },
+        days: period.len_days(),
+        day: open.then(|| period.day_number(today)),
+        days_left: period.days_left(today),
+        expected: match period.ending {
+            Ending::Salary { expected, late } => Some(api::ExpectedIncome {
+                on: expected.on,
+                from: expected.from,
+                to: expected.to,
+                late,
+            }),
+            _ => None,
+        },
+        start_set: loaded
+            .ledger
+            .start_overrides
+            .iter()
+            .any(|moved| moved.starts_on == period.start),
+    }
+}
+
+fn closed(month: &Month) -> api::ClosedPeriod {
+    api::ClosedPeriod {
+        start: month.period.start,
+        end: month.period.end,
+        month: month.period.month,
+        result_minor: month.cascade.free_now_minor,
+        carry: match month.carry {
+            Carry::All => api::Carry::All,
+            Carry::Nothing => api::Carry::Nothing,
+            Carry::Part(amount_minor) => api::Carry::Part { amount_minor },
+        },
+    }
+}
+
+fn cascade(cascade: &Cascade, per_day_minor: Option<i64>) -> api::Cascade {
+    api::Cascade {
+        income_minor: cascade.income_minor,
+        carried_minor: cascade.carried_minor,
+        fixed_minor: cascade.fixed_minor,
+        saving_minor: cascade.saving_minor,
+        variable_minor: cascade.variable_minor,
+        free_to_spend_minor: cascade.free_to_spend_minor,
+        unplanned_minor: cascade.unplanned_minor,
+        overrun_minor: cascade.overrun_minor,
+        free_now_minor: cascade.free_now_minor,
+        per_day_minor,
+    }
+}
+
+fn item(line: &ItemLine) -> api::MonthItem {
+    api::MonthItem {
+        id: line.id,
+        kind: kind_to_api(line.kind),
+        name: line.name.clone(),
+        planned_minor: line.planned_minor,
+        actual_minor: line.actual_minor,
+        counted_minor: line.counted_minor,
+        over_minor: line.over_minor,
+        status: match line.status {
+            ItemStatus::Paid => api::ItemStatus::Paid,
+            ItemStatus::Due => api::ItemStatus::Due,
+            ItemStatus::Missing => api::ItemStatus::Missing,
+            ItemStatus::Skipped => api::ItemStatus::Skipped,
+            ItemStatus::Envelope => api::ItemStatus::Envelope,
+        },
+        due_on: line.due_on,
+        last_payment_on: line.last_payment_on,
+        payments: count(line.payments.len()),
+    }
+}
+
+fn transactions(
+    loaded: &Loaded,
+    arrivals: &HashSet<Uuid>,
+    ids: &[Uuid],
+) -> Vec<api::MonthTransaction> {
+    loaded
+        .ledger
+        .txs
+        .iter()
+        .filter(|tx| ids.contains(&tx.id))
+        .map(|tx| {
+            let label = loaded.labels.get(&tx.id);
+            api::MonthTransaction {
+                id: tx.id,
+                booked_on: tx.booked_on,
+                amount_minor: tx.amount_minor,
+                name: label.map(|label| label.name.clone()).unwrap_or_default(),
+                account: label.map(|label| label.account.clone()).unwrap_or_default(),
+                main_income: arrivals.contains(&tx.id),
+            }
+        })
+        .collect()
+}
+
+fn suggestion(loaded: &Loaded) -> Option<api::IncomeSuggestion> {
+    let ledger = &loaded.ledger;
+    if ledger.main_income.is_some() {
+        return None;
+    }
+    let found = suggest(&ledger.txs, ledger.today, &loaded.declined)?;
+    Some(api::IncomeSuggestion {
+        transaction_id: found.arrivals.first()?.0,
+        payer: payer_name(&found.payer),
+        amount_minor: found.amount_minor,
+        arrived_on: found.arrivals.iter().map(|(_, on)| *on).collect(),
+    })
+}
+
+fn main_income(loaded: &Loaded) -> Option<api::MainIncome> {
+    let habit = loaded.ledger.salary_habit()?;
+    let source = loaded.ledger.main_income.as_ref()?;
+    Some(api::MainIncome {
+        payer: payer_name(&source.payer),
+        from_minor: habit.from_minor,
+        to_minor: habit.to_minor,
+        day: habit.day,
+        arrived_on: habit.arrivals,
+    })
+}
+
+fn payer_name(payer: &Payer) -> String {
+    payer
+        .name
+        .clone()
+        .or_else(|| payer.iban.clone())
+        .unwrap_or_default()
+}
+
+fn count(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
