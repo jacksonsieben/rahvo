@@ -35,11 +35,17 @@ function server(
     const method = init?.method ?? 'GET';
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, string>) : undefined;
     calls.push({ method, path, body });
-    switch (`${method} ${path.replace(/^https:\/\/rahvo\.example\.com/, '')}`) {
+    switch (
+      `${method} ${path.replace(/^https:\/\/rahvo\.example\.com/, '').replace(/\?.*$/, '')}`
+    ) {
       case 'GET /health':
         return Response.json({ status: 'ok', version: state.version ?? '0.1.0' });
       case 'GET /api/me':
         return me ? Response.json(me) : error(401, 'unauthorized');
+      case 'GET /api/month':
+        return me
+          ? Response.json({ today: '2026-12-14', currency: 'EUR', month: null })
+          : error(401, 'unauthorized');
       case 'GET /api/setup':
         return Response.json({ needed, sign_up_open: state.signUpOpen ?? false });
       case 'POST /api/setup':
@@ -202,7 +208,7 @@ describe('signed in', () => {
     render(App, { api, today: TODAY });
 
     expect(await screen.findByRole('heading', { name: 'December' })).toBeInTheDocument();
-    expect(screen.getByText('1–31 DEC · CALENDAR MONTH')).toBeInTheDocument();
+    expect(await screen.findByText('1–31 DEC · CALENDAR MONTH')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'no value yet' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Connect your first bank' })).toBeInTheDocument();
     expect(screen.getByText('0 of 4')).toBeInTheDocument();

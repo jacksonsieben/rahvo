@@ -1,0 +1,331 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import App from '../App.svelte';
+import { Api, type Me, type Month } from '../lib/api/client';
+import { setLocale } from '../lib/i18n/index.svelte';
+import { setHideAmounts } from '../lib/prefs.svelte';
+import { go } from '../lib/router.svelte';
+import { december, lateDecember, november, TODAY, transaction } from './month/fixture';
+
+const ALEX: Me = {
+  id: '00000000-0000-4000-8000-000000000001',
+  name: 'Alex Doe',
+  email: 'alex@example.com',
+  initials: 'AD',
+  is_admin: true,
+};
+
+/** A server with one month to show per period asked for (`open` without one). */
+function server(months: Record<string, Month>, refuse?: { status: number; code: string }) {
+  const writes: { method: string; path: string; body?: unknown }[] = [];
+  const state = { signedIn: true };
+  const error = (status: number, code: string) =>
+    Response.json({ error: { code, message: code } }, { status });
+  const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    const method = init?.method ?? 'GET';
+    if (method !== 'GET') {
+      if (refuse) return error(refuse.status, refuse.code);
+      const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
+      writes.push({ method, path: url.pathname + url.search, body });
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === '/api/setup') {
+      return Response.json({ needed: false, sign_up_open: false });
+    }
+    if (!state.signedIn) return error(401, 'unauthorized');
+    if (url.pathname === '/api/me') return Response.json(ALEX);
+    if (url.pathname === '/api/month') {
+      const month = months[url.searchParams.get('period') ?? 'open'] ?? months['open'];
+      return Response.json({ today: TODAY, currency: 'EUR', month });
+    }
+    return error(404, 'not_found');
+  });
+  return { api: new Api('', fetchFn), writes, state };
+}
+
+async function show(...args: Parameters<typeof server>) {
+  const made = server(...args);
+  render(App, { api: made.api, today: new Date(2026, 11, 18) });
+  await screen.findByRole('list', { name: /step by step/ });
+  return made;
+}
+
+const rows = () =>
+  within(screen.getByRole('list', { name: /step by step/ })).getAllByRole('button');
+/** A line of the cascade, by the start of its text. */
+const row = (name: string) => {
+  const found = rows().find((r) => r.querySelector('.cz__label')?.textContent === name);
+  if (!found) throw new Error(`no line called ${name}`);
+  return found;
+};
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const sheet = () => within(screen.getByRole('dialog'));
+
+beforeEach(() => {
+  localStorage.clear();
+  setHideAmounts(false);
+  setLocale('en');
+  go('/', { replace: true });
+});
+
+describe('the cascade', () => {
+  it('shows free now, the days left and every line with what it is made of', async () => {
+    await show({ open: december() });
+
+    expect(screen.getByRole('heading', { name: 'December' })).toBeInTheDocument();
+    expect(screen.getByText('27 NOV – 26 DEC · DAY 22 OF 30')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '€549.70' })).toBeInTheDocument();
+    expect(screen.getByText('9 days')).toBeInTheDocument();
+
+    const expected = [
+      ['Income received', 'Salary', '+€3,000.00'],
+      ['Carried from November', 'From November', '−€80.00'],
+      ['Fixed', '1 of 2 paid · €200.00 to come', '−€1,200.00'],
+      ['Saving', '1 of 1 done', '−€300.00'],
+      ['Variable', '€410.00 spent of €600.00', '−€600.00'],
+      ['Free to spend', 'What the plan leaves', '€820.00'],
+      ['Unplanned so far', '1 expense with no plan item', '−€250.30'],
+      ['Overrun', 'Rent over', '−€20.00'],
+      ['Free now', '9 days to salary · €61.07 a day', '€549.70'],
+    ];
+    const shown = rows().map((r) =>
+      ['.cz__label', '.cz__meta', '.cz__val'].map((c) => r.querySelector(c)?.textContent.trim()),
+    );
+    expect(shown).toEqual(expected);
+  });
+
+  it('speaks Portuguese', async () => {
+    setLocale('pt-BR');
+    const { api } = server({ open: december() });
+    render(App, { api, today: new Date(2026, 11, 18) });
+    expect(await screen.findByRole('heading', { name: 'Dezembro' })).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: /549,70/ })).toBeInTheDocument();
+  });
+
+  it('with nothing to carry from, the line is a dash', async () => {
+    const month = december({ previous: null });
+    month.cascade.carried_minor = null;
+    await show({ open: month });
+    expect(row('Carried')).toHaveTextContent('—');
+    expect(row('Carried')).toHaveTextContent('Nothing to carry · first month');
+  });
+
+  it('over budget says by how much', async () => {
+    const month = december();
+    month.cascade.free_now_minor = -11350;
+    month.cascade.per_day_minor = null;
+    await show({ open: month });
+    expect(screen.getByRole('img', { name: '−€113.50' })).toBeInTheDocument();
+    expect(screen.getByText('Over by €113.50')).toBeInTheDocument();
+  });
+
+  it('says when transactions in other currencies are left out', async () => {
+    await show({ open: december({ other_currencies: 2 }) });
+    expect(
+      screen.getByText('2 transactions in other currencies are not counted here.'),
+    ).toBeInTheDocument();
+  });
+
+  it('hides every amount', async () => {
+    setHideAmounts(true);
+    await show({ open: december() });
+    expect(document.body.textContent).not.toMatch(/€\d/);
+    for (const name of [
+      'Income received',
+      'Carried from November',
+      'Fixed',
+      'Overrun',
+      'Free now',
+    ]) {
+      await fireEvent.click(row(name));
+      expect(screen.getByRole('dialog').textContent).not.toMatch(/€\d/);
+      await click('Close');
+    }
+  });
+});
+
+describe('what is behind a line', () => {
+  it('opens in a sheet: planned against actual, and what went over', async () => {
+    await show({ open: december() });
+    await fireEvent.click(row('Fixed'));
+
+    expect(screen.getByRole('dialog', { name: 'December · Fixed' })).toBeInTheDocument();
+    expect(sheet().getByText('Paid 1 Dec · planned €1,000.00')).toBeInTheDocument();
+    expect(sheet().getByText('+€20.00 over')).toBeInTheDocument();
+    expect(sheet().getByText('Due 22 Dec · to come')).toBeInTheDocument();
+    await click('Close');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('an envelope says what is left of it', async () => {
+    await show({ open: december() });
+    await fireEvent.click(row('Variable'));
+    expect(screen.getByText('€410.00 of €600.00 · 5 payments · €190.00 left')).toBeInTheDocument();
+  });
+
+  it('every line opens', async () => {
+    await show({ open: december() });
+    for (const name of ['Income received', 'Saving', 'Free to spend', 'Unplanned so far']) {
+      await fireEvent.click(row(name));
+      expect(screen.getByRole('dialog', { name: `December · ${name}` })).toBeInTheDocument();
+      await click('Close');
+    }
+    await fireEvent.click(row('Carried from November'));
+    expect(
+      screen.getByRole('dialog', { name: 'December · Carried from November' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('other months', () => {
+  it('the arrows go to the month before and back', async () => {
+    await show({ open: december(), '2026-10-27': november(), '2026-11-27': december() });
+    expect(screen.getByRole('button', { name: 'Next month' })).toBeDisabled();
+
+    await click('Previous month: November');
+    expect(await screen.findByRole('heading', { name: 'November' })).toBeInTheDocument();
+    expect(screen.getByText('27 OCT – 26 NOV · CLOSED')).toBeInTheDocument();
+    expect(row('Result')).toHaveTextContent('−€80.00');
+    expect(screen.getByRole('button', { name: 'Previous month' })).toBeDisabled();
+
+    await click('Next month: December');
+    expect(await screen.findByRole('heading', { name: 'December' })).toBeInTheDocument();
+  });
+});
+
+describe('carry-over', () => {
+  it('a month that just closed asks what to carry, and part of it is saved', async () => {
+    const { writes } = await show({ open: december({ just_closed: true }) });
+    expect(screen.getByRole('heading', { name: 'November is closed' })).toBeInTheDocument();
+
+    await click('Choose what to carry');
+    expect(screen.getByText('December starts €80.00 tighter.')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('radio', { name: 'Nothing' }));
+    expect(
+      screen.getByText('December starts clean. November keeps its −€80.00.'),
+    ).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('radio', { name: 'Part' }));
+    const part = screen.getByRole('textbox');
+    expect(part).toHaveValue('40.00');
+    await fireEvent.input(part, { target: { value: '90' } });
+    expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
+    await fireEvent.input(part, { target: { value: '30,50' } });
+    expect(
+      screen.getByText('December starts €30.50 tighter. November keeps −€49.50.'),
+    ).toBeInTheDocument();
+
+    await click('Done');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(writes).toEqual([
+      {
+        method: 'PUT',
+        path: `/api/periods/2026-10-27/carry?today=${TODAY}`,
+        body: { kind: 'part', amount_minor: 3050 },
+      },
+    ]);
+  });
+
+  it('a refused change says why and keeps the sheet open', async () => {
+    await show({ open: december() }, { status: 409, code: 'period_open' });
+    await fireEvent.click(row('Carried from November'));
+    await click('Carry all, nothing or part');
+    await click('Done');
+    const alert = await sheet().findByRole('alert');
+    expect(alert).not.toHaveTextContent('period_open');
+    expect(alert).not.toBeEmptyDOMElement();
+  });
+});
+
+describe('signals', () => {
+  it('heavier than usual leads to the unplanned expenses', async () => {
+    const heavier = { so_far_minor: 33610, usual_minor: 15000, day: 22 };
+    await show({ open: december({ signals: { heavier, missing: [], suggestion: null } }) });
+    expect(screen.getByText(/336\.10/)).toBeInTheDocument();
+    await click('See unplanned');
+    expect(screen.getByRole('dialog', { name: /Unplanned/ })).toHaveTextContent('Shoe Shop');
+  });
+
+  it('a bill nobody paid can be skipped, or linked to the expense that paid it', async () => {
+    const month = december({ signals: { heavier: null, missing: ['Phone'], suggestion: null } });
+    month.items = month.items.map((i) => (i.id === 'Phone' ? { ...i, status: 'missing' } : i));
+    const { writes } = await show({ open: month });
+    expect(screen.getByText('Phone is missing.')).toBeInTheDocument();
+
+    await click('Skip it this month');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toMatchObject({
+      method: 'PUT',
+      path: `/api/plan-items/Phone/skips/2026-11-27?today=${TODAY}`,
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Skip it this month' })).toBeEnabled(),
+    );
+
+    await click('Link a payment');
+    await fireEvent.click(sheet().getByRole('button', { name: /Shoe Shop/ }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]).toEqual({
+      method: 'PUT',
+      path: '/api/transactions/shoes/plan-item',
+      body: { plan_item_id: 'Phone' },
+    });
+  });
+
+  it('a late salary gives no amount a day, and the credit that was it starts the month', async () => {
+    const credit = transaction('transfer', 'Acme Payroll', 300000, '2026-12-16');
+    const month = lateDecember();
+    const { writes } = await show({ open: { ...month, income: [...month.income, credit] } });
+    expect(screen.getByText('27 NOV – OPEN · DAY 35 · SALARY LATE')).toBeInTheDocument();
+    expect(row('Free now')).not.toHaveTextContent('a day');
+
+    await click('It came to another account');
+    expect(sheet().queryByRole('button', { name: /Acme Ltd/ })).not.toBeInTheDocument();
+    await fireEvent.click(sheet().getByRole('button', { name: /Acme Payroll/ }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.path).toBe(`/api/period-starts/2026-12-16?today=${TODAY}`);
+  });
+
+  it('or the next month starts on a chosen day', async () => {
+    const { writes } = await show({ open: lateDecember() });
+    await click('Start January on a date');
+    const day = screen.getByLabelText('First day');
+    expect(day).toHaveAttribute('min', '2026-11-28');
+    expect(day).toHaveAttribute('max', TODAY);
+    await fireEvent.input(day, { target: { value: '2026-12-17' } });
+    await click('Start on this day');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.path).toBe(`/api/period-starts/2026-12-17?today=${TODAY}`);
+  });
+
+  it('a regular credit is offered as the salary, and either answer is kept', async () => {
+    const suggestion = {
+      transaction_id: 'salary',
+      payer: 'Acme Ltd',
+      amount_minor: 300000,
+      arrived_on: ['2026-11-27', '2026-10-27', '2026-09-28', '2026-08-27'],
+    };
+    const signals = { heavier: null, missing: [], suggestion };
+    const { writes } = await show({ open: december({ main_income: null, signals }) });
+    expect(screen.getByText(/27 Nov, 27 Oct,? and 28 Sept?/)).toBeInTheDocument();
+
+    await click('Yes, it is my salary');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'No' })).toBeEnabled());
+    await click('No');
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual([
+      'PUT /api/main-income',
+      'POST /api/main-income/declined',
+    ]);
+  });
+});
+
+it('a session that ended leads to the sign-in, and forgets the month', async () => {
+  const { state } = await show({ open: december() });
+  state.signedIn = false;
+  await click('Previous month: November');
+  expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+  expect(location.pathname).toBe('/sign-in');
+  expect(screen.queryByText('Free now')).not.toBeInTheDocument();
+});

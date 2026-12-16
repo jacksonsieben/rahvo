@@ -1,88 +1,258 @@
-<!-- The month before any bank: every figure unlit, and what to do first. -->
+<!--
+  The month, the home screen: free now on top, then the cascade it comes from
+  (docs/spec/04-month.md). Every line opens what is behind it: beside the
+  cascade on a wide screen, in a bottom sheet on a phone.
+-->
 <script lang="ts">
-  import { CASCADE_STEPS, unlitRow } from '../lib/dm';
-  import { locale, t, type MessageKey } from '../lib/i18n/index.svelte';
-  import { navigate } from '../lib/router.svelte';
-  import EmptyFigure from '../lib/ui/EmptyFigure.svelte';
-  import EmptyState from '../lib/ui/EmptyState.svelte';
-  import Rule from '../lib/ui/Rule.svelte';
-  import Svg from '../lib/ui/Svg.svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import type { Api, MonthItem } from '../lib/api/client';
+  import { capital, monthName, nextMonth, shortDay } from '../lib/dates';
+  import { errorText } from '../lib/errors';
+  import { locale, t, tn } from '../lib/i18n/index.svelte';
+  import type { LineKey } from '../lib/month/cascade';
+  import type { MonthData } from '../lib/month/data.svelte';
+  import { lineTitle, subtitle, title } from '../lib/month/text';
+  import ErrorBanner from '../lib/ui/ErrorBanner.svelte';
+  import Sheet from '../lib/ui/Sheet.svelte';
+  import CarryForm from './month/CarryForm.svelte';
+  import Cascade from './month/Cascade.svelte';
+  import Closing from './month/Closing.svelte';
+  import Detail from './month/Detail.svelte';
+  import Empty from './month/Empty.svelte';
+  import Hero from './month/Hero.svelte';
+  import Signals from './month/Signals.svelte';
+  import StartForm from './month/StartForm.svelte';
+  import TransactionList from './month/TransactionList.svelte';
 
-  let { today = new Date() }: { today?: Date } = $props();
+  let {
+    api,
+    data,
+    today,
+    onOpen,
+  }: {
+    api: Api;
+    data: MonthData;
+    /** The day it is for the person: "2026-12-18". */
+    today: string;
+    /** Shows the period holding a day, or the open one. */
+    onOpen: (period: string | null) => Promise<void>;
+  } = $props();
 
-  const lastDay = $derived(new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate());
-  const shortMonth = $derived(
-    new Intl.DateTimeFormat(locale(), { month: 'short' }).format(today).replace('.', ''),
-  );
-  const period = $derived(
-    t('month.period', { last: lastDay, month: shortMonth }).toLocaleUpperCase(locale()),
-  );
+  const month = $derived(data.view?.month ?? null);
+  const currency = $derived(data.view?.currency ?? 'EUR');
 
-  const LABELS: Record<(typeof CASCADE_STEPS)[number]['key'], MessageKey> = {
-    in: 'month.in',
-    fixed: 'month.fixed',
-    spending: 'month.spending',
-    free: 'month.free',
-  };
+  const wide = new MediaQuery('(min-width: 1100px)');
 
-  const STEPS: { title: MessageKey; text: MessageKey }[] = [
-    { title: 'month.step_bank', text: 'month.step_bank_text' },
-    { title: 'month.step_salary', text: 'month.step_salary_text' },
-    { title: 'month.step_plan', text: 'month.step_plan_text' },
-    { title: 'month.step_transfers', text: 'month.step_transfers_text' },
-  ];
+  let line = $state<LineKey>('free_now');
+  let aside = $state<HTMLElement>();
+
+  /** The sheet on screen; one at a time. */
+  let sheet = $state<'line' | 'carry' | 'start' | 'arrived' | 'link' | null>(null);
+  /** The plan item a payment is being linked to. */
+  let linking = $state<MonthItem | null>(null);
+
+  let busy = $state(false);
+  let failed = $state('');
+
+  function show(next: typeof sheet) {
+    failed = '';
+    sheet = next;
+  }
+
+  function select(key: LineKey) {
+    line = key;
+    if (wide.current) aside?.scrollIntoView({ block: 'nearest' });
+    else show('line');
+  }
+
+  function openMonth(period: string) {
+    show(null);
+    line = 'free_now';
+    window.scrollTo(0, 0);
+    void onOpen(period);
+  }
+
+  /** Sends a change, then shows the month as it became. */
+  async function change(
+    send: () => Promise<void>,
+    period: string | null = month?.period.start ?? null,
+  ) {
+    busy = true;
+    failed = '';
+    try {
+      await send();
+      await onOpen(period);
+      // A line's own sheet stays, to show what changed in it.
+      if (sheet !== 'line') show(null);
+    } catch (error) {
+      failed = errorText(error);
+    } finally {
+      busy = false;
+    }
+  }
+
+  // A new start closes this period: the open one is the one to look at.
+  const startOn = (day: string) => change(() => api.setPeriodStart(today, day), null);
 </script>
 
-<p class="topbar__sub">{period}</p>
+{#snippet detail(heading: boolean)}
+  {#if month}
+    <Detail
+      {line}
+      {month}
+      {currency}
+      {busy}
+      {heading}
+      onOpenMonth={openMonth}
+      onCarry={() => show('carry')}
+      onUnskip={(item) => change(() => api.unskipPlanItem(today, item.id, month.period.start))}
+      onClearStart={() => change(() => api.clearPeriodStart(today, month.period.start), null)}
+    />
+  {/if}
+{/snippet}
 
-<section class="card hero" aria-labelledby="free-now">
-  <p class="overline" id="free-now">{t('month.free_now')}</p>
-  <p style="margin-top: 12px"><EmptyFigure /></p>
-  <p class="small muted" style="margin-top: 12px">{t('month.free_now_empty')}</p>
-</section>
-
-<section class="card" aria-label={t('month.steps_label')}>
-  <div class="dmc" data-dm-cascade="">
-    {#each CASCADE_STEPS as step (step.key)}
-      <div class="dmc__row">
-        <span class="dmc__label">{t(LABELS[step.key])}</span>
-        <Svg svg={unlitRow(step.shape)} />
-        <span class="dmc__val">—</span>
-      </div>
-    {/each}
+{#if data.error}
+  <div class="stack-sm">
+    <ErrorBanner message={errorText(data.error)} />
+    <button class="btn btn--secondary" type="button" onclick={() => data.load(api, today)}>
+      {t('app.retry')}
+    </button>
   </div>
-</section>
+{/if}
 
-<Rule />
+{#if month}
+  {@const next = monthName(nextMonth(month.period.month))}
+  {@const previous = month.previous}
 
-<section class="card lattice">
-  <EmptyState art="bank" title={t('month.connect_title')} text={t('month.connect_text')}>
-    {#snippet actions()}
-      <a class="btn" href="/accounts" onclick={(e) => navigate(e, '/accounts')}>
-        {t('month.connect')}
-      </a>
-      <a class="btn btn--secondary" href="/accounts" onclick={(e) => navigate(e, '/accounts')}>
-        {t('month.by_hand')}
-      </a>
+  <div class="mo stack-lg" aria-busy={data.loading}>
+    <p class="topbar__sub mo-sub">{subtitle(month).toLocaleUpperCase(locale())}</p>
+
+    <div class="stack-lg">
+      {#if failed && !sheet}<ErrorBanner message={failed} />{/if}
+      {#if month.just_closed && previous}
+        <Closing
+          {previous}
+          {month}
+          {currency}
+          onCarry={() => show('carry')}
+          onOpenMonth={openMonth}
+        />
+      {/if}
+      <Signals
+        {month}
+        {currency}
+        {busy}
+        onSelect={select}
+        onArrived={() => show('arrived')}
+        onSetStart={() => show('start')}
+        onLink={(item) => {
+          linking = item;
+          show('link');
+        }}
+        onSkip={(item) => change(() => api.skipPlanItem(today, item.id, month.period.start))}
+        onSuggestion={(id, isSalary) =>
+          change(() => (isSalary ? api.confirmMainIncome(id) : api.declineMainIncome(id)), null)}
+      />
+      <Hero {month} {currency} onOpen={() => select('free_now')} />
+      <Cascade {month} {currency} selected={wide.current ? line : null} onSelect={select} />
+      {#if month.other_currencies > 0}
+        <p class="small muted">{tn('month.other_currencies', month.other_currencies)}</p>
+      {/if}
+    </div>
+
+    <aside class="mo-aside" aria-label={t('month.aside')} bind:this={aside}>
+      {#if wide.current}{@render detail(true)}{/if}
+    </aside>
+  </div>
+
+  <Sheet
+    id="month-line"
+    class="mo-sheet"
+    reading
+    bind:open={() => sheet === 'line' && !wide.current, () => show(null)}
+  >
+    {#snippet header()}
+      <p class="overline" id="month-line-title">{title(month)} · {lineTitle(line, month)}</p>
     {/snippet}
-  </EmptyState>
-</section>
+    {@render detail(false)}
+    {#if failed}<ErrorBanner message={failed} />{/if}
+  </Sheet>
 
-<section>
-  <div class="section-title">
-    <h2>{t('month.getting_started')}</h2>
-    <span class="caption">{t('month.steps_done', { done: 0, total: STEPS.length })}</span>
-  </div>
-  <div class="card">
-    <ol class="steps">
-      {#each STEPS as step, i (step.title)}
-        <li class={i === 0 ? 'is-next' : 'is-locked'}>
-          <div>
-            <b>{t(step.title)}</b>
-            <p class="small muted">{t(step.text)}</p>
-          </div>
-        </li>
-      {/each}
-    </ol>
-  </div>
-</section>
+  {#if previous}
+    <Sheet
+      id="month-carry"
+      title={t('month.carry_title', { month: monthName(month.period.month) })}
+      bind:open={() => sheet === 'carry', () => show(null)}
+    >
+      <CarryForm
+        {previous}
+        {month}
+        {currency}
+        {busy}
+        error={failed}
+        onSave={(carry) => change(() => api.setCarry(today, previous.start, carry))}
+      />
+    </Sheet>
+  {/if}
+
+  <Sheet
+    id="month-start"
+    title={t('month.start_title', { month: next })}
+    bind:open={() => sheet === 'start', () => show(null)}
+  >
+    <StartForm {month} {today} {busy} error={failed} onSave={startOn} />
+  </Sheet>
+
+  <Sheet
+    id="month-arrived"
+    title={t('month.arrived_title')}
+    bind:open={() => sheet === 'arrived', () => show(null)}
+  >
+    {@const credits = month.income.filter((credit) => credit.booked_on > month.period.start)}
+    {#if credits.length > 0}
+      <p class="small muted">{t('month.arrived_text', { next: capital(next) })}</p>
+      <div class="mo-pick">
+        <TransactionList
+          transactions={credits}
+          {currency}
+          disabled={busy}
+          onPick={(credit) => startOn(credit.booked_on)}
+        />
+      </div>
+    {:else}
+      <p>{t('month.arrived_none', { day: shortDay(month.period.start), next })}</p>
+      <button class="btn btn--block" type="button" onclick={() => show('start')}>
+        {t('month.start_title', { month: next })}
+      </button>
+    {/if}
+    {#if failed}<ErrorBanner message={failed} />{/if}
+  </Sheet>
+
+  <Sheet
+    id="month-link"
+    title={t('month.link_title', { name: linking?.name ?? '' })}
+    bind:open={() => sheet === 'link', () => show(null)}
+  >
+    {#if month.unplanned.length > 0}
+      <p class="small muted">{t('month.link_text')}</p>
+      <div class="mo-pick">
+        <TransactionList
+          transactions={month.unplanned}
+          {currency}
+          disabled={busy}
+          onPick={(expense) => {
+            const item = linking;
+            if (item) void change(() => api.linkPlanItem(expense.id, item.id));
+          }}
+        />
+      </div>
+    {:else}
+      <p>{t('month.link_none')}</p>
+    {/if}
+    {#if failed}<ErrorBanner message={failed} />{/if}
+  </Sheet>
+{:else if data.view}
+  <Empty today={new Date(`${today}T00:00:00`)} />
+{:else if data.loading}
+  <p class="sr-only" role="status">{t('month.loading')}</p>
+{/if}
