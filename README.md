@@ -46,7 +46,14 @@ linux/amd64; it is never built on the server. The package is public:
 | `DATABASE_URL` or `DATABASE_URL_FILE` | Required. The `_FILE` form names a file holding the URL (Docker secrets, e.g. `/run/secrets/database_url`). Set one, not both |
 | `RAHVO_LISTEN` | Default `0.0.0.0:8080` |
 | `RAHVO_WEB_DIR` | The app the API serves; set by the image |
+| `RAHVO_SIGN_UP` | `closed` (default) or `open`: whether people may create their own account |
+| `RAHVO_GOOGLE_CLIENT_ID`, `RAHVO_GOOGLE_CLIENT_SECRET` | [Sign in with Google](#sign-in-with-a-provider) |
+| `RAHVO_GITHUB_CLIENT_ID`, `RAHVO_GITHUB_CLIENT_SECRET` | Sign in with GitHub |
+| `RAHVO_OIDC_ISSUER`, `RAHVO_OIDC_CLIENT_ID`, `RAHVO_OIDC_CLIENT_SECRET`, `RAHVO_OIDC_NAME` | Sign in with any OpenID Connect provider; the name is for the button |
+| `RAHVO_PUBLIC_URL` | The address people open Rahvo at. Only needed when the reverse proxy doesn't pass on `Host` and `X-Forwarded-Proto` |
 | `RUST_LOG` | Default `info` |
+
+The client secrets also have a `_FILE` form.
 
 ```sh
 docker run -d -p 127.0.0.1:8080:8080 \
@@ -55,6 +62,25 @@ docker run -d -p 127.0.0.1:8080:8080 \
   ghcr.io/jacksonsieben/rahvo:latest
 ```
 
+### Sign in with a provider
+
+Besides email and password, people can sign in with Google, GitHub or an OpenID
+Connect provider such as your own Authentik, Keycloak or Pocket ID. Register
+Rahvo there with this redirect address, then set the client id and secret:
+
+```
+https://<domain>/api/oauth/google/callback
+https://<domain>/api/oauth/github/callback
+https://<domain>/api/oauth/oidc/callback
+```
+
+A provider opens an account that exists already, found by the email that the
+provider has confirmed. It never creates one, also with sign-up open. Accounts
+that people made themselves through sign-up are left out: Rahvo doesn't check
+their email. An OpenID Connect provider must send `email_verified: true` and have
+a certificate of a public authority. The Android and desktop apps don't offer
+providers yet.
+
 ### Preview
 
 The Dockerfile's `preview` target is a whole Rahvo in one container: Postgres,
@@ -62,7 +88,8 @@ the API and the app, filled with the invented data of
 [`deploy/preview/seed.sql`](deploy/preview/seed.sql). It needs no configuration
 and keeps nothing: never put real data in it. CI smoke-tests it on every pull
 request and publishes it as `preview-pr-<number>` (and `preview` from `main`),
-for the per-PR previews.
+for the per-PR previews. A pretend provider, "Example ID", is there to try
+signing in with one.
 
 ```sh
 docker build --target preview -t rahvo:preview .
@@ -74,6 +101,7 @@ docker run --rm -p 127.0.0.1:8080:8080 rahvo:preview
 
 | Method | Path | Answer |
 |---|---|---|
+| `GET` | `/api/oauth/<provider>/start`, `…/callback` | `303`: pages the browser opens to sign in with a provider |
 | `GET` | `/health` | `200 {"status":"ok"}` when the database is reachable, else `503` |
 
 Every error has the same shape:

@@ -828,6 +828,22 @@ button.lrow {
   color: var(--ink-2);
   margin-top: var(--s-2);
 }
+.auth__providers {
+  margin-top: var(--s-4);
+}
+.auth__or {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+}
+.auth__or::before,
+.auth__or::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
 .auth__foot {
   margin-top: var(--s-6);
   text-align: center;

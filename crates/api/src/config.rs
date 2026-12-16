@@ -6,8 +6,15 @@
 
 use std::{net::SocketAddr, path::PathBuf};
 
+use crate::{
+    auth::oauth::{Kind, ProviderConfig, Secret},
+    https,
+};
+
 /// Where the API listens when `RAHVO_LISTEN` is not set.
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
+/// What the OpenID Connect provider is called when `RAHVO_OIDC_NAME` is not set.
+pub const DEFAULT_OIDC_NAME: &str = "OpenID Connect";
 
 /// `RAHVO_SIGN_UP`: whether people may create their own account
 /// (`POST /api/sign-up`). Closed unless the server says otherwise: then only
@@ -42,6 +49,12 @@ pub struct Config {
     pub web_dir: Option<PathBuf>,
     /// `RAHVO_SIGN_UP`: `closed` (the default) or `open`.
     pub sign_up: SignUp,
+    /// The sign-in providers with a client id and secret: `RAHVO_GOOGLE_*`,
+    /// `RAHVO_GITHUB_*` and `RAHVO_OIDC_*`, in this order.
+    pub providers: Vec<ProviderConfig>,
+    /// `RAHVO_PUBLIC_URL`: the address people open Rahvo at, for the providers.
+    /// Without it, the address each request came to.
+    pub public_url: Option<String>,
 }
 
 impl Config {
@@ -70,13 +83,74 @@ impl Config {
             .map(|value| SignUp::parse(&value))
             .transpose()?
             .unwrap_or_default();
+        let public_url = var("RAHVO_PUBLIC_URL");
+        if let Some(url) = &public_url
+            && !(url.starts_with("https://") || url.starts_with("http://"))
+        {
+            return Err(format!(
+                "RAHVO_PUBLIC_URL starts with https:// or http://: {url}"
+            ));
+        }
+        let providers = providers(var, &read)?;
         Ok(Self {
             database_url,
             listen,
             web_dir,
             sign_up,
+            providers,
+            public_url,
         })
     }
+}
+
+/// The providers people may sign in with: each one that has a client id and
+/// secret. One without the other is a mistake, not a provider turned off.
+fn providers(
+    var: impl Fn(&str) -> Option<String>,
+    read: impl Fn(&str) -> Result<String, String>,
+) -> Result<Vec<ProviderConfig>, String> {
+    let client = |prefix: &str| -> Result<Option<(String, Secret)>, String> {
+        let (id, secret_name) = (
+            format!("{prefix}_CLIENT_ID"),
+            format!("{prefix}_CLIENT_SECRET"),
+        );
+        match (var(&id), secret(&var, &read, &secret_name)?) {
+            (Some(id), Some(secret)) => Ok(Some((id, Secret(secret)))),
+            (None, None) => Ok(None),
+            _ => Err(format!("{id} and {secret_name} go together; set both")),
+        }
+    };
+    let provider = |id, name: &str, kind, (client_id, client_secret)| ProviderConfig {
+        id,
+        name: name.to_owned(),
+        client_id,
+        client_secret,
+        kind,
+    };
+
+    let mut providers = Vec::new();
+    if let Some(client) = client("RAHVO_GOOGLE")? {
+        providers.push(provider("google", "Google", Kind::google(), client));
+    }
+    if let Some(client) = client("RAHVO_GITHUB")? {
+        providers.push(provider("github", "GitHub", Kind::github(), client));
+    }
+    match (var("RAHVO_OIDC_ISSUER"), client("RAHVO_OIDC")?) {
+        (Some(issuer), Some(client)) => {
+            https::check_url(&issuer).map_err(|error| format!("RAHVO_OIDC_ISSUER: {error}"))?;
+            let name = var("RAHVO_OIDC_NAME").unwrap_or_else(|| DEFAULT_OIDC_NAME.to_owned());
+            providers.push(provider("oidc", &name, Kind::Oidc { issuer }, client));
+        }
+        (None, None) => {}
+        _ => {
+            return Err(
+                "RAHVO_OIDC_ISSUER, RAHVO_OIDC_CLIENT_ID and RAHVO_OIDC_CLIENT_SECRET \
+                 go together; set all three"
+                    .to_owned(),
+            );
+        }
+    }
+    Ok(providers)
 }
 
 /// The secret `name`, from the file named by `{name}_FILE` or else from `name`
@@ -227,5 +301,75 @@ mod tests {
         let error =
             config(&[("DATABASE_URL", "postgres://x"), ("RAHVO_SIGN_UP", "yes")]).unwrap_err();
         assert!(error.contains("RAHVO_SIGN_UP"), "{error}");
+    }
+
+    /// `config` with a database and these variables.
+    fn with(pairs: &[(&str, &str)]) -> Result<Config, String> {
+        config(&[&[("DATABASE_URL", "postgres://x")][..], pairs].concat())
+    }
+
+    #[test]
+    fn there_is_no_provider_unless_configured() {
+        let parsed = with(&[]).unwrap();
+        assert!(parsed.providers.is_empty());
+        assert_eq!(parsed.public_url, None);
+    }
+
+    #[test]
+    fn providers_come_with_their_client_id_and_secret() {
+        let parsed = with(&[
+            ("RAHVO_OIDC_ISSUER", "https://id.example.com"),
+            ("RAHVO_OIDC_CLIENT_ID", "rahvo"),
+            ("RAHVO_OIDC_CLIENT_SECRET", "hush-1"),
+            ("RAHVO_OIDC_NAME", "Home"),
+            ("RAHVO_GITHUB_CLIENT_ID", "gh"),
+            ("RAHVO_GITHUB_CLIENT_SECRET_FILE", "/run/secrets/db"),
+            ("RAHVO_GOOGLE_CLIENT_ID", "goo"),
+            ("RAHVO_GOOGLE_CLIENT_SECRET", "hush-2"),
+        ])
+        .unwrap();
+        let found: Vec<_> = parsed
+            .providers
+            .iter()
+            .map(|provider| (provider.id, provider.name.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [("google", "Google"), ("github", "GitHub"), ("oidc", "Home")]
+        );
+        assert_eq!(parsed.providers[1].client_secret.0, "postgres://from-file");
+        assert!(!format!("{parsed:?}").contains("hush"));
+    }
+
+    #[test]
+    fn half_a_provider_is_an_error() {
+        for pairs in [
+            &[("RAHVO_GOOGLE_CLIENT_ID", "goo")][..],
+            &[("RAHVO_GITHUB_CLIENT_SECRET", "hush")],
+            &[("RAHVO_OIDC_ISSUER", "https://id.example.com")],
+            &[
+                ("RAHVO_OIDC_CLIENT_ID", "rahvo"),
+                ("RAHVO_OIDC_CLIENT_SECRET", "hush"),
+            ],
+        ] {
+            let error = with(pairs).unwrap_err();
+            assert!(error.contains("go together"), "{error}");
+            assert!(!error.contains("hush"), "{error}");
+        }
+    }
+
+    #[test]
+    fn addresses_must_be_urls() {
+        let error = with(&[
+            ("RAHVO_OIDC_ISSUER", "http://id.example.com"),
+            ("RAHVO_OIDC_CLIENT_ID", "rahvo"),
+            ("RAHVO_OIDC_CLIENT_SECRET", "hush"),
+        ])
+        .unwrap_err();
+        assert!(error.contains("RAHVO_OIDC_ISSUER"), "{error}");
+
+        assert!(with(&[("RAHVO_PUBLIC_URL", "https://rahvo.example.com")]).is_ok());
+        let error = with(&[("RAHVO_PUBLIC_URL", "rahvo.example.com")]).unwrap_err();
+        assert!(error.contains("RAHVO_PUBLIC_URL"), "{error}");
     }
 }

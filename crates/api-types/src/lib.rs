@@ -45,6 +45,20 @@ pub struct SetupStatus {
     pub needed: bool,
     /// `RAHVO_SIGN_UP=open`: `POST /api/sign-up` takes new accounts.
     pub sign_up_open: bool,
+    /// The providers to offer on the sign-in screen, in this order.
+    pub providers: Vec<SignInProvider>,
+}
+
+/// A provider people may sign in with, besides their password: the app opens
+/// `GET /api/oauth/{id}/start` in the browser. It only opens accounts that
+/// exist, also when sign-up is open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct SignInProvider {
+    /// `google`, `github` or `oidc`.
+    pub id: String,
+    /// What people call it (`Google`).
+    pub name: String,
 }
 
 /// Body of `POST /api/setup`: the first account, which becomes the admin. Only
@@ -98,6 +112,9 @@ pub struct Me {
     /// One or two letters for the avatar, from the name.
     pub initials: String,
     pub is_admin: bool,
+    /// The provider this session was opened with (`Google`); null for a
+    /// password.
+    pub signed_in_with: Option<String>,
 }
 
 /// Another user, as the admin sees it: the body of a successful
@@ -147,6 +164,7 @@ mod tests {
             email: Some("alex@example.com".to_owned()),
             initials: "A".to_owned(),
             is_admin: true,
+            signed_in_with: None,
         };
         let json = serde_json::to_value(me).unwrap();
         assert_eq!(
@@ -157,6 +175,7 @@ mod tests {
                 "email": "alex@example.com",
                 "initials": "A",
                 "is_admin": true,
+                "signed_in_with": null,
             })
         );
     }
