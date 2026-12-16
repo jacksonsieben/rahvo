@@ -1,0 +1,141 @@
+/*
+ * Rahvo mockups: writing transactions and plan items by hand (issue #26).
+ * On top of the shell sheets (base.css, b-piste.css) and the month's
+ * (month.css: the two columns, the panel, the sums). Not app code.
+ */
+
+/* ------------------------------------------------------------- top bar */
+.en-add { flex: none; }
+.en-add .btn { display: none; }
+@media (min-width: 720px) { .en-add .btn { display: inline-flex; } .en-add .icon-btn { display: none; } }
+.en-back { flex: none; margin-left: -12px; }
+
+/* ---------------------------------------------------------------- rows */
+.en-day { font: 600 11px/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); padding: var(--s-4) var(--s-1) var(--s-2); margin: 0; }
+.en-days > .en-day:first-child { padding-top: 0; }
+.en-row { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.en-row:hover { background: var(--surface-2); }
+.en-row[aria-current="true"] { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--c-yellow); }
+.en-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.en-row .lrow__lead svg, .en-add .icon-btn svg { width: auto; }
+.mo-account { text-decoration: none; }
+.en-row .lrow__meta { white-space: normal; }
+.en-hand { display: inline-block; vertical-align: -2px; margin-right: 5px; line-height: 0; }
+.en-hand svg { width: 13px; height: 13px; }
+.en-void .lrow__title, .en-void .amount { text-decoration: line-through; color: var(--ink-3); }
+.en-off .amount, .en-off .lrow__title { color: var(--ink-3); }
+.en-search { padding-left: 48px; }
+.en-more { display: flex; justify-content: center; margin-top: var(--s-3); }
+.en-foot { color: var(--ink-2); font-size: var(--t-sm); }
+.en-foot a { color: inherit; }
+
+.content .en-variable .section-title h2::before { background: var(--c-orange); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+
+/* ---------------------------------------------------------------- form
+ * Fields one under the other, the amount first and largest. The same form
+ * sits in a bottom sheet (phone), a dialog (tablet) or the panel (desktop). */
+.en-form > * + * { margin-top: var(--s-4); }
+.en-form > .field__hint { margin-top: var(--s-2); }
+.en-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); }
+.en-head h2 { font-size: var(--t-lg); margin-top: 4px; overflow-wrap: anywhere; }
+.en-head .icon-btn { flex: none; margin: -8px -8px 0 0; }
+.en-amount { position: relative; }
+.en-amount .input { height: 64px; padding-left: 48px; font: 600 28px/1 var(--font-mono); letter-spacing: -.01em; }
+.en-amount__cur { position: absolute; left: 16px; top: 0; height: 64px; display: grid; place-items: center; font: 600 20px/1 var(--font-mono); color: var(--ink-2); }
+.en-date { display: flex; gap: var(--s-2); }
+.en-date .input { flex: 1; min-width: 0; }
+.en-quick {
+  flex: none; min-height: var(--tap); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: none; color: var(--ink); cursor: pointer;
+  font: 600 11px/1 var(--font-mono); letter-spacing: .06em; text-transform: uppercase;
+}
+.en-quick[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.en-quick:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+select.input {
+  appearance: none; -webkit-appearance: none; padding-right: 40px; text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-size: 6px 6px; background-position: calc(100% - 22px) 50%, calc(100% - 16px) 50%; background-repeat: no-repeat;
+}
+select.input option, select.input optgroup { color: var(--ink); background: var(--surface); }
+.field__error::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 8px 1px 2px; transform: rotate(45deg); background: var(--c-red); }
+fieldset.en-set { border: 0; margin-inline: 0; margin-bottom: 0; padding: 0; min-width: 0; }
+fieldset.en-set legend { padding: 0; }
+.en-radio { display: grid; border: 1px solid var(--line); }
+.en-radio label { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3); min-height: var(--tap); cursor: pointer; }
+.en-radio label + label { border-top: 1px solid var(--line); }
+.en-radio input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--c-blue); }
+.en-radio b { display: block; font-weight: 560; }
+.en-radio span span { display: block; font-size: var(--t-sm); color: var(--ink-2); }
+
+/* What saving would change, worked out while you type */
+.en-fx { background: var(--surface-2); padding: var(--s-3); }
+.en-fx .overline { margin-bottom: var(--s-1); }
+.en-fx .mo-sum { border-top: 0; }
+.en-fx .mo-sum div { padding: 8px 0; align-items: baseline; border-color: var(--dot); }
+.en-fx .mo-sum div:last-child { border-bottom: 0; padding-bottom: 0; }
+.en-fx dd { text-align: right; flex: none; }
+.en-fx dd s { color: var(--ink-2); text-decoration: none; }
+.en-fx p:not(.overline) { font-size: var(--t-sm); color: var(--ink-2); }
+.en-fx .mo-sum + p { margin-top: var(--s-2); }
+
+/* Actions stay in reach while the form scrolls */
+.en-acts {
+  position: sticky; bottom: 0; z-index: 2; background: var(--surface); display: grid; gap: var(--s-2);
+  margin-left: calc(-1 * var(--s-4)); margin-right: calc(-1 * var(--s-4));
+  padding: var(--s-3) var(--s-4) calc(var(--s-3) + env(safe-area-inset-bottom)); border-top: 1px solid var(--line);
+}
+.en-acts__row { display: flex; gap: var(--s-2); }
+.en-acts__row .btn { flex: 1; }
+.en-sheet .sheet__panel { padding-bottom: 0; max-height: 92dvh; }
+.mo-aside.en-aside { padding-bottom: 0; }
+/* Before the page scrolls the panel starts lower: its buttons must still show */
+@media (min-width: 1100px) { .mo-aside.en-aside { max-height: calc(100dvh - 156px); } }
+.en-pad { padding-bottom: var(--s-4); }
+@media (min-width: 720px) {
+  .en-sheet .sheet__panel { padding-bottom: 0; }
+  .en-sheet .en-acts { margin-left: calc(-1 * var(--s-5)); margin-right: calc(-1 * var(--s-5)); padding-left: var(--s-5); padding-right: var(--s-5); }
+}
+
+/* -------------------------------------------------------------- detail */
+.en-fields { margin-bottom: 0; border-top: 1px solid var(--line); }
+.en-fields div { display: flex; justify-content: space-between; gap: var(--s-4); padding: 11px 0; border-bottom: 1px solid var(--line); }
+.en-fields dt { color: var(--ink-2); font-size: var(--t-sm); flex: none; }
+.en-fields dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.en-hist { list-style: none; margin: 0; padding: 0; }
+.en-hist li { position: relative; padding: 0 0 var(--s-3) 20px; font-size: var(--t-sm); }
+.en-hist li::before { content: ""; position: absolute; left: 0; top: 6px; width: 8px; height: 8px; border: 1px solid var(--ink-2); }
+.en-hist li.is-now::before { background: var(--c-blue); border-color: var(--c-blue); }
+.en-hist li.is-void::before { background: var(--c-red); border-color: var(--c-red); transform: rotate(45deg); }
+.en-hist li:not(:last-child)::after { content: ""; position: absolute; left: 4px; top: 18px; bottom: -4px; width: 1px; background: var(--line); }
+.en-hist span { display: block; color: var(--ink-2); font: 500 12px/1.4 var(--font-mono); }
+
+/* --------------------------------------------------------------- toast
+ * One line of ink above the bottom bar, read out when it appears. */
+.en-toast {
+  position: fixed; z-index: 60; left: var(--s-4); right: var(--s-4); bottom: calc(var(--nav-h) + var(--s-3) + env(safe-area-inset-bottom));
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); background: var(--ink); color: var(--bg);
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); min-height: var(--tap); font-size: var(--t-sm);
+}
+.en-toast:empty { display: none; }
+.en-toast .mo-act { padding: 0 12px; min-height: 40px; flex: none; }
+@media (min-width: 720px) { .en-toast { left: auto; right: var(--s-5); bottom: var(--s-5); min-width: 360px; max-width: 480px; } }
+@media (min-width: 1100px) { .en-toast { right: auto; left: calc(var(--en-nav) + var(--s-5)); } }
+/* "Add and write another" keeps the sheet open: the toast moves to the top */
+@media (max-width: 1099px) { .en-open .en-toast { bottom: auto; top: calc(var(--s-2) + env(safe-area-inset-top)); } }
+
+/* The mockup's own pill must not cover "New transaction", the buttons of a
+   sheet or a toast */
+@media (min-width: 720px) { .mock { top: auto; bottom: 8px; right: auto; left: calc(var(--en-nav) + var(--s-5)); } :root { --en-nav: 88px; } }
+@media (min-width: 1100px) { :root { --en-nav: 248px; } .en-toasting .mock { display: none; } }
+@media (max-width: 1099px) { .en-open .mock { display: none; } }
+@media (max-width: 719px) {
+  .en-toasting .mock { display: none; }
+  .content.mo { padding-bottom: calc(var(--nav-h) + 72px + env(safe-area-inset-bottom)); }
+}
+
+/* --------------------------------------------------------------- index */
+.en-state { padding: var(--s-4); border: 1px solid var(--line); background: var(--surface); }
+.en-state b { display: block; font-size: var(--t-lg); margin-bottom: 4px; }
+.en-state p { color: var(--ink-2); font-size: var(--t-sm); }
+.en-state nav { display: flex; gap: var(--s-4); margin-top: var(--s-2); }
+.en-state nav a { display: inline-flex; align-items: center; min-height: 40px; color: var(--ink); font: 600 12px/1 var(--font-mono); }

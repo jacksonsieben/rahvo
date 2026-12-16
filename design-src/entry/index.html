@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="b" data-force-dir="b">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Writing transactions and the plan by hand</title>
+<link rel="stylesheet" href="../shell/assets/base.css">
+<link rel="stylesheet" href="../shell/assets/b-piste.css">
+<link rel="stylesheet" href="../month/assets/month.css">
+<link rel="stylesheet" href="assets/entry.css">
+<script src="../shell/assets/dotmatrix.js"></script>
+<script src="../shell/assets/mockup.js"></script>
+</head>
+<body>
+<div class="doc">
+  <header>
+    <span data-logo="lg"></span>
+    <h1 style="margin-top: 24px">By hand: transactions and the plan</h1>
+    <p class="lead">Mockups for issue #26: write, edit and delete a transaction, and the fixed and variable items of the month's plan. On phone and desktop, in English and Brazilian Portuguese. No app code.</p>
+    <p class="small muted" style="margin-top: 12px">The pages work: add, change, delete and undo, and the figures follow, with the rules of spec 04 and the December of the approved month. A reload starts over. Open a page on a wide window for the desktop layout. The pill on each page switches the theme, the notes and the language; on a phone it hides while a form is open.</p>
+  </header>
+
+  <section>
+    <h2>Transactions</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>The list, with “+”</b><p>Start here to try the whole flow. A pen marks what was written by hand.</p><nav><a href="transactions.html?lang=en">English</a><a href="transactions.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>New transaction</b><p>Amount, description, envelope, date, account, and what it changes in the month.</p><nav><a href="new.html?lang=en">English</a><a href="new.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>New: fields to fix</b><p>A sign in the amount, no description, a day that hasn't come.</p><nav><a href="errors.html?lang=en">English</a><a href="errors.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>New: the server didn't answer</b><p>Nothing typed is lost; the button tries again.</p><nav><a href="failed.html?lang=en">English</a><a href="failed.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>One written by hand</b><p>Its fields, its history, Edit and Delete.</p><nav><a href="transaction.html?lang=en">English</a><a href="transaction.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Edit</b><p>The same form, filled in. Parking goes from €6.50 to €8.50.</p><nav><a href="edit.html?lang=en">English</a><a href="edit.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Delete</b><p>Says what the month becomes. It can be undone, or brought back later.</p><nav><a href="delete.html?lang=en">English</a><a href="delete.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>One from the bank</b><p>No edit or delete, and why. It can be ignored.</p><nav><a href="imported.html?lang=en">English</a><a href="imported.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>No account kept by hand</b><p>No “+”: one line leads to creating the account.</p><nav><a href="no-account.html?lang=en">English</a><a href="no-account.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>New account by hand</b><p>Added to the issue: without it there is nowhere to write a transaction.</p><nav><a href="account.html?lang=en">English</a><a href="account.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>The plan of the month</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>The plan</b><p>Fixed items and envelopes, how each one stands, and what the plan leaves.</p><nav><a href="plan.html?lang=en">English</a><a href="plan.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>New item</b><p>Fixed or variable, amount, usual day, and the month it applies from.</p><nav><a href="plan-new.html?lang=en">English</a><a href="plan-new.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>New item: fields to fix</b><p>A repeated name, no amount, day 32.</p><nav><a href="plan-errors.html?lang=en">English</a><a href="plan-errors.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Edit an item</b><p>Groceries goes from €400 to €450, from December or from January.</p><nav><a href="plan-edit.html?lang=en">English</a><a href="plan-edit.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Delete an item</b><p>From which month it ends, what becomes of its payments, or skip it this month.</p><nav><a href="plan-delete.html?lang=en">English</a><a href="plan-delete.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>No plan yet</b><p>Where to start.</p><nav><a href="plan-empty.html?lang=en">English</a><a href="plan-empty.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>What is decided here</h2>
+    <ul class="mo-q">
+      <li><b>One pattern for every form.</b> Phone: a bottom sheet, with the buttons always in reach. Tablet: the same sheet as a centred dialog. Desktop: the panel beside the list, as in the month.</li>
+      <li><b>The form says what it changes.</b> While you type, it shows the envelope and Free now before and after. A purchase inside an envelope leaves Free now as it is, and the form says why.</li>
+      <li><b>Money out or in is a choice, not a sign.</b> The amount is always typed as a positive number, with a comma or a point. It starts on money out.</li>
+      <li><b>Edit, as the person sees it.</b> Spec 02 says a transaction is never edited: it is voided and written again. The screen says Edit and Delete, and the history shows each change. Nothing is lost.</li>
+      <li><b>Only accounts kept by hand.</b> Synced accounts aren't offered (spec 02). A transaction from the bank explains why it can't be edited, and offers Ignore.</li>
+      <li><b>A withdrawal isn't income.</b> Both directions offer “another account of mine”, so cash taken from the bank doesn't count twice.</li>
+      <li><b>Only days that have come.</b> What is still to come belongs in the plan.</li>
+      <li><b>The plan opens from the month.</b> The Fixed and Variable lines get “Edit the plan”. It isn't a sixth place in the navigation.</li>
+      <li><b>A plan change applies from a month on</b>: this one (the default) or the next. Closed months keep their plan (spec 01). Deleting an item that already has payments starts on “next month”, so they don't turn into unplanned spending by accident.</li>
+      <li><b>Undo instead of more questions.</b> Every change can be undone from the message that confirms it. Deleting asks first, as does closing a form with something typed.</li>
+      <li><b>Titles without accents.</b> The dot matrix has no accented letters, so “Transações” is drawn as TRANSACOES, as the app already does. Screen readers get the real word.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Open questions</h2>
+    <ol class="mo-q">
+      <li><b>Category and envelope: one field or two?</b> The issue asks for “category/envelope”. The app has no categories yet, so the form has one field, with the plan's items. Proposed: keep one field, and let the category come from the envelope when categories exist.</li>
+      <li><b>By hand on a synced account?</b> Spec 02 leaves it open. Proposed: no, as here. Otherwise the same purchase counts twice when the bank reports it.</li>
+      <li><b>A change for this month only?</b> For example, more groceries in December and the usual amount in January. The specs only have “from a month on” and “skip”. Proposed: leave it out of the first version.</li>
+      <li><b>Can an item change between fixed and variable?</b> The API doesn't allow it. Proposed: no; delete it and add the other.</li>
+      <li><b>Savings and expected income.</b> The issue asks for fixed and variable, so the plan shows savings only as a figure. Should the same form get them, here or in a later issue?</li>
+      <li><b>“+” on the month too?</b> Proposed: only on Transactions for now, so the month stays a place to read.</li>
+      <li><b>Opening balance of an account by hand.</b> Not in the form, because the API has no field for it. Is a balance needed for cash?</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Other screens</h2>
+    <ul class="linklist">
+      <li><a href="../month/index.html">The month: the cascade <span>approved design, issue #5</span></a></li>
+      <li><a href="../shell/index.html">Identity, navigation and sign-in <span>approved design, issue #3</span></a></li>
+    </ul>
+  </section>
+</div>
+</body>
+</html>
