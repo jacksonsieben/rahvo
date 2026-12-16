@@ -1,4 +1,4 @@
-//! Accounts and signing in (issue #4).
+//! Accounts and signing in (issues #4 and #19).
 //!
 //! | Route | Who | What |
 //! |---|---|---|
@@ -6,20 +6,21 @@
 //! | `POST /api/setup` | anyone with the setup code | creates the first account, the admin, and signs in |
 //! | `POST /api/sign-up` | anyone, if `RAHVO_SIGN_UP=open` | creates an account and signs in |
 //! | `POST /api/session` | anyone | signs in with an email and a password |
+//! | `GET /api/oauth/{provider}/start`, `…/callback` | anyone | signs in with Google, GitHub or an OpenID Connect provider ([`oauth`]) |
 //! | `DELETE /api/session` | signed in | signs out this device |
 //! | `GET /api/me` | signed in | who is signed in |
 //! | `PATCH /api/me` | signed in | changes their name |
 //! | `PUT /api/me/password` | signed in | changes their password and signs out their other devices |
 //! | `POST /api/users` | the admin | adds a person |
 //!
-//! A person is a row of `users`; how they sign in is an `identities` row. A
-//! password is the only kind today; signing in with Google or GitHub (issue #19)
-//! adds a provider and a route that ends in [`session::start`], nothing else.
+//! A person is a row of `users`; how they sign in is an `identities` row: a
+//! password, or an account at a provider. Both end in [`session::start`].
 //!
 //! Every account comes to exist through [`create_account`], whoever creates
-//! it, so what a new account gets (later, a plan or a trial) is added there
+//! it (a provider never does), so what a new account gets (later, a plan or a trial) is added there
 //! once. Data hangs off `users.id`, which never changes.
 
+pub mod oauth;
 mod password;
 pub mod session;
 pub mod setup;
@@ -55,6 +56,7 @@ pub(crate) fn public() -> Router<AppState> {
         .route("/api/setup", get(setup_status).post(create_first_account))
         .route("/api/session", post(sign_in))
         .route("/api/sign-up", post(sign_up))
+        .merge(oauth::routes())
 }
 
 /// The routes that need a session: [`session::require_session`] answers 401
@@ -75,6 +77,7 @@ async fn setup_status(State(state): State<AppState>) -> Result<Json<SetupStatus>
     Ok(Json(SetupStatus {
         needed: setup::needed(&state.pool).await?,
         sign_up_open: state.sign_up == SignUp::Open,
+        providers: state.providers.offered(),
     }))
 }
 
@@ -113,7 +116,8 @@ async fn create_first_account(
     if !empty {
         return Err(setup_done());
     }
-    let id = create_account(&mut tx, &name, &email, Role::Admin, &hash).await?;
+    let email = Email::Given(&email);
+    let id = create_account(&mut tx, &name, email, Role::Admin, &hash).await?;
     tx.commit().await?;
     state.setup.clear();
     state.throttle.succeeded(SETUP_KEY);
@@ -181,7 +185,8 @@ async fn sign_up(
     let hash = password::hash(body.password).await?;
 
     let mut tx = state.pool.begin().await?;
-    let id = create_account(&mut tx, &name, &email, Role::Member, &hash).await?;
+    let email = Email::Unconfirmed(&email);
+    let id = create_account(&mut tx, &name, email, Role::Member, &hash).await?;
     tx.commit().await?;
     signed_in(&state.pool, id, &headers, StatusCode::CREATED).await
 }
@@ -200,7 +205,8 @@ async fn sign_out(
 }
 
 async fn me(State(state): State<AppState>, user: CurrentUser) -> Result<Json<Me>, ApiError> {
-    Ok(Json(load_me(&state.pool, user.id).await?))
+    let signed_in_with = session::signed_in_with(&state.pool, user).await?;
+    Ok(Json(load_me(&state.pool, user.id, signed_in_with).await?))
 }
 
 async fn update_profile(
@@ -214,7 +220,7 @@ async fn update_profile(
         .bind(&name)
         .execute(&state.pool)
         .await?;
-    Ok(Json(load_me(&state.pool, user.id).await?))
+    me(State(state), user).await
 }
 
 /// Takes the current password too, so an unlocked device left alone is not
@@ -274,7 +280,8 @@ async fn add_user(
     let hash = password::hash(body.password).await?;
 
     let mut tx = state.pool.begin().await?;
-    let id = create_account(&mut tx, &name, &email, Role::Member, &hash).await?;
+    let given = Email::Given(&email);
+    let id = create_account(&mut tx, &name, given, Role::Member, &hash).await?;
     tx.commit().await?;
     Ok((
         StatusCode::CREATED,
@@ -295,23 +302,40 @@ enum Role {
     Member,
 }
 
+/// The email of a new account, and whether a provider that confirms it may open
+/// the account (`users.email_trusted`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Email<'a> {
+    /// From whoever runs the server: it may.
+    Given(&'a str),
+    /// Typed by somebody signing up. Rahvo doesn't check that it is theirs, so
+    /// it may not: the email's owner would end up in a stranger's account.
+    Unconfirmed(&'a str),
+}
+
 /// A new account: the user and their password, in the caller's transaction.
 /// The one way an account comes to exist (setup, the admin, sign-up). An email
 /// already taken is 409 `email_taken`.
 async fn create_account(
     tx: &mut Transaction<'_, Postgres>,
     name: &str,
-    email: &str,
+    email: Email<'_>,
     role: Role,
     hash: &str,
 ) -> Result<Uuid, ApiError> {
     let is_admin = role == Role::Admin;
+    let (email, email_trusted) = match email {
+        Email::Given(email) => (email, true),
+        Email::Unconfirmed(email) => (email, false),
+    };
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO users (name, email, is_admin) VALUES ($1, $2, $3) RETURNING id",
+        "INSERT INTO users (name, email, is_admin, email_trusted)
+         VALUES ($1, $2, $3, $4) RETURNING id",
     )
     .bind(name)
     .bind(email)
     .bind(is_admin)
+    .bind(email_trusted)
     .fetch_one(&mut **tx)
     .await
     .map_err(|error| match &error {
@@ -331,7 +355,11 @@ async fn create_account(
     Ok(id)
 }
 
-async fn load_me(pool: &PgPool, user_id: Uuid) -> Result<Me, ApiError> {
+async fn load_me(
+    pool: &PgPool,
+    user_id: Uuid,
+    signed_in_with: Option<String>,
+) -> Result<Me, ApiError> {
     let (id, name, email, is_admin): (Uuid, String, Option<String>, bool) =
         sqlx::query_as("SELECT id, name, email, is_admin FROM users WHERE id = $1")
             .bind(user_id)
@@ -343,10 +371,11 @@ async fn load_me(pool: &PgPool, user_id: Uuid) -> Result<Me, ApiError> {
         name,
         email,
         is_admin,
+        signed_in_with,
     })
 }
 
-/// Starts a session: the user as the body, the cookie in `Set-Cookie`, or for
+/// Starts a session after a password: the user as the body, the cookie in `Set-Cookie`, or for
 /// one of Rahvo's apps that asks for it the token in [`session::TOKEN_HEADER`].
 async fn signed_in(
     pool: &PgPool,
@@ -354,8 +383,8 @@ async fn signed_in(
     headers: &HeaderMap,
     status: StatusCode,
 ) -> Result<Response, ApiError> {
-    let token = session::start(pool, user_id).await?;
-    let me = load_me(pool, user_id).await?;
+    let token = session::start(pool, user_id, None).await?;
+    let me = load_me(pool, user_id, None).await?;
     let header = if session::wants_token(headers) {
         (
             HeaderName::from_static(session::TOKEN_HEADER),

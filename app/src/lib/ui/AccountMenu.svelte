@@ -40,7 +40,11 @@
       <span class="avatar account__avatar" aria-hidden="true">{me.initials}</span>
       <span>
         <b class="d-block" id="account-title">{me.name}</b>
-        <span class="small muted d-block">{t('account.signed_in_with_password')}</span>
+        <span class="small muted d-block">
+          {me.signed_in_with
+            ? t('account.signed_in_with', { provider: me.signed_in_with })
+            : t('account.signed_in_with_password')}
+        </span>
       </span>
     </div>
   {/snippet}

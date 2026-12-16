@@ -76,14 +76,14 @@ async fn an_empty_server_needs_setup_and_then_does_not(pool: PgPool) {
     assert_eq!(answer.status, StatusCode::OK);
     assert_eq!(
         answer.body,
-        json!({ "needed": true, "sign_up_open": false })
+        json!({ "needed": true, "sign_up_open": false, "providers": [] })
     );
 
     admin(&app).await;
     let answer = call(&app, Method::GET, "/api/setup", None, None).await;
     assert_eq!(
         answer.body,
-        json!({ "needed": false, "sign_up_open": false })
+        json!({ "needed": false, "sign_up_open": false, "providers": [] })
     );
 }
 
@@ -507,7 +507,7 @@ async fn with_sign_up_open_anyone_creates_an_account_and_is_signed_in(pool: PgPo
     let status = call(&app, Method::GET, "/api/setup", None, None).await;
     assert_eq!(
         status.body,
-        json!({ "needed": false, "sign_up_open": true })
+        json!({ "needed": false, "sign_up_open": true, "providers": [] })
     );
 
     let answer = call(&app, Method::POST, "/api/sign-up", None, Some(newcomer())).await;

@@ -8,4 +8,9 @@ export type Me = { id: string, name: string, email: string | null,
 /**
  * One or two letters for the avatar, from the name.
  */
-initials: string, is_admin: boolean, };
+initials: string, is_admin: boolean, 
+/**
+ * The provider this session was opened with (`Google`); null for a
+ * password.
+ */
+signed_in_with: string | null, };

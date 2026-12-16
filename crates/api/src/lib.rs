@@ -8,6 +8,7 @@ pub mod auth;
 pub mod config;
 pub mod error;
 mod health;
+pub mod https;
 mod json;
 pub mod web;
 
@@ -41,6 +42,8 @@ pub struct AppState {
     pub throttle: auth::throttle::Throttle,
     /// Whether people may create their own account.
     pub sign_up: config::SignUp,
+    /// The providers people may sign in with, besides their password.
+    pub providers: auth::oauth::Providers,
 }
 
 impl AppState {
@@ -52,12 +55,19 @@ impl AppState {
             setup: auth::setup::SetupCode::default(),
             throttle: auth::throttle::Throttle::default(),
             sign_up: config::SignUp::Closed,
+            providers: auth::oauth::Providers::default(),
         }
     }
 
     /// Lets people create their own account, or not (the default).
     pub fn with_sign_up(mut self, sign_up: config::SignUp) -> Self {
         self.sign_up = sign_up;
+        self
+    }
+
+    /// Lets people sign in with these providers (none by default).
+    pub fn with_providers(mut self, providers: auth::oauth::Providers) -> Self {
+        self.providers = providers;
         self
     }
 
@@ -71,9 +81,9 @@ impl AppState {
 /// The API's routes, then the app's files when `state.web_dir` is set (see
 /// [`web`]). Anything else answers a JSON error (see [`ApiError`]).
 ///
-/// Only `/health`, `/api/setup`, signing in and signing up are public; every other route
-/// needs a session (see [`auth`]). Rahvo's own apps may call it from their
-/// origins (see [`cors`]).
+/// Only `/health`, `/api/setup`, signing in (`/api/session`, `/api/oauth/…`) and
+/// signing up are public; every other route needs a session (see [`auth`]).
+/// Rahvo's own apps may call it from their origins (see [`cors`]).
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health::health))

@@ -5,6 +5,7 @@ import type { PasswordChange } from './generated/PasswordChange';
 import type { ProfileUpdate } from './generated/ProfileUpdate';
 import type { SetupRequest } from './generated/SetupRequest';
 import type { SetupStatus } from './generated/SetupStatus';
+import type { SignInProvider } from './generated/SignInProvider';
 import type { SignInRequest } from './generated/SignInRequest';
 import type { SignUpRequest } from './generated/SignUpRequest';
 import type { TokenStore } from '../server';
@@ -16,6 +17,7 @@ export type {
   ProfileUpdate,
   SetupRequest,
   SetupStatus,
+  SignInProvider,
   SignInRequest,
   SignUpRequest,
 };
@@ -91,7 +93,7 @@ export class Api {
     return this.json('GET', '/health');
   }
 
-  /** Whether the server needs its first account, and whether sign-up is open. */
+  /** Whether the server needs its first account, and how people get in. */
   setupStatus(): Promise<SetupStatus> {
     return this.json('GET', '/api/setup');
   }
@@ -103,6 +105,14 @@ export class Api {
 
   signIn(body: SignInRequest): Promise<Me> {
     return this.json('POST', '/api/session', body);
+  }
+
+  /**
+   * Where the browser goes to sign in with a provider: a page to open, not a
+   * call. It comes back to `/`, or to `/sign-in?error=<code>&provider=<id>`.
+   */
+  providerUrl(provider: SignInProvider): string {
+    return `${this.baseUrl}/api/oauth/${encodeURIComponent(provider.id)}/start`;
   }
 
   /** Creates an account and signs it in; only when the server has sign-up open. */

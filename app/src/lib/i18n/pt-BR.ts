@@ -25,6 +25,7 @@ export const ptBR: Messages = {
 
   'account.menu': 'Conta e ajustes · {name}',
   'account.signed_in_with_password': 'Entrou com e-mail e senha',
+  'account.signed_in_with': 'Entrou com {provider}',
   'account.yours': 'Sua conta',
   'account.yours_text': 'Nome, e-mail, senha',
   'account.settings_text': 'Tema, idioma, moeda',
@@ -68,6 +69,8 @@ export const ptBR: Messages = {
   'sign_in.forgot': 'Esqueceu a senha? Peça a quem cuida deste servidor para redefini-la.',
   'sign_in.no_account': 'Ainda não tem conta?',
   'sign_in.sign_up': 'Criar uma conta',
+  'sign_in.or': 'ou',
+  'sign_in.with': 'Continuar com {provider}',
 
   'setup.title': 'Boas-vindas ao Rahvo',
   'setup.title_short': 'Boas-vindas',
@@ -100,6 +103,17 @@ export const ptBR: Messages = {
     'Este servidor ainda não tem conta: crie a primeira com o código de instalação.',
   'error.password_wrong': 'A senha atual está errada.',
   'error.unauthorized': 'Sua sessão terminou. Recarregue o Rahvo e entre de novo.',
+  'error.oauth_no_account':
+    'Nenhuma conta neste servidor usa o e-mail da sua conta {provider}. Peça a quem cuida do servidor para adicionar você.',
+  'error.oauth_email_unconfirmed':
+    '{provider} não diz que seu e-mail está confirmado. Confirme lá e tente de novo.',
+  'error.oauth_account_unconfirmed':
+    'A conta com este e-mail foi criada com uma senha. Entre com a senha.',
+  'error.oauth_other_linked':
+    'Sua conta aqui já está ligada a outra conta {provider}. Use aquela, ou sua senha.',
+  'error.oauth_cancelled': 'Você não terminou de entrar com {provider}.',
+  'error.oauth_expired': 'Entrar com {provider} demorou demais. Tente de novo.',
+  'error.oauth_failed': 'Não deu para entrar com {provider}. Tente de novo, ou use sua senha.',
   'error.generic': 'Algo deu errado. Tente de novo.',
 
   'month.period': '1–{last} {month} · mês do calendário',

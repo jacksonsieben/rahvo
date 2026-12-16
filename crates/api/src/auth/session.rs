@@ -96,8 +96,13 @@ async fn find(pool: &PgPool, token: &str) -> Result<Option<CurrentUser>, sqlx::E
 }
 
 /// Starts a session for `user_id` and returns its token, for the cookie. Drops
-/// the user's sessions that have ended on the way.
-pub(crate) async fn start(pool: &PgPool, user_id: Uuid) -> Result<String, ApiError> {
+/// the user's sessions that have ended on the way. `signed_in_with` is the
+/// provider's name, or `None` for a password.
+pub(crate) async fn start(
+    pool: &PgPool,
+    user_id: Uuid,
+    signed_in_with: Option<&str>,
+) -> Result<String, ApiError> {
     let mut bytes = [0u8; 32];
     OsRng.fill_bytes(&mut bytes);
     let token = URL_SAFE_NO_PAD.encode(bytes);
@@ -107,15 +112,28 @@ pub(crate) async fn start(pool: &PgPool, user_id: Uuid) -> Result<String, ApiErr
         .execute(pool)
         .await?;
     sqlx::query(
-        "INSERT INTO sessions (user_id, token_hash, expires_at)
-         VALUES ($1, $2, now() + make_interval(days => $3))",
+        "INSERT INTO sessions (user_id, token_hash, expires_at, signed_in_with)
+         VALUES ($1, $2, now() + make_interval(days => $3), $4)",
     )
     .bind(user_id)
     .bind(token_hash(&token))
     .bind(SESSION_DAYS)
+    .bind(signed_in_with)
     .execute(pool)
     .await?;
     Ok(token)
+}
+
+/// The provider this session was opened with, or `None` for a password.
+pub(crate) async fn signed_in_with(
+    pool: &PgPool,
+    user: CurrentUser,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT signed_in_with FROM sessions WHERE id = $1 AND user_id = $2")
+        .bind(user.session_id)
+        .bind(user.id)
+        .fetch_one(pool)
+        .await
 }
 
 /// Ends one session of the signed-in user.
@@ -149,7 +167,7 @@ fn token_hash(token: &str) -> Vec<u8> {
 /// The session token: `Authorization: Bearer` (the apps), else the `Cookie`
 /// headers (the web).
 pub(crate) fn token_in(headers: &HeaderMap) -> Option<&str> {
-    bearer_in(headers).or_else(|| cookie_in(headers))
+    bearer_in(headers).or_else(|| cookie_in(headers, COOKIE))
 }
 
 fn bearer_in(headers: &HeaderMap) -> Option<&str> {
@@ -159,14 +177,15 @@ fn bearer_in(headers: &HeaderMap) -> Option<&str> {
     (scheme.eq_ignore_ascii_case("bearer") && !token.is_empty()).then_some(token)
 }
 
-fn cookie_in(headers: &HeaderMap) -> Option<&str> {
+/// The value of the cookie `cookie`, unless it is empty.
+pub(super) fn cookie_in<'a>(headers: &'a HeaderMap, cookie: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(name, value)| *name == COOKIE && !value.is_empty())
+        .find(|(name, value)| *name == cookie && !value.is_empty())
         .map(|(_, value)| value)
 }
 
@@ -184,22 +203,29 @@ pub(crate) fn wants_token(headers: &HeaderMap) -> bool {
 /// network still works.
 pub(crate) fn set_cookie(token: &str, headers: &HeaderMap) -> HeaderValue {
     let max_age = i64::from(SESSION_DAYS) * 24 * 60 * 60;
-    cookie(&format!("{COOKIE}={token}; Max-Age={max_age}"), headers)
+    cookie(
+        &format!("{COOKIE}={token}; Max-Age={max_age}"),
+        "/",
+        headers,
+    )
 }
 
 /// The `Set-Cookie` that removes the session cookie.
 pub(crate) fn clear_cookie(headers: &HeaderMap) -> HeaderValue {
-    cookie(&format!("{COOKIE}=; Max-Age=0"), headers)
+    cookie(&format!("{COOKIE}=; Max-Age=0"), "/", headers)
 }
 
-fn cookie(start: &str, headers: &HeaderMap) -> HeaderValue {
+/// `start` (the name, value and age) with what every cookie of Rahvo has.
+pub(super) fn cookie(start: &str, path: &str, headers: &HeaderMap) -> HeaderValue {
     let secure = if is_https(headers) { "; Secure" } else { "" };
-    HeaderValue::from_str(&format!("{start}; Path=/; HttpOnly; SameSite=Lax{secure}"))
-        .expect("a cookie of URL-safe characters is a valid header")
+    HeaderValue::from_str(&format!(
+        "{start}; Path={path}; HttpOnly; SameSite=Lax{secure}"
+    ))
+    .expect("a cookie of URL-safe characters is a valid header")
 }
 
 /// Whether the request reached the proxy in front of Rahvo over HTTPS.
-fn is_https(headers: &HeaderMap) -> bool {
+pub(super) fn is_https(headers: &HeaderMap) -> bool {
     let forwarded_proto = headers
         .get("x-forwarded-proto")
         .and_then(|value| value.to_str().ok())

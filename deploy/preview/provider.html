@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Example ID (preview)</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+      main {
+        max-width: 400px;
+        margin: 0 auto;
+        padding: 48px 16px;
+      }
+      button {
+        display: block;
+        width: 100%;
+        margin: 0 0 12px;
+        padding: 12px 16px;
+        border: 1px solid #8888;
+        border-radius: 12px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      small {
+        display: block;
+        opacity: 0.75;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- The sign-in page of the preview's pretend provider: see
+         crates/api/examples/preview_provider.rs. Only in the preview image. -->
+    <main>
+      <h1>Example ID</h1>
+      <p>A pretend provider, only in Rahvo’s preview. Who are you?</p>
+      <div id="people"></div>
+      <noscript>This page needs JavaScript.</noscript>
+    </main>
+    <script>
+      const query = new URLSearchParams(location.search);
+
+      const PEOPLE = [
+        {
+          title: 'Alex, alex@example.com',
+          text: 'Has an account in this Rahvo',
+          claims: { sub: 'alex-1', email: 'alex@example.com', email_verified: true },
+        },
+        {
+          title: 'Another Example ID of Alex',
+          text: 'Same email, another id: refused once the first one is linked',
+          claims: { sub: 'alex-2', email: 'alex@example.com', email_verified: true },
+        },
+        {
+          title: 'Mia, mia@example.com',
+          text: 'Has no account in this Rahvo',
+          claims: { sub: 'mia-1', email: 'mia@example.com', email_verified: true },
+        },
+        {
+          title: 'Somebody who typed alex@example.com',
+          text: 'The email was never confirmed',
+          claims: { sub: 'eve-1', email: 'alex@example.com', email_verified: false },
+        },
+        { title: 'Cancel', text: 'Go back without signing in' },
+      ];
+
+      /** Always this Rahvo, whatever `redirect_uri` says. */
+      function back(answer) {
+        const url = new URL('/api/oauth/oidc/callback', location.origin);
+        url.search = new URLSearchParams({ ...answer, state: query.get('state') ?? '' });
+        location.assign(url);
+      }
+
+      /** What preview_provider.rs reads: base64url JSON. */
+      function codeFor(claims) {
+        const code = {
+          challenge: query.get('code_challenge'),
+          claims: { ...claims, nonce: query.get('nonce') },
+        };
+        return btoa(JSON.stringify(code))
+          .replaceAll('+', '-')
+          .replaceAll('/', '_')
+          .replaceAll('=', '');
+      }
+
+      for (const { title, text, claims } of PEOPLE) {
+        const button = document.createElement('button');
+        const small = document.createElement('small');
+        small.textContent = text;
+        button.append(title, small);
+        button.addEventListener('click', () =>
+          back(claims ? { code: codeFor(claims) } : { error: 'access_denied' }),
+        );
+        document.getElementById('people').append(button);
+      }
+    </script>
+  </body>
+</html>
