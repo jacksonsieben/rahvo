@@ -3,7 +3,7 @@
 /**
  * Body of `PUT /api/me/password`: a person changes their own password.
  */
-export type PasswordChange = {
+export type PasswordChange = { 
 /**
  * The password they sign in with now.
  */
