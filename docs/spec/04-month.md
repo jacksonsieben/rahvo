@@ -66,16 +66,20 @@ For every plan item in the period, Rahvo compares **planned** with **actual**
 
 | Item type | While the period is open | At close |
 |---|---|---|
-| `fixed` | Planned until paid; once paid, the actual amount | Actual (unpaid fixed items are flagged) |
-| `saving` | Planned until done; once done, the actual amount | Actual |
-| `variable` | `max(planned, actual)`: spending under the envelope is still reserved, spending over it is overrun | Actual: what was not spent returns to free |
+| `fixed` | Planned until paid; once paid, `min(planned, actual)` | `min(planned, actual)`; one never paid counts 0 and is flagged |
+| `saving` | Planned until done; once done, `min(planned, actual)` | `min(planned, actual)` |
+| `variable` | Planned: spending under the envelope is still reserved | `min(planned, actual)`: what was not spent returns to free |
 | `expected_income` | Not counted until it arrives | Actual |
 
-- **Overrun** is the part of any item's actual above its planned amount.
+- **Overrun** is the part of any item's actual above its planned amount. An item
+  counts at most its planned amount on its own line and the excess only here, so
+  nothing is subtracted twice.
+- An item the user **skips** for a period reserves nothing in it and is not
+  flagged.
 - **Unplanned** is every `expense` not linked to a plan item.
 - **Refunds** reduce the line their transaction belongs to.
 - **Transfers** count nowhere, except `saving` flows, which fill saving items
-  (a saving transfer linked to no item still counts as saving, on its own line).
+  (a saving transfer linked to no item still counts on the Saving line).
 - **Free now** can be negative. That is the point: it says the month is over
   budget, by how much.
 
@@ -102,7 +106,8 @@ next period.
 ## Signals
 
 - **Heavier than usual.** Unplanned + overrun compared with the median of the
-  last 6 periods; shown when clearly above it.
+  last 6 periods at the same day; shown when it is more than 1.5 times that and
+  at least 50.00 above it, and only once 3 periods have closed.
 - **Fixed item missing.** A fixed item whose usual due day has passed with no
   linked transaction.
 - **Salary late.** As above.
@@ -113,3 +118,5 @@ next period.
   once goals exist.
 - Default currency for the cascade when accounts hold several currencies
   (assumed: the main income's currency, others converted at the booked rate).
+  Until there are rates, the cascade is in the main income's currency (without
+  one, the most common) and says how many transactions in others it left out.
