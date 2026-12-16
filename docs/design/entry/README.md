@@ -11,6 +11,9 @@ Open [`index.html`](index.html) in a browser. It links to every state in
 English and in Brazilian Portuguese, and lists the decisions and the open
 questions.
 
+Follow-up: categories will exist, for traceability and statistics. Until they
+have their own design, the form has one field, the envelope or plan item.
+
 | Page | State |
 |---|---|
 | `transactions.html` | The list, with "+": start here to try the whole flow |
@@ -22,7 +25,9 @@ questions.
 | `delete.html` | Deleting it |
 | `imported.html` | A transaction from the bank: no edit or delete |
 | `no-account.html` | No account kept by hand yet: no "+" |
-| `account.html` | New account by hand (an addition to the issue) |
+| `accounts.html` | The accounts: bank connections, and the list of those kept by hand (an addition to the issue) |
+| `account.html` | New account by hand |
+| `accounts-empty.html` | No account kept by hand yet |
 | `plan.html` | The plan of the month |
 | `plan-new.html` | New plan item |
 | `plan-errors.html` | New plan item, with fields to fix |

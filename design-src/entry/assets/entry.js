@@ -19,10 +19,10 @@
   function swap(list, old, next) { return list.map(function (z) { return z === old ? next : z; }); }
   function now() { return compute(TXS, ITEMS); }
 
-  var view, start, main, aside, sheet, ui = { mode: null }, query = "", showGone = false, undo = null, made = null;
+  var view, start, main, aside, sheet, ui = { mode: null }, query = "", showGone = false, undo = null, made = [];
   var wide = window.matchMedia("(min-width: 1100px)");
   /* A server with no account kept by hand: nothing can be written by hand yet */
-  function noHand() { return start === "no-account"; }
+  function noHand() { return start === "no-account" || start === "accounts-empty"; }
 
   /* ------------------------------------------------------------ fragments */
   function mark(shape, fill) {
@@ -138,7 +138,7 @@
   function transactionsHTML() {
     return '<div class="field__control"><input class="input en-search" id="q" type="search" value="' + esc(query) + '" placeholder="' + t("Search description or amount", "Buscar descrição ou valor") + '" aria-label="' + t("Search transactions", "Buscar transações") + '">' +
       '<span class="icon-btn" style="left:0;right:auto;pointer-events:none">' + window.rahvoIcon("search") + "</span></div>" +
-      (noHand() ? '<p class="en-foot">' + t("Paid in cash, or with something no bank connection reaches?", "Pagou em dinheiro, ou com algo que nenhuma conexão alcança?") + ' <a href="account.html">' + t("Keep an account by hand", "Mantenha uma conta à mão") + "</a></p>" : "") +
+      (noHand() ? '<p class="en-foot">' + t("Paid in cash, or with something no bank connection reaches?", "Pagou em dinheiro, ou com algo que nenhuma conexão alcança?") + ' <a href="accounts-empty.html">' + t("Keep an account by hand", "Mantenha uma conta à mão") + "</a></p>" : "") +
       '<section class="en-days" id="list" aria-label="' + t("Transactions", "Transações") + '">' + listHTML() + "</section>";
   }
 
@@ -179,11 +179,15 @@
   /* ---------------------------------------------- screen: the accounts */
   function accountsHTML() {
     function line(lead, title, meta, trail) { return '<li class="lrow"><span class="lrow__lead">' + lead + '</span><span class="lrow__body"><span class="lrow__title d-block">' + title + '</span><span class="lrow__meta d-block">' + meta + '</span></span><span class="lrow__trail">' + trail + "</span></li>"; }
+    var hand = (noHand() ? [] : E.ACCOUNTS.filter(function (a) { return a.hand; })).concat(made);
     return '<section><div class="section-title"><h2>' + t("Bank connections", "Conexões com bancos") + '</h2></div><div class="card card--flush"><ul class="list">' +
       line("BK", t("Your bank", "Seu banco"), t("2 accounts · synced 5 min ago", "2 contas · sincronizado há 5 min"), '<span class="chip chip--ok">' + t("Active", "Ativa") + "</span>") + "</ul></div></section>" +
       '<section><div class="section-title"><h2>' + t("Kept by hand", "Mantidas à mão") + '</h2></div><div class="card card--flush"><ul class="list">' +
-      (made ? line(PEN.replace("<svg", '<svg style="width:18px;height:18px"'), esc(made), t("No transactions yet", "Nenhuma transação ainda"), '<a class="mo-act" href="new.html">' + t("Write one", "Lançar uma") + "</a>") : "") +
-      row('data-do="new-account"', PLUS, t("Add an account by hand", "Adicionar uma conta à mão"), t("Cash, a meal card: what no bank connection reaches", "Dinheiro, vale-refeição: o que nenhuma conexão alcança")) + "</ul></div></section>";
+      (hand.length ? hand.map(function (a) {
+        var l = TXS.filter(function (x) { return x.acc === a.id && !x.gone; }), last = l.reduce(function (m, x) { return x.date > m ? x.date : m; }, "");
+        return line(mark("square"), esc(a.name), l.length ? l.length + (l.length === 1 ? t(" transaction", " transação") : t(" transactions", " transações")) + " · " + t("last on ", "última em ") + day(last) : t("No transactions yet", "Nenhuma transação ainda"),
+          l.length ? "" : '<a class="mo-act" href="new.html">' + t("Write one", "Lançar uma") + "</a>");
+      }).join("") : '<li class="lrow"><span class="lrow__body en-foot">' + t("None yet. Add one for what no bank connection reaches: cash, a meal card.", "Nenhuma ainda. Adicione uma para o que nenhuma conexão alcança: dinheiro, vale-refeição.") + "</span></li>") + "</ul></div></section>";
   }
 
   /* ------------------------------------------- panel: the transaction */
@@ -295,7 +299,7 @@
   function accountForm() {
     var d = ui.d, e = ui.err || {};
     return '<form class="en-form" novalidate>' + head(t("Kept by hand", "Mantida à mão"), t("New account", "Nova conta")) +
-      field("name", t("Name", "Nome"), input("name", d.name, e.name, ' maxlength="80" autocomplete="off" placeholder="' + t("Cash", "Dinheiro") + '"'), "", e.name) +
+      field("name", t("Name", "Nome"), input("name", d.name, e.name, ' maxlength="80" autocomplete="off" placeholder="' + t("Wallet", "Carteira") + '"'), "", e.name) +
       seg("kind", d.kind, [["checking", t("Everyday", "Dia a dia")], ["savings", t("Savings", "Poupança")], ["investment", t("Invested", "Investida")]], t("Type", "Tipo")) +
       field("cur", t("Currency", "Moeda"), select("cur", "", "<option>EUR · €</option><option>BRL · R$</option><option>USD · US$</option>"), t("It can't change later.", "Não muda depois.")) +
       '<div class="banner">' + window.rahvoIcon("info") + "<span>" + t("If your bank can be connected, connect it instead: its transactions then come on their own.", "Se o seu banco pode ser conectado, conecte-o: assim as transações chegam sozinhas.") + "</span></div>" +
@@ -306,7 +310,7 @@
   var PANELS = { "new-tx": txForm, "edit-tx": txForm, "tx": txDetail, "delete-tx": txDelete, "new-item": itemForm, "edit-item": itemForm, "delete-item": itemDelete, "new-account": accountForm };
   function idle() {
     if (view === "plan") return planSum(now());
-    if (view === "accounts") return '<p class="small muted">' + t("Accounts you add by hand open here.", "As contas que você adiciona à mão abrem aqui.") + "</p>";
+    if (view === "accounts") return '<p class="small muted">' + t("The form for a new account opens here.", "O formulário de uma conta nova abre aqui.") + "</p>";
     if (noHand()) return '<p class="small muted">' + t("Choose a transaction to see it here.", "Escolha uma transação para vê-la aqui.") + "</p>";
     return '<p class="overline">' + t("Free now", "Livre agora") + '</p><p class="mo-detail__fig amount">' + eur(now().free) + '</p><p class="mo-detail__why" style="margin:0">' +
       t("Choose a transaction to see it here, or write one by hand.", "Escolha uma transação para vê-la aqui, ou lance uma à mão.") + "</p>";
@@ -396,7 +400,7 @@
       toast(t("Saved.", "Salva.") + free(), back);
       open("tx", y.id);
     } else if (ui.mode === "new-account") {
-      made = d.name;
+      made = made.concat([{ id: "a" + (++ids), name: d.name }]);
       toast(t("Account added.", "Conta adicionada."));
       shut();
     } else {
@@ -482,11 +486,12 @@
       t("A change applies from a month on. Closed months keep the plan they had, so their figures don't move.", "Uma mudança vale a partir de um mês. Os meses fechados mantêm o plano que tinham, então seus números não mudam."),
       t("Skip this month is for a fixed item that doesn't come once; Delete is for one that won't come any more.", "Pular neste mês é para um item fixo que não vem uma vez; Apagar é para o que não vem mais.")],
     accounts: [
+      t("Adding an account by hand sits at the top right, where “+” is on Transactions: an icon on the phone, a button with words from 720 px. “Kept by hand” is only the list of those accounts.", "Adicionar uma conta à mão fica em cima à direita, no lugar do “+” de Transações: um ícone no celular, um botão com texto a partir de 720 px. “Mantidas à mão” é só a lista dessas contas."),
       t("An addition to the issue: without an account kept by hand there is nowhere to write a transaction, and no form to create one was designed.", "Um acréscimo à issue: sem uma conta mantida à mão não há onde lançar uma transação, e não havia formulário desenhado para criar uma.")]
   };
   function frame() {
     var names = { month: t("Month", "Mês"), transactions: t("Transactions", "Transações"), review: t("Review", "Revisão"), accounts: t("Accounts", "Contas"), settings: t("Settings", "Ajustes") };
-    var to = { month: "../month/month.html", transactions: "transactions.html", review: "../shell/review.html", accounts: "account.html", settings: "../shell/settings.html" };
+    var to = { month: "../month/month.html", transactions: "transactions.html", review: "../shell/review.html", accounts: "accounts.html", settings: "../shell/settings.html" };
     var word = view === "plan" ? t("Plan", "Plano") : names[view], title = document.querySelector(".topbar__title");
     document.documentElement.lang = t("en", "pt-BR");
     document.title = "Rahvo · " + word;
@@ -500,9 +505,10 @@
     document.querySelector(".nav").setAttribute("aria-label", t("Main", "Principal"));
     document.querySelector(".nav__logo").setAttribute("href", to.month);
     document.querySelector(".topbar__settings").outerHTML = '<a class="mo-account" href="../month/calendar.html#account" aria-label="' + t("Account and settings · Alex", "Conta e ajustes · Alex") + '"><span class="avatar" aria-hidden="true">A</span></a>';
-    if (view === "transactions" && !noHand()) {
-      var label = t("New transaction", "Nova transação");
-      title.insertAdjacentHTML("afterend", '<span class="en-add"><button class="icon-btn" type="button" data-do="new" aria-label="' + label + '">' + PLUS + '</button><button class="btn" type="button" data-do="new">' + label + "</button></span>");
+    var label = view === "accounts" ? t("Add account by hand", "Adicionar conta à mão") : view === "transactions" && !noHand() ? t("New transaction", "Nova transação") : "";
+    if (label) {
+      var does = view === "accounts" ? "new-account" : "new";
+      title.insertAdjacentHTML("afterend", '<span class="en-add"><button class="icon-btn" type="button" data-do="' + does + '" aria-label="' + label + '">' + PLUS + '</button><button class="btn" type="button" data-do="' + does + '">' + label + "</button></span>");
     }
     if (view === "plan") title.insertAdjacentHTML("beforebegin", '<a class="icon-btn en-back" href="../month/month.html" aria-label="' + t("Back to the month", "Voltar ao mês") + '">' + window.rahvoIcon("back") + "</a>");
     document.querySelector(".mo-sub").textContent = { transactions: t("All accounts", "Todas as contas"), plan: t("December · 27 Nov – 26 Dec", "Dezembro · 27 nov – 26 dez"), accounts: t("Where your money is", "Onde está o seu dinheiro") }[view];

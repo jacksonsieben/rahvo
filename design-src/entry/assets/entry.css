@@ -19,7 +19,8 @@
 .en-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .en-row .lrow__lead svg, .en-add .icon-btn svg { width: auto; }
 .mo-account { text-decoration: none; }
-.en-row .lrow__meta { white-space: normal; }
+.en-row .lrow__meta, .content .lrow__meta { white-space: normal; }
+.mo-q li > p { margin-top: var(--s-2); }
 .en-hand { display: inline-block; vertical-align: -2px; margin-right: 5px; line-height: 0; }
 .en-hand svg { width: 13px; height: 13px; }
 .en-void .lrow__title, .en-void .amount { text-decoration: line-through; color: var(--ink-3); }
