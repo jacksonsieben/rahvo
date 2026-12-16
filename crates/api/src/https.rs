@@ -39,7 +39,11 @@ pub struct Client {
 impl Default for Client {
     fn default() -> Self {
         let roots: RootCertStore = webpki_roots::TLS_SERVER_ROOTS.iter().cloned().collect();
-        let config = ClientConfig::builder_with_provider(Arc::new(ring::default_provider()))
+        // Deprecated only for having no post-quantum key exchange. sqlx brings
+        // ring already; aws-lc-rs, which has it, would add a C library to the build.
+        #[allow(deprecated)]
+        let provider = ring::default_provider();
+        let config = ClientConfig::builder_with_provider(Arc::new(provider))
             .with_safe_default_protocol_versions()
             .expect("ring supports the default TLS versions")
             .with_root_certificates(roots)
