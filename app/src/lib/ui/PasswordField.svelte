@@ -8,18 +8,20 @@
     id,
     autocomplete,
     hint,
+    label = t('auth.password'),
   }: {
     value?: string;
     id: string;
     autocomplete: 'current-password' | 'new-password';
     hint?: string;
+    label?: string;
   } = $props();
 
   let shown = $state(false);
 </script>
 
 <div class="field">
-  <label class="field__label" for={id}>{t('auth.password')}</label>
+  <label class="field__label" for={id}>{label}</label>
   <div class="field__control">
     <input
       class="input input--with-btn"

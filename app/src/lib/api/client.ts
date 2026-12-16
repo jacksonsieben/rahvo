@@ -11,6 +11,8 @@ import type { MonthTransaction } from './generated/MonthTransaction';
 import type { MonthView } from './generated/MonthView';
 import type { PeriodStartRequest } from './generated/PeriodStartRequest';
 import type { PlanItemLinkRequest } from './generated/PlanItemLinkRequest';
+import type { PasswordChange } from './generated/PasswordChange';
+import type { ProfileUpdate } from './generated/ProfileUpdate';
 import type { SetupRequest } from './generated/SetupRequest';
 import type { SetupStatus } from './generated/SetupStatus';
 import type { SignInProvider } from './generated/SignInProvider';
@@ -18,7 +20,17 @@ import type { SignInRequest } from './generated/SignInRequest';
 import type { SignUpRequest } from './generated/SignUpRequest';
 import type { TokenStore } from '../server';
 
-export type { Health, Me, SetupRequest, SetupStatus, SignInProvider, SignInRequest, SignUpRequest };
+export type {
+  Health,
+  Me,
+  PasswordChange,
+  ProfileUpdate,
+  SetupRequest,
+  SetupStatus,
+  SignInProvider,
+  SignInRequest,
+  SignUpRequest,
+};
 export type { Carry, Cascade, ClosedPeriod, Month, MonthItem, MonthTransaction, MonthView };
 
 /** Base URL of the API. Empty means the page's own origin (the dev proxy). */
@@ -182,6 +194,15 @@ export class Api {
   async linkPlanItem(transactionId: string, planItemId: string): Promise<void> {
     const body: PlanItemLinkRequest = { plan_item_id: planItemId };
     await this.send('PUT', `/api/transactions/${transactionId}/plan-item`, body);
+  }
+
+  updateProfile(body: ProfileUpdate): Promise<Me> {
+    return this.json('PATCH', '/api/me', body);
+  }
+
+  /** Changes the password; signs out the person's other devices, not this one. */
+  async changePassword(body: PasswordChange): Promise<void> {
+    await this.send('PUT', '/api/me/password', body);
   }
 }
 

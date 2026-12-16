@@ -495,3 +495,14 @@ async fn a_provider_that_does_not_answer_leads_back(pool: PgPool) {
     let answer = call(&app, Method::GET, "/api/oauth/oidc/start", None, None).await;
     assert_refused(&answer, "oauth_failed", "oidc");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_new_name_keeps_how_the_session_was_opened(pool: PgPool) {
+    let app = server_with_alex(pool).await;
+    let cookie = sign_in(&app, "oidc", &alex()).await.session_cookie();
+    let body = json!({ "name": "Alex Lund" });
+    let answer = call(&app, Method::PATCH, "/api/me", Some(&cookie), Some(body)).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    assert_eq!(answer.body["name"], "Alex Lund");
+    assert_eq!(answer.body["signed_in_with"], "Home");
+}

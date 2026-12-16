@@ -53,6 +53,13 @@ function server(
         return me
           ? Response.json({ today: '2026-12-14', currency: 'EUR', month: null })
           : error(401, 'unauthorized');
+      case 'PATCH /api/me':
+        if (!body?.['name']?.trim()) return error(422, 'name_missing');
+        me = { ...ALEX, name: body['name'], initials: 'AL' };
+        return Response.json(me);
+      case 'PUT /api/me/password':
+        if (body?.['current'] !== 'a long passphrase') return error(403, 'password_wrong');
+        return new Response(null, { status: 204 });
       case 'GET /api/setup':
         return Response.json({
           needed,
@@ -83,7 +90,15 @@ function server(
 const TODAY = new Date(2026, 11, 14);
 
 function open(
-  path: '/' | '/accounts' | '/settings' | '/sign-up' | '/setup' | '/review' | '/transactions',
+  path:
+    | '/'
+    | '/account'
+    | '/accounts'
+    | '/settings'
+    | '/sign-up'
+    | '/setup'
+    | '/review'
+    | '/transactions',
 ) {
   go(path, { replace: true });
 }
@@ -530,11 +545,13 @@ describe('the account menu', () => {
     let menu = screen.getByRole('dialog', { name: 'Alex Doe' });
     expect(within(menu).getByText('Signed in with e-mail and password')).toBeInTheDocument();
 
-    await fireEvent.click(within(menu).getByRole('button', { name: /^Your account/ }));
-    expect(within(menu).getByRole('status')).toHaveTextContent(
-      'Your account’s own screen comes in a later version',
-    );
+    await fireEvent.click(within(menu).getByRole('link', { name: /^Your account/ }));
+    expect(await screen.findByRole('heading', { name: 'Your account' })).toBeInTheDocument();
+    expect(location.pathname).toBe('/account');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
+    await fireEvent.click(avatar as HTMLElement);
+    menu = screen.getByRole('dialog', { name: 'Alex Doe' });
     await fireEvent.click(within(menu).getByRole('link', { name: /^Settings/ }));
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
     expect(location.pathname).toBe('/settings');
@@ -543,9 +560,87 @@ describe('the account menu', () => {
     const [again] = screen.getAllByRole('button', { name: 'Account and settings · Alex Doe' });
     await fireEvent.click(again as HTMLElement);
     menu = screen.getByRole('dialog', { name: 'Alex Doe' });
-    expect(within(menu).queryByRole('status')).not.toBeInTheDocument();
     await fireEvent.click(within(menu).getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     expect(calls.map((c) => `${c.method} ${c.path}`)).toContain('DELETE /api/session');
+  });
+});
+
+describe('your account', () => {
+  it('shows who is signed in and signs out', async () => {
+    const { api } = server({ me: ALEX });
+    open('/account');
+    render(App, { api, today: TODAY });
+
+    expect(await screen.findByRole('heading', { name: 'Your account' })).toBeInTheDocument();
+    expect(screen.getByText('alex@example.com · Admin')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Ways to sign in' })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  it.each(['/account', '/settings'] as const)('the pencil in %s edits the name', async (path) => {
+    const { api, calls } = server({ me: ALEX });
+    open(path);
+    render(App, { api, today: TODAY });
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit profile' }));
+    const sheet = screen.getByRole('dialog', { name: 'Edit profile' });
+    expect(within(sheet).getByLabelText('Your name')).toHaveValue('Alex Doe');
+    expect(within(sheet).getByText('alex@example.com')).toBeInTheDocument();
+
+    await type('Your name', ' ');
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent('Write your name.');
+
+    await type('Your name', 'Alex Lund');
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    // The avatar's menu follows at once.
+    expect(
+      (await screen.findAllByRole('button', { name: 'Account and settings · Alex Lund' })).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(calls).toContainEqual({
+      method: 'PATCH',
+      path: '/api/me',
+      body: { name: 'Alex Lund' },
+    });
+  });
+
+  it.each([
+    ['/account', /^E-mail and password/],
+    ['/settings', /^Change password/],
+  ] as const)('%s changes the password', async (path, row) => {
+    const { api, calls } = server({ me: ALEX });
+    open(path);
+    render(App, { api, today: TODAY });
+
+    await fireEvent.click(await screen.findByRole('button', { name: row }));
+    const sheet = screen.getByRole('dialog', { name: 'Change password' });
+    const submit = () =>
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Change password' }));
+    await type('Current password', 'not my password');
+    await type('New password', 'a brand new passphrase');
+    await submit();
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(
+      'The current password is wrong.',
+    );
+
+    await type('Current password', 'a long passphrase');
+    await submit();
+    expect(await within(sheet).findByRole('status')).toHaveTextContent(
+      'Password changed. Your other devices were signed out.',
+    );
+    expect(calls).toContainEqual({
+      method: 'PUT',
+      path: '/api/me/password',
+      body: { current: 'a long passphrase', new: 'a brand new passphrase' },
+    });
+
+    // Opened again, it starts empty.
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: row }));
+    expect(screen.getByLabelText('Current password')).toHaveValue('');
   });
 });

@@ -27,11 +27,21 @@ export const ptBR: Messages = {
   'account.signed_in_with_password': 'Entrou com e-mail e senha',
   'account.signed_in_with': 'Entrou com {provider}',
   'account.yours': 'Sua conta',
-  'account.yours_text': 'E-mail, senha, aparelhos conectados',
+  'account.yours_text': 'Nome, e-mail, senha',
   'account.settings_text': 'Tema, idioma, moeda',
-  'account.later': 'A tela da sua conta chega numa próxima versão do Rahvo.',
+  'account.edit': 'Editar perfil',
+  'account.email_fixed': 'Você entra com ele. Não dá para mudá-lo nesta versão.',
+  'account.save': 'Salvar',
+  'account.ways': 'Formas de entrar',
+  'account.password_way': 'E-mail e senha',
+
+  'password.current': 'Senha atual',
+  'password.new': 'Nova senha',
+  'password.others': 'Seus outros aparelhos serão desconectados. Este continua conectado.',
+  'password.done': 'Senha alterada. Seus outros aparelhos foram desconectados.',
 
   'sheet.close': 'Fechar',
+  'sheet.done': 'Pronto',
 
   'amounts.hidden': 'Valor escondido. Toque para mostrar.',
 
@@ -95,6 +105,8 @@ export const ptBR: Messages = {
   'error.date_in_future': 'Escolha um dia que já chegou.',
   'error.period_open': 'Este mês ainda está aberto.',
   'error.not_found': 'Isto não existe mais.',
+  'error.password_wrong': 'A senha atual está errada.',
+  'error.unauthorized': 'Sua sessão terminou. Recarregue o Rahvo e entre de novo.',
   'error.oauth_no_account':
     'Nenhuma conta neste servidor usa o e-mail da sua conta {provider}. Peça a quem cuida do servidor para adicionar você.',
   'error.oauth_email_unconfirmed':

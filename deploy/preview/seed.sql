@@ -29,7 +29,7 @@ VALUES (
     '00000000-0000-4000-8000-000000000001',
     '$argon2id$v=19$m=19456,t=2,p=1$hrfCSpja+EZQ3kEuz8CaEg$MIzcjBeOGiKm2VbWBCTLShXH9XRl+D2g4G8/Irx7dOk'
 )
-ON CONFLICT (provider, subject) DO NOTHING;
+ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
 
 -- One more user for each state of the month screen (docs/design/month), all with
 -- the same password as Alex:
@@ -47,7 +47,7 @@ VALUES
     ('00000000-0000-4000-8000-000000000004', 'Cora Calendar', 'calendar@example.com'),
     ('00000000-0000-4000-8000-000000000005', 'Cleo Close', 'close@example.com'),
     ('00000000-0000-4000-8000-000000000006', 'Nico New', 'new@example.com')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
 
 INSERT INTO identities (user_id, provider, subject, secret_hash)
 SELECT u.id, 'password', u.id::text, alex.secret_hash
@@ -56,7 +56,7 @@ WHERE u.id BETWEEN '00000000-0000-4000-8000-000000000002'
                AND '00000000-0000-4000-8000-000000000006'
   AND alex.provider = 'password'
   AND alex.subject = '00000000-0000-4000-8000-000000000001'
-ON CONFLICT (provider, subject) DO NOTHING;
+ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
 
 BEGIN;
 

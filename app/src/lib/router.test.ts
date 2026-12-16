@@ -5,6 +5,7 @@ describe('router', () => {
   it('maps paths to places and back', () => {
     expect(placeOf('/')).toBe('month');
     expect(placeOf('/accounts/')).toBe('accounts');
+    expect(placeOf('/account')).toBe('account');
     expect(placeOf('/nope')).toBeNull();
     expect(pathOf('month')).toBe('/');
     expect(pathOf('sign-up')).toBe('/sign-up');

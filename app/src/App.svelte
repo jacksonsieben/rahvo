@@ -17,6 +17,7 @@
   import Icon from './lib/ui/Icon.svelte';
   import Logo from './lib/ui/Logo.svelte';
   import Shell from './lib/ui/Shell.svelte';
+  import Account from './screens/Account.svelte';
   import Accounts from './screens/Accounts.svelte';
   import Month from './screens/Month.svelte';
   import Review from './screens/Review.svelte';
@@ -198,6 +199,7 @@
     review: 'nav.review',
     accounts: 'nav.accounts',
     settings: 'nav.settings',
+    account: 'account.yours',
     'sign-in': 'sign_in.title',
     setup: 'setup.title',
     'sign-up': 'sign_up.title',
@@ -279,8 +281,16 @@
       <Review />
     {:else if place === 'accounts'}
       <Accounts />
+    {:else if place === 'account'}
+      <Account {api} {me} onChanged={(next) => (me = next)} onSignOut={signOut} />
     {:else}
-      <Settings {me} onSignOut={signOut} server={native ? hostOf(server ?? '') : location.host} />
+      <Settings
+        {api}
+        {me}
+        onChanged={(next) => (me = next)}
+        onSignOut={signOut}
+        server={native ? hostOf(server ?? '') : location.host}
+      />
     {/if}
   </Shell>
 {:else if place === 'setup'}

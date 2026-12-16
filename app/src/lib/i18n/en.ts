@@ -25,11 +25,21 @@ export const en = {
   'account.signed_in_with_password': 'Signed in with e-mail and password',
   'account.signed_in_with': 'Signed in with {provider}',
   'account.yours': 'Your account',
-  'account.yours_text': 'E-mail, password, devices signed in',
+  'account.yours_text': 'Name, e-mail, password',
   'account.settings_text': 'Theme, language, currency',
-  'account.later': 'Your account’s own screen comes in a later version of Rahvo.',
+  'account.edit': 'Edit profile',
+  'account.email_fixed': 'You sign in with it. It can’t be changed in this version.',
+  'account.save': 'Save',
+  'account.ways': 'Ways to sign in',
+  'account.password_way': 'E-mail and password',
+
+  'password.current': 'Current password',
+  'password.new': 'New password',
+  'password.others': 'Your other devices will be signed out. This one stays signed in.',
+  'password.done': 'Password changed. Your other devices were signed out.',
 
   'sheet.close': 'Close',
+  'sheet.done': 'Done',
 
   'amounts.hidden': 'Amount hidden. Tap to show it.',
 
@@ -89,6 +99,8 @@ export const en = {
   'error.date_in_future': 'Pick a day that has come already.',
   'error.period_open': 'This month is still open.',
   'error.not_found': 'It isn’t there anymore.',
+  'error.password_wrong': 'The current password is wrong.',
+  'error.unauthorized': 'You were signed out. Reload Rahvo and sign in again.',
   'error.oauth_no_account':
     'No account on this server uses the email of your {provider} account. Ask whoever runs the server to add you.',
   'error.oauth_email_unconfirmed':
