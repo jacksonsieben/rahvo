@@ -23,6 +23,7 @@ export const en = {
 
   'account.menu': 'Account and settings · {name}',
   'account.signed_in_with_password': 'Signed in with e-mail and password',
+  'account.signed_in_with': 'Signed in with {provider}',
   'account.yours': 'Your account',
   'account.yours_text': 'E-mail, password, devices signed in',
   'account.settings_text': 'Theme, language, currency',
@@ -55,6 +56,8 @@ export const en = {
   'sign_in.forgot': 'Forgot your password? Ask whoever runs this server to reset it.',
   'sign_in.no_account': 'No account yet?',
   'sign_in.sign_up': 'Create an account',
+  'sign_in.or': 'or',
+  'sign_in.with': 'Continue with {provider}',
 
   'setup.title': 'Welcome to Rahvo',
   'setup.title_short': 'Welcome',
@@ -82,6 +85,17 @@ export const en = {
   'error.sign_up_closed': 'This server doesn’t take new accounts. Ask whoever runs it to add you.',
   'error.setup_done': 'This server already has its first account. Sign in instead.',
   'error.setup_needed': 'This server has no account yet: create the first one with the setup code.',
+  'error.oauth_no_account':
+    'No account on this server uses the email of your {provider} account. Ask whoever runs the server to add you.',
+  'error.oauth_email_unconfirmed':
+    '{provider} doesn’t say that your email is confirmed. Confirm it there and try again.',
+  'error.oauth_account_unconfirmed':
+    'The account with this email was created with a password. Sign in with the password.',
+  'error.oauth_other_linked':
+    'Your account here already goes with another {provider} account. Use that one, or your password.',
+  'error.oauth_cancelled': 'You didn’t finish signing in with {provider}.',
+  'error.oauth_expired': 'Signing in with {provider} took too long. Try again.',
+  'error.oauth_failed': 'Signing in with {provider} didn’t work. Try again, or use your password.',
   'error.generic': 'Something went wrong. Try again.',
 
   'month.period': '1–{last} {month} · calendar month',

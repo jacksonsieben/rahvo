@@ -1,4 +1,4 @@
-import { ApiError } from './api/client';
+import { ApiError, type SignInProvider } from './api/client';
 import { hasMessage, t } from './i18n/index.svelte';
 
 /** What to tell the person when a request failed, in their language. */
@@ -15,4 +15,12 @@ export function errorText(error: unknown): string {
   }
   const key = `error.${error.code ?? ''}`;
   return hasMessage(key) ? t(key) : t('error.generic');
+}
+
+/** Why signing in with a provider led back to the sign-in screen. */
+export function providerErrorText(code: string, provider: SignInProvider | undefined): string {
+  const key = `error.${code}`;
+  return provider && code.startsWith('oauth_') && hasMessage(key)
+    ? t(key, { provider: provider.name })
+    : t('error.generic');
 }

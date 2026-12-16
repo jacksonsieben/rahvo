@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
   import { Api, ApiError, apiBaseUrl, type Me, type SetupStatus } from './lib/api/client';
+  import { providerErrorText } from './lib/errors';
   import { locale, t, type MessageKey } from './lib/i18n/index.svelte';
   import { current, go, pathOf, PRIVATE, type Place } from './lib/router.svelte';
   import { hostOf, isApp, savedServer, savedToken, saveServer } from './lib/server';
@@ -44,7 +45,29 @@
 
   let phase = $state<'server' | 'loading' | 'unreachable' | 'ready'>('loading');
   let me = $state<Me | null>(null);
-  let status = $state<SetupStatus>({ needed: false, sign_up_open: false });
+  let status = $state<SetupStatus>({ needed: false, sign_up_open: false, providers: [] });
+  /** Whether `status` came from the server: it isn't asked while someone is signed in. */
+  let statusKnown = false;
+
+  /** Why a provider led back to `/sign-in?error=…`. Taken out of the address: a reload forgets it. */
+  let sentBack = $state(takeSentBack());
+
+  function takeSentBack(): { code: string; provider: string | null } | null {
+    const query = new URLSearchParams(location.search);
+    const code = query.get('error');
+    if (code === null) return null;
+    history.replaceState(null, '', location.pathname);
+    return { code, provider: query.get('provider') };
+  }
+
+  const notice = $derived(
+    sentBack
+      ? providerErrorText(
+          sentBack.code,
+          status.providers.find(({ id }) => id === sentBack?.provider),
+        )
+      : '',
+  );
 
   async function boot() {
     if (native && !server) {
@@ -52,6 +75,7 @@
       return;
     }
     phase = 'loading';
+    statusKnown = false;
     try {
       me = await api.me();
       phase = 'ready';
@@ -65,6 +89,7 @@
     me = null;
     try {
       status = await api.setupStatus();
+      statusKnown = true;
       phase = 'ready';
     } catch {
       phase = 'unreachable';
@@ -100,6 +125,7 @@
 
   function signedIn(who: Me) {
     me = who;
+    sentBack = null;
     status = { ...status, needed: false };
     go('/', { replace: true });
   }
@@ -110,6 +136,15 @@
     } catch (error) {
       // Already signed out (401) is fine; anything else keeps the session.
       if (!(error instanceof ApiError) || error.status !== 401) throw error;
+    }
+    sentBack = null;
+    if (!statusKnown) {
+      try {
+        status = await api.setupStatus();
+        statusKnown = true;
+      } catch {
+        // The email and password form needs nothing from it.
+      }
     }
     me = null;
     go('/sign-in', { replace: true });
@@ -179,5 +214,12 @@
 {:else if place === 'sign-up'}
   <Setup {api} mode="sign-up" onSignedIn={signedIn} />
 {:else if place === 'sign-in'}
-  <SignIn {api} signUpOpen={status.sign_up_open} {server} onSignedIn={signedIn} />
+  <SignIn
+    {api}
+    signUpOpen={status.sign_up_open}
+    providers={status.providers}
+    {notice}
+    {server}
+    onSignedIn={signedIn}
+  />
 {/if}
