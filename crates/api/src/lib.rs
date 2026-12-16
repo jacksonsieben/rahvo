@@ -10,11 +10,15 @@ pub mod error;
 mod health;
 pub mod https;
 mod json;
+mod month;
+mod plan;
+mod record;
 pub mod web;
 
 use axum::{
     Router,
     http::{HeaderName, HeaderValue, Method, header},
+    middleware,
     routing::get,
 };
 use std::{path::PathBuf, time::Duration};
@@ -89,11 +93,25 @@ pub fn app(state: AppState) -> Router {
         .route("/health", get(health::health))
         .merge(auth::public())
         .merge(auth::private(state.clone()))
+        .merge(money(state.clone()))
         .fallback(web::fallback)
         .method_not_allowed_fallback(error::method_not_allowed)
         .layer(TraceLayer::new_for_http())
         .layer(cors())
         .with_state(state)
+}
+
+/// The user's money: the month, the record and the plan. All of it needs a
+/// session, and every query filters on the signed-in user.
+fn money(state: AppState) -> Router<AppState> {
+    Router::new()
+        .merge(month::routes())
+        .merge(record::routes())
+        .merge(plan::routes())
+        .route_layer(middleware::from_fn_with_state(
+            state,
+            auth::session::require_session,
+        ))
 }
 
 /// Lets Rahvo's Android and desktop apps ([`auth::session::APP_ORIGINS`]) call

@@ -11,12 +11,17 @@
     open = $bindable(false),
     title = '',
     id,
+    class: cls = '',
+    reading = false,
     header,
     children,
   }: {
     open?: boolean;
     title?: string;
     id: string;
+    class?: string;
+    /** Something to read from the top, not to fill in: focus stays on the sheet. */
+    reading?: boolean;
     /** In place of the title: it must hold an element with the id `{id}-title`. */
     header?: Snippet;
     children: Snippet;
@@ -28,7 +33,10 @@
   $effect(() => {
     if (!open || !panel) return;
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    (panel.querySelector<HTMLElement>('input, a[href], button:not([data-close])') ?? panel).focus();
+    const field = reading
+      ? null
+      : panel.querySelector<HTMLElement>('input, a[href], button:not([data-close])');
+    (field ?? panel).focus();
     return () => opener?.focus();
   });
 
@@ -44,7 +52,7 @@
 <svelte:window onkeydown={keydown} />
 
 {#if open}
-  <div class="sheet is-open" role="dialog" aria-modal="true" aria-labelledby="{id}-title">
+  <div class="sheet is-open {cls}" role="dialog" aria-modal="true" aria-labelledby="{id}-title">
     <div class="sheet__scrim" aria-hidden="true" onclick={close}></div>
     <div class="sheet__panel stack" bind:this={panel} tabindex="-1">
       <div class="sheet__grip"></div>

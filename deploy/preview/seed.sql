@@ -2,6 +2,10 @@
 -- the API has applied the migrations. Everything here is invented; it must run
 -- again without harm (a restart loads it again).
 --
+-- Money is dated back from today, so each user below always sees the same state
+-- of the month. A restart writes it again: what was changed by hand is gone.
+-- `crates/api/tests/month.rs` loads this file and checks every state.
+--
 -- It grows with the schema: each feature that adds tables adds its fake rows
 -- here, and the import adds a fake Enable Banking once it exists.
 
@@ -26,3 +30,249 @@ VALUES (
     '$argon2id$v=19$m=19456,t=2,p=1$hrfCSpja+EZQ3kEuz8CaEg$MIzcjBeOGiKm2VbWBCTLShXH9XRl+D2g4G8/Irx7dOk'
 )
 ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
+
+-- One more user for each state of the month screen (docs/design/month), all with
+-- the same password as Alex:
+--
+--   alex@     the month under way: €112.70 free now
+--   over@     over the plan, and heavier than usual: -€113.50
+--   late@     the salary is late and a bill is missing
+--   calendar@ calendar months, and a salary to confirm
+--   close@    payday: the month before has just closed at -€80.00
+--   new@      nothing yet
+INSERT INTO users (id, name, email)
+VALUES
+    ('00000000-0000-4000-8000-000000000002', 'Olive Over', 'over@example.com'),
+    ('00000000-0000-4000-8000-000000000003', 'Leo Late', 'late@example.com'),
+    ('00000000-0000-4000-8000-000000000004', 'Cora Calendar', 'calendar@example.com'),
+    ('00000000-0000-4000-8000-000000000005', 'Cleo Close', 'close@example.com'),
+    ('00000000-0000-4000-8000-000000000006', 'Nico New', 'new@example.com')
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
+
+INSERT INTO identities (user_id, provider, subject, secret_hash)
+SELECT u.id, 'password', u.id::text, alex.secret_hash
+FROM users u, identities alex
+WHERE u.id BETWEEN '00000000-0000-4000-8000-000000000002'
+               AND '00000000-0000-4000-8000-000000000006'
+  AND alex.provider = 'password'
+  AND alex.subject = '00000000-0000-4000-8000-000000000001'
+ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
+
+BEGIN;
+
+TRUNCATE accounts, plan_items, income_sources, declined_payers, period_starts, period_carries
+    CASCADE;
+
+-- One booked transaction, unless its day hasn't come. `item` is the plan item it
+-- is linked to, by name.
+CREATE OR REPLACE FUNCTION pg_temp.fake_tx(
+    who uuid, booked date, amount bigint, payer text, item text DEFAULT NULL,
+    what text DEFAULT NULL
+) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    tx uuid := gen_random_uuid();
+BEGIN
+    IF booked > current_date THEN
+        RETURN;
+    END IF;
+    INSERT INTO transactions
+        (id, user_id, account_id, currency, source, provider_tx_id, booked_on, amount_minor,
+         description, counterparty_name)
+    SELECT tx, who, a.id, a.currency, 'import', tx::text, booked, amount, payer, payer
+    FROM accounts a WHERE a.user_id = who AND a.kind = 'checking';
+    IF what IS NOT NULL THEN
+        INSERT INTO transaction_flows (transaction_id, user_id, flow, source)
+        VALUES (tx, who, what, 'rule');
+    END IF;
+    IF item IS NOT NULL THEN
+        INSERT INTO transaction_plan_items (transaction_id, user_id, plan_item_id, source)
+        SELECT tx, who, v.plan_item_id, 'rule'
+        FROM plan_item_versions v WHERE v.user_id = who AND v.name = item;
+    END IF;
+END;
+$$;
+
+-- `total` spent from an envelope in `times` payments, one every other day.
+CREATE OR REPLACE FUNCTION pg_temp.fake_spending(
+    who uuid, first date, total bigint, times integer, item text, shop text
+) RETURNS void LANGUAGE sql AS $$
+    SELECT pg_temp.fake_tx(
+        who, first + (n % 20), -(total / times + CASE n WHEN 0 THEN total % times ELSE 0 END),
+        shop, item
+    )
+    FROM generate_series(0, times - 1) AS n;
+$$;
+
+-- The plan's fixed and saving items, each `day` days into the month.
+CREATE OR REPLACE FUNCTION pg_temp.fake_plan() RETURNS TABLE (
+    place integer, type text, name text, amount bigint, day integer, shop text
+) LANGUAGE sql AS $$
+    VALUES
+        (1, 'fixed', 'Rent', 85000, 4, 'Example Homes'),
+        (2, 'fixed', 'Electricity and water', 14000, 6, 'City Utilities'),
+        (3, 'fixed', 'Phone', 2500, 8, 'Example Mobile'),
+        (4, 'fixed', 'Transport pass', 5500, 11, 'City Transport'),
+        (5, 'fixed', 'Gym', 3500, 18, 'Example Gym'),
+        (6, 'fixed', 'Streaming', 1500, 21, 'Example Video'),
+        (7, 'fixed', 'Home insurance', 12000, 25, 'Example Insurance'),
+        (8, 'saving', 'Wise Jar', 20000, 1, 'Wise Jar'),
+        (9, 'saving', 'Emergency fund', 10000, 23, 'Emergency fund'),
+        (10, 'variable', 'Groceries', 40000, NULL, NULL),
+        (11, 'variable', 'Eating out', 12000, NULL, NULL),
+        (12, 'variable', 'Transport', 6000, NULL, NULL),
+        (13, 'variable', 'Personal', 8000, NULL, NULL);
+$$;
+
+-- A user whose open month started on `start`, with the plan and `closed` months
+-- before it, the last of them closed at -€80.00.
+CREATE OR REPLACE FUNCTION pg_temp.fake_history(
+    who uuid, start date, payday date, closed integer
+) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    month date;
+    bill record;
+BEGIN
+    INSERT INTO accounts (user_id, name, kind, currency)
+    VALUES (who, 'Main account', 'checking', 'EUR');
+
+    FOR bill IN SELECT * FROM pg_temp.fake_plan() LOOP
+        WITH item AS (
+            INSERT INTO plan_items (user_id, type, created_at)
+            VALUES (who, bill.type, '2026-01-01T00:00:00Z'::timestamptz
+                                        + bill.place * interval '1 minute')
+            RETURNING id
+        )
+        INSERT INTO plan_item_versions
+            (plan_item_id, user_id, applies_from, name, amount_minor, due_day)
+        SELECT id, who, (start - closed * interval '1 month')::date, bill.name, bill.amount,
+               extract(day FROM start + bill.day)::integer
+        FROM item;
+    END LOOP;
+
+    PERFORM pg_temp.fake_tx(who, payday, 245000, 'Northwind Ltd');
+    FOR ago IN 1..closed LOOP
+        month := (start - ago * interval '1 month')::date;
+        PERFORM pg_temp.fake_tx(
+            who, (payday - ago * interval '1 month')::date, 245000, 'Northwind Ltd');
+        -- The gym was never paid in the last one.
+        PERFORM pg_temp.fake_tx(
+            who, month + p.day, -p.amount, p.shop, p.name,
+            CASE p.type WHEN 'saving' THEN 'saving' END)
+        FROM pg_temp.fake_plan() p
+        WHERE p.type <> 'variable' AND NOT (ago = 1 AND p.name = 'Gym');
+
+        IF ago = 1 THEN
+            PERFORM pg_temp.fake_spending(who, month + 1, 45500, 19, 'Groceries', 'Corner Market');
+            PERFORM pg_temp.fake_spending(who, month + 2, 14150, 7, 'Eating out', 'Blue Cafe');
+            PERFORM pg_temp.fake_spending(who, month + 3, 4130, 5, 'Transport', 'City Transport');
+            PERFORM pg_temp.fake_spending(who, month + 5, 5100, 3, 'Personal', 'Example Shop');
+            PERFORM pg_temp.fake_tx(who, month + 9, -22000, 'Dentist');
+            PERFORM pg_temp.fake_tx(who, month + 16, -9640, 'Train tickets');
+            PERFORM pg_temp.fake_tx(who, month + 20, -2280, 'Pharmacy');
+            PERFORM pg_temp.fake_tx(who, month + 24, -3200, 'Concert');
+        ELSE
+            -- The others closed at €35.00, and only the one before the last
+            -- carried it on.
+            PERFORM pg_temp.fake_spending(who, month + 1, 40000, 16, 'Groceries', 'Corner Market');
+            PERFORM pg_temp.fake_spending(who, month + 2, 12000, 6, 'Eating out', 'Blue Cafe');
+            PERFORM pg_temp.fake_spending(who, month + 3, 6000, 5, 'Transport', 'City Transport');
+            PERFORM pg_temp.fake_spending(who, month + 5, 8000, 4, 'Personal', 'Example Shop');
+            PERFORM pg_temp.fake_tx(who, month + 9, -15000, 'Weekend trip');
+            PERFORM pg_temp.fake_tx(who, month + 26, -6500, 'Shoes');
+            IF ago > 2 THEN
+                INSERT INTO period_carries (user_id, day, carry)
+                VALUES (who, month + 14, 'nothing');
+            END IF;
+        END IF;
+    END LOOP;
+END;
+$$;
+
+-- "Yes, it is my salary", said on `payday`.
+CREATE OR REPLACE FUNCTION pg_temp.fake_main_income(who uuid, payday date)
+RETURNS void LANGUAGE sql AS $$
+    INSERT INTO income_sources
+        (user_id, is_main, payer_name, currency, expected_minor, expected_day, window_days,
+         confirmed_on)
+    VALUES (who, true, 'Northwind Ltd', 'EUR', 245000, extract(day FROM payday)::integer, 1,
+            payday);
+$$;
+
+-- The bills of the month that started on `start`, up to today, without `unpaid`.
+CREATE OR REPLACE FUNCTION pg_temp.fake_bills(who uuid, start date, unpaid text DEFAULT '')
+RETURNS void LANGUAGE sql AS $$
+    SELECT pg_temp.fake_tx(
+        who, start + p.day,
+        -CASE p.name WHEN 'Electricity and water' THEN 13240 ELSE p.amount END,
+        p.shop, p.name, CASE p.type WHEN 'saving' THEN 'saving' END
+    )
+    FROM pg_temp.fake_plan() p
+    WHERE p.type <> 'variable' AND p.name <> unpaid;
+$$;
+
+-- What every month under way has outside its bills.
+CREATE OR REPLACE FUNCTION pg_temp.fake_extras(who uuid, start date)
+RETURNS void LANGUAGE sql AS $$
+    SELECT pg_temp.fake_spending(who, start + 4, 14150, 6, 'Eating out', 'Blue Cafe');
+    SELECT pg_temp.fake_tx(who, start + 7, -1890, 'Pharmacy');
+    SELECT pg_temp.fake_tx(who, start + 10, -2400, 'Bookshop');
+    SELECT pg_temp.fake_tx(who, start + 12, 4500, 'Marketplace sale');
+    SELECT pg_temp.fake_tx(who, start + 15, -3900, 'Birthday gift');
+    SELECT pg_temp.fake_tx(who, start + 19, -650, 'Parking');
+$$;
+
+DO $$
+DECLARE
+    alex CONSTANT uuid := '00000000-0000-4000-8000-000000000001';
+    olive CONSTANT uuid := '00000000-0000-4000-8000-000000000002';
+    leo CONSTANT uuid := '00000000-0000-4000-8000-000000000003';
+    cora CONSTANT uuid := '00000000-0000-4000-8000-000000000004';
+    cleo CONSTANT uuid := '00000000-0000-4000-8000-000000000005';
+    start date;
+    payday date;
+BEGIN
+    start := current_date - 21;
+    PERFORM pg_temp.fake_history(alex, start, start, 6);
+    PERFORM pg_temp.fake_main_income(alex, start);
+    PERFORM pg_temp.fake_bills(alex, start);
+    PERFORM pg_temp.fake_extras(alex, start);
+    PERFORM pg_temp.fake_spending(alex, start + 1, 26830, 11, 'Groceries', 'Corner Market');
+    PERFORM pg_temp.fake_spending(alex, start + 6, 2200, 3, 'Transport', 'City Transport');
+    PERFORM pg_temp.fake_spending(alex, start + 9, 3500, 2, 'Personal', 'Example Shop');
+
+    start := current_date - 25;
+    PERFORM pg_temp.fake_history(olive, start, start, 6);
+    PERFORM pg_temp.fake_main_income(olive, start);
+    PERFORM pg_temp.fake_bills(olive, start);
+    PERFORM pg_temp.fake_extras(olive, start);
+    PERFORM pg_temp.fake_spending(olive, start + 1, 44620, 17, 'Groceries', 'Corner Market');
+    PERFORM pg_temp.fake_spending(olive, start + 6, 3800, 4, 'Transport', 'City Transport');
+    PERFORM pg_temp.fake_spending(olive, start + 9, 6200, 4, 'Personal', 'Example Shop');
+    PERFORM pg_temp.fake_tx(olive, start + 22, -18000, 'Garage');
+
+    -- Long enough for any month's next payday to be late.
+    start := current_date - 40;
+    PERFORM pg_temp.fake_history(leo, start, start, 6);
+    PERFORM pg_temp.fake_main_income(leo, start);
+    PERFORM pg_temp.fake_bills(leo, start, 'Home insurance');
+    PERFORM pg_temp.fake_extras(leo, start);
+    PERFORM pg_temp.fake_spending(leo, start + 1, 39810, 16, 'Groceries', 'Corner Market');
+    PERFORM pg_temp.fake_spending(leo, start + 6, 4100, 4, 'Transport', 'City Transport');
+    PERFORM pg_temp.fake_spending(leo, start + 9, 7400, 3, 'Personal', 'Example Shop');
+    PERFORM pg_temp.fake_tx(leo, start + 32, -3100, 'Taxi');
+
+    -- No confirmed salary, so its months are the calendar's.
+    start := date_trunc('month', current_date)::date;
+    payday := least(start + 1, current_date);
+    PERFORM pg_temp.fake_history(cora, start, payday, 2);
+    PERFORM pg_temp.fake_bills(cora, start);
+    PERFORM pg_temp.fake_extras(cora, start);
+    PERFORM pg_temp.fake_spending(cora, start + 1, 26830, 11, 'Groceries', 'Corner Market');
+
+    start := current_date;
+    PERFORM pg_temp.fake_history(cleo, start, start, 6);
+    PERFORM pg_temp.fake_main_income(cleo, start);
+END;
+$$;
+
+COMMIT;

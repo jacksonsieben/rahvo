@@ -20,12 +20,15 @@
     me,
     place,
     title,
+    actions,
     onSignOut,
     children,
   }: {
     me: Me;
     place: Place;
     title: string;
+    /** Buttons beside the title. */
+    actions?: Snippet | undefined;
     onSignOut: () => Promise<void>;
     children: Snippet;
   } = $props();
@@ -86,6 +89,7 @@
         </a>
       {/if}
       <h1 class="topbar__title"><DmText text={title} /></h1>
+      {@render actions?.()}
       <button
         class="topbar__account"
         type="button"

@@ -1,0 +1,130 @@
+<!-- What the month points out: heavier than usual, a late salary, a bill nobody paid. -->
+<script lang="ts">
+  import type { Month, MonthItem } from '../../lib/api/client';
+  import { dayOfMonth, monthName, nextMonth, ordinal } from '../../lib/dates';
+  import { t } from '../../lib/i18n/index.svelte';
+  import type { LineKey } from '../../lib/month/cascade';
+  import { amount, dayList, ending, expectedRange } from '../../lib/month/text';
+  import Signal from './Signal.svelte';
+
+  let {
+    month,
+    currency,
+    busy,
+    onSelect,
+    onArrived,
+    onSetStart,
+    onLink,
+    onSkip,
+    onSuggestion,
+  }: {
+    month: Month;
+    currency: string;
+    busy: boolean;
+    onSelect: (key: LineKey) => void;
+    onArrived: () => void;
+    onSetStart: () => void;
+    onLink: (item: MonthItem) => void;
+    onSkip: (item: MonthItem) => void;
+    onSuggestion: (transactionId: string, isSalary: boolean) => void;
+  } = $props();
+
+  const late = $derived(ending(month) === 'late');
+  const heavier = $derived(month.signals.heavier);
+  const suggestion = $derived(month.signals.suggestion);
+  const missing = $derived(month.items.filter((item) => month.signals.missing.includes(item.id)));
+</script>
+
+{#if late || heavier || suggestion || missing.length > 0}
+  <div class="mo-signals">
+    {#if heavier}
+      <Signal
+        title={t('month.heavier_title')}
+        text={t('month.heavier_text', {
+          so_far: amount(heavier.so_far_minor, currency),
+          usual: amount(heavier.usual_minor, currency),
+          day: heavier.day,
+        })}
+      >
+        {#snippet actions()}
+          <button type="button" class="mo-act" onclick={() => onSelect('unplanned')}>
+            {t('month.see_unplanned')}
+          </button>
+          <button type="button" class="mo-act" onclick={() => onSelect('overrun')}>
+            {t('month.see_overrun')}
+          </button>
+        {/snippet}
+      </Signal>
+    {/if}
+
+    {#if late}
+      <Signal
+        title={t('month.late_title')}
+        text={t('month.late_text', {
+          payer: month.main_income?.payer ?? t('month.main_income'),
+          range: expectedRange(month),
+          month: monthName(month.period.month),
+        })}
+      >
+        {#snippet actions()}
+          <button type="button" class="mo-act" onclick={onArrived}>
+            {t('month.late_other_account')}
+          </button>
+          <button type="button" class="mo-act" onclick={onSetStart}>
+            {t('month.start_title', { month: monthName(nextMonth(month.period.month)) })}
+          </button>
+        {/snippet}
+      </Signal>
+    {/if}
+
+    {#each missing as item (item.id)}
+      <Signal
+        title={t('month.missing_title', { name: item.name })}
+        text={t('month.missing_text', {
+          amount: amount(item.planned_minor, currency),
+          day: item.due_on ? ordinal(dayOfMonth(item.due_on)) : '—',
+        })}
+      >
+        {#snippet actions()}
+          <button type="button" class="mo-act" onclick={() => onLink(item)}>
+            {t('month.link_payment')}
+          </button>
+          <button type="button" class="mo-act" disabled={busy} onclick={() => onSkip(item)}>
+            {t('month.skip')}
+          </button>
+        {/snippet}
+      </Signal>
+    {/each}
+
+    {#if suggestion}
+      <Signal
+        warn={false}
+        title={t('month.suggest_title')}
+        text={t('month.suggest_text', {
+          payer: suggestion.payer,
+          amount: amount(suggestion.amount_minor, currency),
+          days: dayList(suggestion.arrived_on.slice(0, 3)),
+        })}
+      >
+        {#snippet actions()}
+          <button
+            type="button"
+            class="mo-act"
+            disabled={busy}
+            onclick={() => onSuggestion(suggestion.transaction_id, true)}
+          >
+            {t('month.suggest_yes')}
+          </button>
+          <button
+            type="button"
+            class="mo-act"
+            disabled={busy}
+            onclick={() => onSuggestion(suggestion.transaction_id, false)}
+          >
+            {t('month.suggest_no')}
+          </button>
+        {/snippet}
+      </Signal>
+    {/if}
+  </div>
+{/if}

@@ -4,6 +4,8 @@
 //! `app/src/lib/api/generated/` by `cargo test -p api-types` (the `export`
 //! tests ts-rs adds). CI fails if the committed files differ from that output.
 
+pub mod month;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;

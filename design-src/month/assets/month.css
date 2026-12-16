@@ -9,6 +9,8 @@
  * line on the right, always open. */
 .mo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mo-period { display: flex; gap: 2px; }
+/* › is ‹ mirrored: the dot matrix has a chevron but no back arrow, and the two must match. */
+.mo-period .icon-btn:last-child svg { transform: scaleX(-1); }
 .mo-period .icon-btn[aria-disabled="true"] { opacity: .35; pointer-events: none; }
 .mo-aside { display: none; }
 

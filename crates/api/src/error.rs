@@ -115,6 +115,13 @@ impl From<rahvo_domain::auth::Invalid> for ApiError {
     }
 }
 
+/// Something written by hand that the domain refused: 400 with its code.
+impl From<rahvo_domain::record::Invalid> for ApiError {
+    fn from(invalid: rahvo_domain::record::Invalid) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, invalid.code(), invalid.message())
+    }
+}
+
 pub(crate) async fn not_found(method: Method, uri: Uri) -> ApiError {
     ApiError::not_found(format!("No route for {method} {}", uri.path()))
 }

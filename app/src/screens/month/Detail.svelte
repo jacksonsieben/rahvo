@@ -1,0 +1,268 @@
+<!--
+  What is behind one line: its transactions, its plan items with planned
+  against actual, or the sum written out. Beside the cascade on a wide screen,
+  in a bottom sheet on a phone.
+-->
+<script lang="ts">
+  import type { Month, MonthItem } from '../../lib/api/client';
+  import { dayOfMonth, daysBetween, listOf, monthName, ordinal, shortDay } from '../../lib/dates';
+  import { t, tn } from '../../lib/i18n/index.svelte';
+  import { money } from '../../lib/money';
+  import { dayStrip, lineValue, type LineKey } from '../../lib/month/cascade';
+  import {
+    amount,
+    daysLine,
+    carryShare,
+    ending,
+    expectedRange,
+    isClosed,
+    itemsOf,
+    lineLabel,
+    lineTitle,
+    overItems,
+    title,
+  } from '../../lib/month/text';
+  import Amount from '../../lib/ui/Amount.svelte';
+  import Svg from '../../lib/ui/Svg.svelte';
+  import ItemList from './ItemList.svelte';
+  import Sum from './Sum.svelte';
+  import TransactionList from './TransactionList.svelte';
+
+  let {
+    line,
+    month,
+    currency,
+    busy,
+    heading = true,
+    onOpenMonth,
+    onCarry,
+    onUnskip,
+    onClearStart,
+  }: {
+    line: LineKey;
+    month: Month;
+    currency: string;
+    busy: boolean;
+    /** Off in a sheet, which shows the line's name in its own header. */
+    heading?: boolean;
+    onOpenMonth: (period: string) => void;
+    onCarry: () => void;
+    onUnskip: (item: MonthItem) => void;
+    onClearStart: () => void;
+  } = $props();
+
+  const cascade = $derived(month.cascade);
+  const closed = $derived(isClosed(month));
+  const until = $derived(ending(month));
+  const value = $derived(lineValue(line, cascade));
+  const bad = $derived(
+    value !== null && value < 0 && (line === 'free_now' || line === 'free_to_spend'),
+  );
+  const previous = $derived(month.previous);
+  const items = $derived(
+    line === 'fixed' || line === 'saving' || line === 'variable' ? itemsOf(month, line) : [],
+  );
+  const over = $derived(overItems(month));
+
+  const figures = (minor: number, sign = false) => money(minor, currency, { sign });
+
+  const why = $derived.by(() => {
+    switch (line) {
+      case 'carried':
+        return previous
+          ? t('month.why_carried', { month: monthName(previous.month) })
+          : t('month.why_carried_first');
+      case 'fixed':
+        return t(closed ? 'month.why_fixed_closed' : 'month.why_fixed');
+      case 'variable':
+        return t(closed ? 'month.why_variable_closed' : 'month.why_variable');
+      case 'free_now':
+        if (closed) return t('month.why_result', { month: monthName(month.period.month) });
+        return t(cascade.free_now_minor < 0 ? 'month.why_free_now_bad' : 'month.why_free_now');
+      default:
+        return t(`month.why_${line}`);
+    }
+  });
+
+  const share = $derived(previous ? carryShare(month, previous, currency) : '');
+
+  const strip = $derived.by(() => {
+    const { start, day, days } = month.period;
+    if (day === null) return '';
+    const marks = itemsOf(month, 'fixed').flatMap(({ status, last_payment_on, due_on }) => {
+      if (status !== 'paid' && status !== 'due' && status !== 'missing') return [];
+      const on = status === 'paid' ? last_payment_on : due_on;
+      return on ? [{ day: daysBetween(start, on) + 1, status }] : [];
+    });
+    return dayStrip(days, day, marks);
+  });
+
+  const salaryRule = $derived.by(() => {
+    const arrived = month.main_income?.arrived_on ?? [];
+    const on = month.period.expected?.on;
+    if (!on || arrived.length === 0) return '';
+    return tn('month.foot_salary', arrived.length, {
+      on: shortDay(on),
+      days: listOf(arrived.map((day) => String(dayOfMonth(day)))),
+    });
+  });
+</script>
+
+<div class="mo-detail">
+  {#if heading}<p class="overline">{title(month)} · {lineTitle(line, month)}</p>{/if}
+  <p class="mo-detail__fig amount" class:amount--bad={bad}>
+    {#if value === null}
+      —
+    {:else}
+      <Amount value={figures(value, line === 'income' || line === 'carried')} />
+    {/if}
+  </p>
+  <p class="mo-detail__why">{why}</p>
+
+  {#if line === 'income'}
+    {#if month.income.length > 0}
+      <TransactionList
+        transactions={month.income}
+        {currency}
+        suggested={month.signals.suggestion?.transaction_id ?? null}
+      />
+    {/if}
+    <p class="mo-detail__foot">
+      {#if month.main_income}
+        {t('month.main_income_is', {
+          payer: month.main_income.payer,
+          from: amount(month.main_income.from_minor, currency),
+          to: amount(month.main_income.to_minor, currency),
+          day: ordinal(month.main_income.day),
+        })}
+      {:else}
+        {t('month.no_main_income')}
+      {/if}
+    </p>
+    {#if month.period.start_set}
+      <p class="mo-detail__foot">
+        {t('month.start_set', { day: shortDay(month.period.start) })}
+        <button type="button" class="mo-act" disabled={busy} onclick={onClearStart}>
+          {t('month.start_unset')}
+        </button>
+      </p>
+    {/if}
+  {:else if line === 'carried'}
+    {#if previous}
+      <Sum
+        rows={[
+          {
+            label: t('month.result_of', { month: monthName(previous.month) }),
+            value: figures(previous.result_minor),
+          },
+          { label: t('month.share'), value: share, plain: true },
+          {
+            label: t('month.into', { month: monthName(month.period.month) }),
+            value: figures(cascade.carried_minor ?? 0),
+            total: true,
+          },
+        ]}
+      />
+      <div class="mo-detail__acts">
+        {#if previous.result_minor !== 0}
+          <button type="button" class="btn btn--secondary btn--block" onclick={onCarry}>
+            {t('month.carry_change')}
+          </button>
+        {/if}
+        <button
+          type="button"
+          class="btn btn--ghost btn--block"
+          onclick={() => onOpenMonth(previous.start)}
+        >
+          {t('month.open_month', { month: monthName(previous.month) })}
+        </button>
+      </div>
+      <p class="mo-detail__foot">
+        {t('month.carry_recomputes', { month: monthName(previous.month) })}
+      </p>
+    {/if}
+  {:else if line === 'fixed' || line === 'saving' || line === 'variable'}
+    {#if items.length > 0}
+      <ItemList {items} {month} {currency} {busy} {onUnskip} />
+    {/if}
+    {#if line === 'saving' && month.other_saving.length > 0}
+      <TransactionList transactions={month.other_saving} {currency} />
+    {:else if items.length === 0}
+      <p class="mo-detail__foot">{t('month.meta_not_planned')}.</p>
+    {/if}
+    {#if line === 'variable' && items.length > 0}
+      <p class="cz__key">{t('month.envelope_key')}</p>
+    {:else if line === 'fixed' && items.length > 0 && strip}
+      <div class="mo-strip">
+        <Svg svg={strip} />
+        <p class="cz__key">{t('month.strip_key')}</p>
+      </div>
+    {/if}
+  {:else if line === 'free_to_spend'}
+    <Sum
+      rows={[
+        { label: t('month.line_income'), value: figures(cascade.income_minor, true) },
+        cascade.carried_minor === null
+          ? { label: t('month.line_carried'), value: '—', plain: true }
+          : { label: lineTitle('carried', month), value: figures(cascade.carried_minor, true) },
+        { label: t('month.line_fixed'), value: figures(0 - cascade.fixed_minor) },
+        { label: t('month.line_saving'), value: figures(0 - cascade.saving_minor) },
+        { label: t('month.line_variable'), value: figures(0 - cascade.variable_minor) },
+        {
+          label: t('month.line_free_to_spend'),
+          value: figures(cascade.free_to_spend_minor),
+          total: true,
+        },
+      ]}
+    />
+  {:else if line === 'unplanned'}
+    {#if month.unplanned.length > 0}
+      <TransactionList transactions={month.unplanned} {currency} />
+    {:else}
+      <p class="mo-detail__foot">
+        {t(closed ? 'month.meta_nothing_closed' : 'month.meta_nothing')}.
+      </p>
+    {/if}
+  {:else if line === 'overrun'}
+    {#if over.length > 0}
+      <Sum
+        rows={[
+          ...over.map((item) => ({
+            label: `${item.name} · ${t('month.item_spent', {
+              actual: amount(item.actual_minor, currency),
+              planned: amount(item.planned_minor, currency),
+            })}`,
+            value: figures(0 - item.over_minor),
+          })),
+          {
+            label: t('month.line_overrun'),
+            value: figures(0 - cascade.overrun_minor),
+            total: true,
+          },
+        ]}
+      />
+    {:else}
+      <p class="mo-detail__foot">{t('month.meta_not_over')}.</p>
+    {/if}
+  {:else}
+    <Sum
+      rows={[
+        { label: t('month.line_free_to_spend'), value: figures(cascade.free_to_spend_minor) },
+        { label: lineLabel('unplanned', month), value: figures(0 - cascade.unplanned_minor) },
+        { label: t('month.line_overrun'), value: figures(0 - cascade.overrun_minor) },
+        {
+          label: lineLabel('free_now', month),
+          value: figures(cascade.free_now_minor),
+          total: true,
+        },
+      ]}
+    />
+    {#if until === 'late' || until === 'due'}
+      <p class="mo-detail__foot">{t('month.foot_late', { range: expectedRange(month) })}</p>
+    {:else if until === 'calendar'}
+      <p class="mo-detail__foot">{daysLine(month, currency)}. {t('month.foot_calendar')}</p>
+    {:else if until === 'salary'}
+      <p class="mo-detail__foot">{daysLine(month, currency)}. {salaryRule}</p>
+    {/if}
+  {/if}
+</div>

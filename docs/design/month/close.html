@@ -798,6 +798,8 @@ table.cmp th { width: 22%; color: var(--ink-2); font-weight: 600; }
  * line on the right, always open. */
 .mo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mo-period { display: flex; gap: 2px; }
+/* › is ‹ mirrored: the dot matrix has a chevron but no back arrow, and the two must match. */
+.mo-period .icon-btn:last-child svg { transform: scaleX(-1); }
 .mo-period .icon-btn[aria-disabled="true"] { opacity: .35; pointer-events: none; }
 .mo-aside { display: none; }
 
@@ -1821,7 +1823,7 @@ button.cz__row:hover { background: var(--surface-2); }
       case "income":
         return s.income.length === 1 ? (s.income[0].main ? "Salary" : "1 credit") : (s.income.some(function (t) { return t.main; }) ? "Salary + " + (s.income.length - 1) + " other" : s.income.length + " credits");
       case "carried":
-        return s.carried ? "From " + s.carried.from : "Nothing to carry · first month";
+        return s.carried ? s.carried.share.charAt(0).toUpperCase() + s.carried.share.slice(1) + (s.closed ? "" : " · can be changed") : "Nothing to carry · first month";
       case "fixed": case "saving": {
         var items = p[k], done = items.filter(function (i) { return i.paid; }).length;
         var miss = items.filter(function (i) { return i.missing; }).length;
@@ -2045,8 +2047,8 @@ button.cz__row:hover { background: var(--surface-2); }
         if (!s.carried) { why = "This is your first month in Rahvo: there is no month before it to carry from."; break; }
         why = "The result of " + s.carried.from + " (its free now when it closed), carried in full by default.";
         body = explain([["Result of " + s.carried.from, eur(s.carried.amount)], ["Carried", s.carried.share], ["Into " + s.title, eur(s.carried.amount), true]]) +
-          '<div class="mo-detail__acts"><a class="btn btn--secondary btn--block" href="close.html">Open ' + s.carried.from + "</a>" +
-          '<a class="btn btn--ghost btn--block" href="close.html#carry">Carry all, nothing or part</a></div>' +
+          '<div class="mo-detail__acts"><a class="btn btn--secondary btn--block" href="close.html#carry"' + (s.closing ? " data-open-carry" : "") + ">Change what to carry</a>" +
+          '<a class="btn btn--ghost btn--block" href="close.html">Open ' + s.carried.from + "</a></div>" +
           '<p class="mo-detail__foot">Changing it recomputes every month after ' + s.carried.from + ".</p>";
         break;
       case "fixed": case "saving":
@@ -2098,6 +2100,11 @@ button.cz__row:hover { background: var(--surface-2); }
       '<div class="mo-close__acts"><button class="btn" type="button" data-open-carry>Choose what to carry</button>' +
       '<button class="btn btn--secondary" type="button" data-open-month="november">See November</button></div></section>';
   }
+  /* Once chosen, the card gives way to what the choice did. */
+  function savedHTML(s) {
+    return '<div id="carry-saved" tabindex="-1" style="outline:none">' + banner("", mark("circle"), "Choice saved.", s.outcome,
+      '<button type="button" class="mo-act" data-open-carry>Change</button><button type="button" class="mo-act" data-saved-ok>OK</button>') + "</div>";
+  }
   function carrySheet(s) {
     return '<div class="sheet" id="carry" role="dialog" aria-modal="true" aria-labelledby="carry-t"><div class="sheet__scrim" data-close></div>' +
       '<div class="sheet__panel"><div class="sheet__grip"></div>' +
@@ -2111,7 +2118,7 @@ button.cz__row:hover { background: var(--surface-2); }
       '<span class="field__hint" id="carry-hint">Between €0.00 and €80.00. The rest stays in November as its result.</span></label>' +
       '<p class="mo-carry__out" aria-live="polite"></p>' +
       '<p class="small muted" style="margin-top:8px">You can change this later. Every month after November is worked out again.</p>' +
-      '<button class="btn btn--block" type="button" data-close style="margin-top:20px">Done</button></div></div>';
+      '<button class="btn btn--block" type="button" data-close data-carry-done style="margin-top:20px">Done</button></div></div>';
   }
 
   /* ------------------------------------------------------- the account
@@ -2168,7 +2175,7 @@ button.cz__row:hover { background: var(--surface-2); }
 
     function draw() {
       var L = compute(s);
-      main.innerHTML = (s.closing ? closingHTML(s) : "") + signalsHTML(s, L) + heroHTML(s, L) +
+      main.innerHTML = (s.saved ? savedHTML(s) : s.closing && !s.chosen ? closingHTML(s) : "") + signalsHTML(s, L) + heroHTML(s, L) +
         '<section aria-label="The cascade"><div class="section-title"><h2>The cascade</h2><span class="caption">Tap a line to see what is behind it</span></div>' +
         '<div class="card card--flush">' + cascadeHTML(s, L) + "</div></section>";
       select(current, false);
@@ -2195,9 +2202,11 @@ button.cz__row:hover { background: var(--surface-2); }
       }
       if (e.target.closest("[data-open-account]")) { acc.classList.add("is-open"); return; }
       if (e.target.closest("[data-acc-todo]")) { e.preventDefault(); acc.querySelector(".mo-acc__note").hidden = false; return; }
-      if (e.target.closest("[data-open-carry]")) { document.getElementById("carry").classList.add("is-open"); return; }
+      if (e.target.closest("[data-open-carry]")) { e.preventDefault(); sheet.classList.remove("is-open"); document.getElementById("carry").classList.add("is-open"); return; }
+      if (e.target.closest("[data-saved-ok]")) { s.saved = false; draw(); return; }
       var c = e.target.closest("[data-close]");
       if (c) c.closest(".sheet").classList.remove("is-open");
+      if (e.target.closest("[data-carry-done]")) { s.chosen = s.saved = true; draw(); document.getElementById("carry-saved").focus(); }
     });
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape") document.querySelectorAll(".sheet.is-open").forEach(function (x) { x.classList.remove("is-open"); });
@@ -2220,7 +2229,7 @@ button.cz__row:hover { background: var(--surface-2); }
           amt = -x; s.carried.share = eur(x) + " of €80.00";
         }
         s.carried.amount = r2(amt);
-        out.innerHTML = amt === 0 ? "December starts clean. November keeps its −€80.00." :
+        s.outcome = out.innerHTML = amt === 0 ? "December starts clean. November keeps its −€80.00." :
           "December starts <b>" + eur(-amt) + " tighter</b>." + (v === "part" ? " November keeps " + eur(-(80 + amt)) + "." : "");
         draw();
       }
@@ -2241,7 +2250,7 @@ button.cz__row:hover { background: var(--surface-2); }
       <h1 class="topbar__title"><span data-dm="DECEMBER">December</span></h1>
       <span class="mo-period">
         <a class="icon-btn" href="close.html" aria-label="Previous month: November" data-icon="back"></a>
-        <a class="icon-btn" href="#" aria-label="Next month" aria-disabled="true" data-icon="chevron"></a>
+        <a class="icon-btn" href="#" aria-label="Next month" aria-disabled="true" data-icon="back"></a>
       </span>
     </header>
 
@@ -2255,7 +2264,7 @@ button.cz__row:hover { background: var(--surface-2); }
           <li>Payday, 27 Nov: the salary has arrived, November is closed, December starts. The first thing on the screen is November's result and the carry choice, because it changes December's first line.</li>
           <li>By default all of it carries (spec 04): December starts €80.00 tighter. "Choose what to carry" opens a sheet with three choices, <b>All</b>, <b>Nothing</b> or <b>Part</b> (an amount between 0 and the result). The sentence under it says what it does, and the December cascade under the sheet changes as you choose.</li>
           <li>"See November" shows its closed cascade: at close each envelope counts what was spent (the rest went back to free), and an unpaid fixed item counts nothing and is flagged (Gym).</li>
-          <li>The choice can be changed later from the Carried line of December; months after it are recomputed. The card disappears after the first expense of the new month or when dismissed (open question).</li>
+          <li>Once chosen (All too), the card goes and a short note says what the choice did, with "Change" to choose again. While December is open its Carried line says what was chosen and that it can be changed, and opens the same sheet; months after it are recomputed. Without a choice the card goes after the first expense of the new month.</li>
         </ul>
       </div>
     </main>

@@ -1,0 +1,179 @@
+//! What a person may write into the record and the plan by hand (spec 01).
+
+use chrono::{Datelike, NaiveDate};
+use serde::{Deserialize, Serialize};
+
+/// The most characters of a name or a description.
+pub const TEXT_MAX_CHARS: usize = 254;
+/// The largest amount, in minor units: far above any real one, and far below
+/// where a sum of them could overflow.
+pub const AMOUNT_MAX_MINOR: i64 = 10_000_000_000_000;
+
+/// What kind of place an account is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountKind {
+    Checking,
+    Savings,
+    Investment,
+}
+
+impl AccountKind {
+    pub const ALL: [Self; 3] = [Self::Checking, Self::Savings, Self::Investment];
+
+    /// The value stored and sent.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Checking => "checking",
+            Self::Savings => "savings",
+            Self::Investment => "investment",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == value)
+    }
+
+    /// Whether money moved into it is saving, not spending.
+    pub fn holds_savings(self) -> bool {
+        matches!(self, Self::Savings | Self::Investment)
+    }
+}
+
+/// Why an input is refused. Each has a stable code the app translates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Invalid {
+    NameMissing,
+    TextTooLong,
+    AmountInvalid,
+    CurrencyInvalid,
+    DateInvalid,
+    DueDayInvalid,
+}
+
+impl Invalid {
+    /// The error code the API answers, stable snake_case.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::NameMissing => "name_missing",
+            Self::TextTooLong => "text_too_long",
+            Self::AmountInvalid => "amount_invalid",
+            Self::CurrencyInvalid => "currency_invalid",
+            Self::DateInvalid => "date_invalid",
+            Self::DueDayInvalid => "due_day_invalid",
+        }
+    }
+
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::NameMissing => "The name is missing",
+            Self::TextTooLong => "The text is too long (at most 254 characters)",
+            Self::AmountInvalid => "The amount is not valid",
+            Self::CurrencyInvalid => "The currency must be a three-letter code, like EUR",
+            Self::DateInvalid => "The date must be between 1970 and 2199",
+            Self::DueDayInvalid => "The due day must be between 1 and 31",
+        }
+    }
+}
+
+/// A trimmed name that says something.
+pub fn name(value: &str) -> Result<String, Invalid> {
+    optional_text(Some(value))?.ok_or(Invalid::NameMissing)
+}
+
+/// A trimmed text, or `None` when there is nothing in it.
+pub fn optional_text(value: Option<&str>) -> Result<Option<String>, Invalid> {
+    let value = value.unwrap_or_default().trim();
+    if value.chars().count() > TEXT_MAX_CHARS {
+        return Err(Invalid::TextTooLong);
+    }
+    Ok((!value.is_empty()).then(|| value.to_owned()))
+}
+
+/// An ISO 4217 code, in capitals.
+pub fn currency(value: &str) -> Result<String, Invalid> {
+    let code = value.trim().to_ascii_uppercase();
+    if code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_uppercase()) {
+        Ok(code)
+    } else {
+        Err(Invalid::CurrencyInvalid)
+    }
+}
+
+/// What a transaction moved: in or out, never nothing.
+pub fn moved(amount_minor: i64) -> Result<i64, Invalid> {
+    if amount_minor != 0 && amount_minor.unsigned_abs() <= AMOUNT_MAX_MINOR.unsigned_abs() {
+        Ok(amount_minor)
+    } else {
+        Err(Invalid::AmountInvalid)
+    }
+}
+
+/// What a plan item expects, or a part of a result: never below zero.
+pub fn planned(amount_minor: i64) -> Result<i64, Invalid> {
+    if (0..=AMOUNT_MAX_MINOR).contains(&amount_minor) {
+        Ok(amount_minor)
+    } else {
+        Err(Invalid::AmountInvalid)
+    }
+}
+
+pub fn date(value: NaiveDate) -> Result<NaiveDate, Invalid> {
+    if (1970..2200).contains(&value.year()) {
+        Ok(value)
+    } else {
+        Err(Invalid::DateInvalid)
+    }
+}
+
+pub fn due_day(value: Option<u32>) -> Result<Option<u32>, Invalid> {
+    match value {
+        Some(day) if !(1..=31).contains(&day) => Err(Invalid::DueDayInvalid),
+        _ => Ok(value),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_is_trimmed_and_bounded() {
+        assert_eq!(name("  Rent "), Ok("Rent".to_owned()));
+        assert_eq!(name("  "), Err(Invalid::NameMissing));
+        assert_eq!(name(&"é".repeat(254)).unwrap().chars().count(), 254);
+        assert_eq!(name(&"é".repeat(255)), Err(Invalid::TextTooLong));
+        assert_eq!(optional_text(Some(" ")), Ok(None));
+        assert_eq!(optional_text(None), Ok(None));
+    }
+
+    #[test]
+    fn amounts_are_never_absurd() {
+        assert_eq!(moved(-1), Ok(-1));
+        assert_eq!(moved(0), Err(Invalid::AmountInvalid));
+        assert_eq!(moved(i64::MIN), Err(Invalid::AmountInvalid));
+        assert_eq!(planned(0), Ok(0));
+        assert_eq!(planned(-1), Err(Invalid::AmountInvalid));
+        assert_eq!(planned(i64::MAX), Err(Invalid::AmountInvalid));
+    }
+
+    #[test]
+    fn currencies_dates_and_days() {
+        assert_eq!(currency(" eur"), Ok("EUR".to_owned()));
+        assert_eq!(currency("€"), Err(Invalid::CurrencyInvalid));
+        assert!(date("1969-12-31".parse().unwrap()).is_err());
+        assert!(date("2026-12-18".parse().unwrap()).is_ok());
+        assert_eq!(due_day(Some(32)), Err(Invalid::DueDayInvalid));
+        assert_eq!(due_day(None), Ok(None));
+    }
+
+    #[test]
+    fn money_into_savings_or_investments_is_saving() {
+        assert!(AccountKind::Savings.holds_savings());
+        assert!(AccountKind::Investment.holds_savings());
+        assert!(!AccountKind::Checking.holds_savings());
+        for kind in AccountKind::ALL {
+            assert_eq!(AccountKind::parse(kind.as_str()), Some(kind));
+        }
+    }
+}

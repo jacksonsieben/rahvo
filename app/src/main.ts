@@ -4,6 +4,7 @@ import { locale } from './lib/i18n/index.svelte';
 import { applyTheme } from './lib/prefs.svelte';
 import './styles/base.css';
 import './styles/piste.css';
+import './styles/month.css';
 
 document.documentElement.lang = locale();
 applyTheme();

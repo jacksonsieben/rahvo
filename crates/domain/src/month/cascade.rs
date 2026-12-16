@@ -1,0 +1,523 @@
+//! The cascade (spec 04, "The cascade"): from what came in to what is free now.
+
+use std::collections::HashMap;
+
+use chrono::NaiveDate;
+use uuid::Uuid;
+
+use super::period::Period;
+use super::plan::PlanItemType;
+use super::{Ledger, Tx};
+use crate::flow::Flow;
+
+/// Where a plan item stands in a period.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemStatus {
+    /// Fixed or saving, with at least one payment.
+    Paid,
+    /// Fixed or saving, still to come.
+    Due,
+    /// Its day has passed, or the period closed, with no payment.
+    Missing,
+    /// The user said it does not happen this month.
+    Skipped,
+    /// An envelope, or money expected.
+    Envelope,
+}
+
+/// A plan item in one period.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemLine {
+    pub id: Uuid,
+    pub kind: PlanItemType,
+    pub name: String,
+    pub planned_minor: i64,
+    /// What was spent or put aside; refunds reduce it.
+    pub actual_minor: i64,
+    /// What it takes on its own line: at most what was planned.
+    pub counted_minor: i64,
+    /// What went above the plan. It counts on the Overrun line and nowhere else.
+    pub over_minor: i64,
+    pub status: ItemStatus,
+    pub due_on: Option<NaiveDate>,
+    /// Oldest first.
+    pub payments: Vec<Uuid>,
+    pub last_payment_on: Option<NaiveDate>,
+}
+
+/// The lines, in minor units. Spending is positive: the cascade subtracts it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Cascade {
+    pub income_minor: i64,
+    /// `None` in the first period: there is none before it.
+    pub carried_minor: Option<i64>,
+    pub fixed_minor: i64,
+    pub saving_minor: i64,
+    pub variable_minor: i64,
+    pub free_to_spend_minor: i64,
+    pub unplanned_minor: i64,
+    pub overrun_minor: i64,
+    /// Free now while open, the result once closed. May be negative.
+    pub free_now_minor: i64,
+
+    /// What each line is made of, oldest first.
+    pub income: Vec<Uuid>,
+    /// Every plan item of the period, in the order of the plan.
+    pub items: Vec<ItemLine>,
+    /// Savings linked to no plan item: they still count as saving.
+    pub other_saving_minor: i64,
+    pub other_saving: Vec<Uuid>,
+    pub unplanned: Vec<Uuid>,
+}
+
+impl Cascade {
+    pub fn items_of(&self, kind: PlanItemType) -> impl Iterator<Item = &ItemLine> {
+        self.items.iter().filter(move |item| item.kind == kind)
+    }
+
+    /// What went outside the plan.
+    pub fn outside_plan_minor(&self) -> i64 {
+        self.unplanned_minor + self.overrun_minor
+    }
+
+    /// Free now spread over the days left. `None` when nothing is free, or when
+    /// there is no end date to count to.
+    pub fn per_day_minor(&self, days_left: Option<i64>) -> Option<i64> {
+        let days = days_left.filter(|days| *days > 0)?;
+        (self.free_now_minor > 0).then(|| self.free_now_minor / days)
+    }
+}
+
+impl Ledger {
+    /// The cascade of `period` with what was booked by `until`.
+    pub(super) fn cascade(
+        &self,
+        period: &Period,
+        carried: Option<i64>,
+        until: NaiveDate,
+    ) -> Cascade {
+        let mut txs: Vec<&Tx> = self
+            .booked_by(until)
+            .filter(|tx| period.contains(tx.booked_on))
+            .collect();
+        txs.sort_by_key(|tx| (tx.booked_on, tx.id));
+
+        let mut cascade = Cascade {
+            carried_minor: carried,
+            ..Cascade::default()
+        };
+        let plan: HashMap<Uuid, PlanItemType> = self
+            .plan
+            .iter()
+            .filter(|item| item.in_period(period).is_some())
+            .map(|item| (item.id, item.kind))
+            .collect();
+        let mut linked: HashMap<Uuid, Vec<&Tx>> = HashMap::new();
+        for tx in txs {
+            let item = tx.plan_item.and_then(|id| Some((id, *plan.get(&id)?)));
+            match (tx.flow, item) {
+                // Neither income nor spending, whatever it is linked to.
+                (Flow::Transfer | Flow::Ignored, _) => {}
+                // The side that left the checking account counted it already.
+                (Flow::Saving, _) if tx.on_savings_account => {}
+                // Money back on something planned is a refund, not income.
+                (_, Some((id, kind))) if kind != PlanItemType::ExpectedIncome => {
+                    linked.entry(id).or_default().push(tx);
+                }
+                (Flow::Income, _) => {
+                    cascade.income_minor += tx.amount_minor;
+                    cascade.income.push(tx.id);
+                }
+                (Flow::Saving, _) => {
+                    cascade.other_saving_minor -= tx.amount_minor;
+                    cascade.other_saving.push(tx.id);
+                }
+                (Flow::Expense, _) => {
+                    cascade.unplanned_minor -= tx.amount_minor;
+                    cascade.unplanned.push(tx.id);
+                }
+            }
+        }
+
+        cascade.items = self
+            .plan
+            .iter()
+            .filter_map(|item| {
+                let payments = linked.remove(&item.id).unwrap_or_default();
+                self.item_line(item, period, &payments)
+            })
+            .collect();
+
+        let counted = |kind| {
+            cascade
+                .items_of(kind)
+                .map(|item| item.counted_minor)
+                .sum::<i64>()
+        };
+        let fixed = counted(PlanItemType::Fixed);
+        let saving = counted(PlanItemType::Saving) + cascade.other_saving_minor;
+        let variable = counted(PlanItemType::Variable);
+        cascade.fixed_minor = fixed;
+        cascade.saving_minor = saving;
+        cascade.variable_minor = variable;
+        cascade.overrun_minor = cascade.items.iter().map(|item| item.over_minor).sum();
+        cascade.free_to_spend_minor =
+            cascade.income_minor + carried.unwrap_or(0) - fixed - saving - variable;
+        cascade.free_now_minor = cascade.free_to_spend_minor - cascade.outside_plan_minor();
+        cascade
+    }
+
+    fn item_line(
+        &self,
+        item: &super::plan::PlanItem,
+        period: &Period,
+        payments: &[&Tx],
+    ) -> Option<ItemLine> {
+        let plan = item.in_period(period)?;
+        let planned = plan.amount_minor;
+        let actual: i64 = -payments.iter().map(|tx| tx.amount_minor).sum::<i64>();
+        let due_on = plan.due_on(period);
+        let closed = period.is_closed();
+        let paid = !payments.is_empty();
+        let skipped = self
+            .skips
+            .iter()
+            .any(|skip| skip.plan_item == item.id && period.contains(skip.day));
+
+        let status = match item.kind {
+            PlanItemType::Variable | PlanItemType::ExpectedIncome => ItemStatus::Envelope,
+            _ if paid => ItemStatus::Paid,
+            _ if skipped => ItemStatus::Skipped,
+            _ if closed => ItemStatus::Missing,
+            PlanItemType::Fixed if due_on.is_some_and(|due| due < self.today) => {
+                ItemStatus::Missing
+            }
+            _ => ItemStatus::Due,
+        };
+        let counted = match (item.kind, status) {
+            // Expected money is not money: only what arrives counts, as income.
+            (PlanItemType::ExpectedIncome, _) => 0,
+            // An envelope stays reserved in full; at close, what is left of it
+            // returns to free.
+            (PlanItemType::Variable, _) if !closed => planned,
+            (PlanItemType::Variable, _) | (_, ItemStatus::Paid) => actual.min(planned),
+            (_, ItemStatus::Skipped) => 0,
+            // Reserved until paid, also past its day; never paid counts nothing.
+            _ if closed => 0,
+            _ => planned,
+        };
+        Some(ItemLine {
+            id: item.id,
+            kind: item.kind,
+            name: plan.name.clone(),
+            planned_minor: planned,
+            actual_minor: actual,
+            counted_minor: counted,
+            over_minor: (actual - planned).max(0),
+            status,
+            due_on,
+            payments: payments.iter().map(|tx| tx.id).collect(),
+            last_payment_on: payments.last().map(|tx| tx.booked_on),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::month::Month;
+    use crate::month::plan::Skip;
+    use crate::month::testing::{credit, d, expense, item_id, linked, normal, over, saving};
+
+    fn december(ledger: &Ledger) -> Month {
+        ledger.months().pop().unwrap()
+    }
+
+    fn item<'a>(month: &'a Month, name: &str) -> &'a ItemLine {
+        month
+            .cascade
+            .items
+            .iter()
+            .find(|item| item.name == name)
+            .unwrap()
+    }
+
+    fn sum_holds(c: &Cascade) {
+        assert_eq!(
+            c.free_to_spend_minor,
+            c.income_minor + c.carried_minor.unwrap_or(0)
+                - c.fixed_minor
+                - c.saving_minor
+                - c.variable_minor
+        );
+        assert_eq!(
+            c.free_now_minor,
+            c.free_to_spend_minor - c.unplanned_minor - c.overrun_minor
+        );
+    }
+
+    #[test]
+    fn the_approved_month_to_the_cent() {
+        let month = december(&normal());
+        let c = &month.cascade;
+        assert_eq!(c.income_minor, 249_500);
+        assert_eq!(c.carried_minor, Some(-8_000));
+        assert_eq!(c.fixed_minor, 123_240);
+        assert_eq!(c.saving_minor, 30_000);
+        assert_eq!(c.variable_minor, 66_000);
+        assert_eq!(c.free_to_spend_minor, 22_260);
+        assert_eq!(c.unplanned_minor, 8_840);
+        assert_eq!(c.overrun_minor, 2_150);
+        assert_eq!(c.free_now_minor, 11_270);
+        assert_eq!(
+            c.per_day_minor(month.period.days_left(d("2026-12-18"))),
+            Some(1_252)
+        );
+        sum_holds(c);
+    }
+
+    #[test]
+    fn free_now_may_be_negative_and_there_is_no_amount_a_day_then() {
+        let month = december(&over());
+        assert_eq!(month.cascade.free_now_minor, -11_350);
+        assert_eq!(month.cascade.per_day_minor(Some(5)), None);
+        sum_holds(&month.cascade);
+    }
+
+    #[test]
+    fn the_approved_closed_november() {
+        let november = normal().months().remove(0);
+        let c = &november.cascade;
+        assert_eq!(c.free_now_minor, -8_000);
+        sum_holds(c);
+    }
+
+    // "Fixed": planned until paid, then the actual.
+
+    #[test]
+    fn a_fixed_item_counts_its_plan_until_paid_then_what_it_cost() {
+        let month = december(&normal());
+        let insurance = item(&month, "Home insurance");
+        assert_eq!(insurance.status, ItemStatus::Due);
+        assert_eq!(insurance.due_on, Some(d("2026-12-22")));
+        assert_eq!((insurance.counted_minor, insurance.over_minor), (12_000, 0));
+        let power = item(&month, "Electricity and water");
+        assert_eq!(power.status, ItemStatus::Paid);
+        assert_eq!((power.planned_minor, power.counted_minor), (14_000, 13_240));
+    }
+
+    #[test]
+    fn a_fixed_item_above_its_plan_counts_the_plan_and_the_rest_is_overrun() {
+        let mut ledger = normal();
+        let before = december(&ledger);
+        ledger
+            .txs
+            .push(linked("Home insurance", "2026-12-18", 15_000));
+        let after = december(&ledger);
+        let insurance = item(&after, "Home insurance");
+        assert_eq!(
+            (insurance.counted_minor, insurance.over_minor),
+            (12_000, 3_000)
+        );
+        assert_eq!(after.cascade.fixed_minor, before.cascade.fixed_minor);
+        // Once, not twice.
+        assert_eq!(
+            after.cascade.free_now_minor,
+            before.cascade.free_now_minor - 3_000
+        );
+    }
+
+    #[test]
+    fn a_fixed_item_past_its_day_stays_reserved_and_is_missing() {
+        let mut ledger = normal();
+        ledger.today = d("2026-12-22");
+        assert_eq!(
+            item(&december(&ledger), "Home insurance").status,
+            ItemStatus::Due
+        );
+        ledger.today = d("2026-12-23");
+        let month = december(&ledger);
+        let insurance = item(&month, "Home insurance");
+        assert_eq!(insurance.status, ItemStatus::Missing);
+        assert_eq!(insurance.counted_minor, 12_000);
+    }
+
+    #[test]
+    fn a_fixed_item_never_paid_counts_nothing_at_close_and_is_flagged() {
+        let november = normal().months().remove(0);
+        let gym = item(&november, "Gym");
+        assert_eq!(gym.status, ItemStatus::Missing);
+        assert_eq!(gym.counted_minor, 0);
+    }
+
+    #[test]
+    fn a_skipped_item_reserves_nothing() {
+        let mut ledger = normal();
+        let before = december(&ledger).cascade.free_now_minor;
+        ledger.skips.push(Skip {
+            plan_item: item_id("Home insurance"),
+            day: d("2026-12-12"),
+        });
+        let month = december(&ledger);
+        assert_eq!(item(&month, "Home insurance").status, ItemStatus::Skipped);
+        assert_eq!(month.cascade.free_now_minor, before + 12_000);
+        // Paid after all: the payment counts.
+        ledger
+            .txs
+            .push(linked("Home insurance", "2026-12-18", 12_000));
+        assert_eq!(december(&ledger).cascade.free_now_minor, before);
+    }
+
+    // "Saving".
+
+    #[test]
+    fn saving_counts_its_plan_until_done() {
+        let month = december(&normal());
+        assert_eq!(item(&month, "Wise Jar").status, ItemStatus::Paid);
+        assert_eq!(item(&month, "Emergency fund").status, ItemStatus::Due);
+        assert_eq!(month.cascade.saving_minor, 30_000);
+    }
+
+    #[test]
+    fn saving_linked_to_no_plan_item_still_counts_as_saving() {
+        let mut ledger = normal();
+        let before = december(&ledger).cascade;
+        ledger.txs.push(saving("2026-12-10", 5_000));
+        let after = december(&ledger).cascade;
+        assert_eq!(after.other_saving_minor, 5_000);
+        assert_eq!(after.saving_minor, before.saving_minor + 5_000);
+        assert_eq!(after.unplanned_minor, before.unplanned_minor);
+        assert_eq!(after.free_now_minor, before.free_now_minor - 5_000);
+    }
+
+    #[test]
+    fn the_receiving_side_of_a_saving_is_not_counted_again() {
+        let mut ledger = normal();
+        let before = december(&ledger).cascade;
+        let mut received = saving("2026-11-28", -20_000);
+        received.on_savings_account = true;
+        ledger.txs.push(received);
+        assert_eq!(december(&ledger).cascade, before);
+    }
+
+    // "Variable".
+
+    #[test]
+    fn an_envelope_stays_reserved_in_full_while_open() {
+        let month = december(&normal());
+        let groceries = item(&month, "Groceries");
+        assert_eq!(
+            (groceries.actual_minor, groceries.counted_minor),
+            (26_830, 40_000)
+        );
+        let eating_out = item(&month, "Eating out");
+        assert_eq!(
+            (eating_out.counted_minor, eating_out.over_minor),
+            (12_000, 2_150)
+        );
+    }
+
+    #[test]
+    fn at_close_what_is_left_of_an_envelope_returns_to_free() {
+        let november = normal().months().remove(0);
+        let transport = item(&november, "Transport");
+        assert_eq!(
+            (transport.planned_minor, transport.counted_minor),
+            (6_000, 4_130)
+        );
+        let groceries = item(&november, "Groceries");
+        assert_eq!(
+            (groceries.counted_minor, groceries.over_minor),
+            (40_000, 5_500)
+        );
+    }
+
+    // "Expected income", "Unplanned", refunds and transfers.
+
+    #[test]
+    fn expected_income_counts_only_once_it_arrives() {
+        let mut ledger = normal();
+        let before = december(&ledger).cascade;
+        let mut bonus = ledger.plan[0].clone();
+        bonus.id = item_id("Bonus");
+        bonus.kind = PlanItemType::ExpectedIncome;
+        bonus.versions[0].name = "Bonus".to_owned();
+        ledger.plan.push(bonus);
+        assert_eq!(
+            december(&ledger).cascade.free_now_minor,
+            before.free_now_minor
+        );
+        let mut arrived = credit("Northwind Ltd", "2026-12-16", 30_000);
+        arrived.plan_item = Some(item_id("Bonus"));
+        ledger.txs.push(arrived);
+        let after = december(&ledger).cascade;
+        assert_eq!(after.income_minor, before.income_minor + 30_000);
+        assert_eq!(after.free_now_minor, before.free_now_minor + 30_000);
+    }
+
+    #[test]
+    fn every_expense_without_a_plan_item_is_unplanned() {
+        let mut ledger = normal();
+        let before = december(&ledger).cascade;
+        ledger.txs.push(expense("2026-12-18", 1_000));
+        // Linked to an item that is not in the plan this month.
+        let mut stray = expense("2026-12-18", 500);
+        stray.plan_item = Some(item_id("Nothing like it"));
+        ledger.txs.push(stray);
+        let after = december(&ledger).cascade;
+        assert_eq!(after.unplanned_minor, before.unplanned_minor + 1_500);
+        assert_eq!(after.unplanned.len(), before.unplanned.len() + 2);
+    }
+
+    #[test]
+    fn a_refund_reduces_the_line_it_belongs_to() {
+        let mut ledger = normal();
+        let before = december(&ledger).cascade;
+        // Unplanned: an expense with a positive amount.
+        ledger.txs.push(expense("2026-12-17", -2_400));
+        // Planned: money back on an envelope, also before anyone marks its flow.
+        let mut back = credit("Restaurant", "2026-12-17", 2_150);
+        back.plan_item = Some(item_id("Eating out"));
+        ledger.txs.push(back);
+        let after = december(&ledger).cascade;
+        assert_eq!(after.income_minor, before.income_minor);
+        assert_eq!(after.unplanned_minor, before.unplanned_minor - 2_400);
+        assert_eq!(after.overrun_minor, 0);
+        assert_eq!(after.free_now_minor, before.free_now_minor + 4_550);
+    }
+
+    #[test]
+    fn transfers_and_ignored_transactions_count_nowhere() {
+        let mut ledger = normal();
+        let before = december(&ledger).cascade;
+        for flow in [Flow::Transfer, Flow::Ignored] {
+            let mut out = expense("2026-12-10", 50_000);
+            out.flow = flow;
+            let mut back = credit("Alex", "2026-12-10", 50_000);
+            back.flow = flow;
+            back.plan_item = Some(item_id("Groceries"));
+            ledger.txs.extend([out, back]);
+        }
+        assert_eq!(december(&ledger).cascade, before);
+    }
+
+    #[test]
+    fn what_is_booked_after_today_has_not_happened() {
+        let mut ledger = normal();
+        let before = december(&ledger).cascade;
+        ledger.txs.push(expense("2026-12-19", 50_000));
+        assert_eq!(december(&ledger).cascade, before);
+    }
+
+    #[test]
+    fn income_is_every_credit_of_the_period() {
+        let mut ledger = normal();
+        let first = ledger.months().remove(0).cascade;
+        assert_eq!(first.income.len(), 2);
+        // The day before the salary is still November.
+        ledger.txs.push(credit("Marketplace", "2026-11-26", 1_000));
+        let months = ledger.months();
+        assert_eq!(months[0].cascade.income_minor, first.income_minor + 1_000);
+        assert_eq!(months[1].cascade.income_minor, 249_500);
+    }
+}

@@ -1,0 +1,399 @@
+/*
+ * The month screen: ported from the approved mockups (docs/design/month), on
+ * top of base.css and piste.css.
+ */
+
+/* ------------------------------------------------------------- layout
+ * Phone: one column; a line opens in a bottom sheet.
+ * Desktop (≥ 1100): the cascade on the left, what is behind the selected
+ * line on the right, always open. */
+.mo-period {
+  display: flex;
+  gap: 2px;
+}
+.mo-period .icon-btn[disabled] {
+  opacity: 0.35;
+  cursor: default;
+}
+.mo-aside {
+  display: none;
+}
+
+@media (min-width: 1100px) {
+  /* Only the month is this wide. */
+  :root:has(.mo) {
+    --content-w: 1180px;
+  }
+  .mo {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: var(--s-5);
+    align-items: start;
+  }
+  .mo > .mo-sub {
+    grid-column: 1 / -1;
+  }
+  .mo > * + * {
+    margin-top: 0;
+  }
+  .mo-aside {
+    display: block;
+    position: sticky;
+    top: var(--s-5);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: var(--s-4);
+    max-height: calc(100dvh - 48px);
+    overflow: auto;
+  }
+}
+
+/* -------------------------------------------------------------- hero */
+.mo-hero {
+  padding: 0;
+}
+.mo-hero__btn {
+  display: block;
+  width: 100%;
+  padding: var(--s-4) var(--s-4) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mo-hero__fig {
+  display: block;
+  margin-top: var(--s-3);
+}
+.mo-hero__facts {
+  list-style: none;
+  margin: 0;
+  /* The right keeps clear of the corner mark. */
+  padding: var(--s-3) 36px var(--s-4) var(--s-4);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  font: 500 12px/1.5 var(--font-mono);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.mo-hero__hidden {
+  font-size: 44px;
+  line-height: 1;
+}
+.mo-hero__facts b {
+  color: var(--ink);
+  font-weight: 650;
+  margin-right: 4px;
+}
+.hero--bad {
+  background: var(--c-red) !important;
+  color: var(--on-red) !important;
+  --ink: var(--on-red) !important;
+  --ink-2: color-mix(in srgb, var(--on-red) 82%, transparent) !important;
+  --ink-3: color-mix(in srgb, var(--on-red) 70%, transparent) !important;
+}
+.hero--bad::after {
+  display: none;
+}
+.hero--bad::before {
+  background: var(--on-red) !important;
+}
+
+/* ----------------------------------------------------------- signals */
+.mo-signals {
+  display: grid;
+  gap: var(--s-2);
+}
+.mo-signal {
+  align-items: flex-start;
+}
+.mo-signal__mark {
+  flex: none;
+  margin-top: 2px;
+  line-height: 0;
+}
+.mo-signal__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: var(--s-2);
+}
+.mo-act {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 600 11px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.mo-act[disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ----------------------------------------------------------- cascade
+ * Each line is a button: operator, label and what it is made of, the
+ * amount, and under them its cells in the waterfall. */
+.cz {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cz > li + li {
+  border-top: 1px solid var(--line);
+}
+.cz__row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto 20px;
+  grid-template-areas: 'op body val chev' '. bar bar .';
+  column-gap: 10px;
+  row-gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 64px;
+  padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.cz__row:hover {
+  background: var(--surface-2);
+}
+.cz__row[aria-current='true'] {
+  background: var(--surface-2);
+  box-shadow: inset 3px 0 0 var(--c-yellow);
+}
+.cz__op {
+  grid-area: op;
+  font: 600 15px/1 var(--font-mono);
+  color: var(--ink-3);
+  text-align: center;
+}
+.cz__body {
+  grid-area: body;
+  min-width: 0;
+}
+.cz__label {
+  display: block;
+  font-weight: 560;
+}
+.cz__meta {
+  display: block;
+  font: 500 12px/1.4 var(--font-mono);
+  letter-spacing: 0.02em;
+  color: var(--ink-2);
+}
+.cz__val {
+  grid-area: val;
+  font-size: 15px;
+}
+.cz__chev {
+  grid-area: chev;
+  color: var(--ink-3);
+  line-height: 0;
+}
+.cz__chev svg {
+  width: 14px !important;
+  height: 14px !important;
+}
+.cz__bar {
+  grid-area: bar;
+  line-height: 0;
+}
+.cz__cells {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  overflow: visible;
+}
+.cz__row--none .cz__label,
+.cz__row--none .cz__val {
+  color: var(--ink-3);
+}
+/* Subtotal and total: the half-moon rows, heavier */
+.cz__row--sub,
+.cz__row--total {
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+}
+.cz__row--sub .cz__label,
+.cz__row--total .cz__label {
+  font-weight: 680;
+}
+.cz__row--sub .cz__op,
+.cz__row--total .cz__op {
+  color: var(--ink);
+}
+.cz__row--total .cz__val {
+  font-size: 18px;
+  font-weight: 650;
+}
+.cz__key {
+  font: 500 11px/1.5 var(--font-mono);
+  color: var(--ink-3);
+  padding: var(--s-2) var(--s-4) var(--s-3);
+  margin: 0;
+}
+.mo-detail .cz__key,
+.mo-strip .cz__key {
+  padding: var(--s-2) 0 0;
+}
+
+/* -------------------------------------------------------- line detail */
+.mo-detail__fig {
+  font-size: var(--t-2xl);
+  font-weight: 600;
+  margin: 6px 0 4px;
+}
+.mo-detail__why {
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+  margin-bottom: var(--s-3);
+  max-width: 52ch;
+}
+.mo-detail .list {
+  margin: 0 calc(-1 * var(--s-4));
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.mo-detail .lrow {
+  align-items: flex-start;
+}
+.mo-detail .lrow__title .chip {
+  margin-left: 6px;
+  vertical-align: 2px;
+}
+.mo-detail .lrow__meta {
+  white-space: normal;
+}
+.mo-detail__foot {
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+  margin-top: var(--s-3);
+}
+.mo-detail__acts {
+  display: grid;
+  gap: var(--s-2);
+  margin-top: var(--s-4);
+}
+.mo-lead svg {
+  width: 16px !important;
+  height: 16px !important;
+}
+.mo-budget {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  margin-top: 6px;
+}
+.mo-strip {
+  margin-top: var(--s-4);
+}
+.mo-strip svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* A sum written out: label, amount; the last row is the result */
+.mo-sum {
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.mo-sum div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--t-sm);
+}
+.mo-sum dt {
+  color: var(--ink-2);
+}
+.mo-sum dd {
+  margin: 0;
+}
+.mo-sum .is-total {
+  border-bottom: 0;
+  border-top: 1px solid var(--ink);
+}
+.mo-sum .is-total dt {
+  color: var(--ink);
+  font-weight: 650;
+}
+.mo-sum .is-total dd {
+  font-weight: 650;
+}
+
+/* ---------------------------------------------------------- closing */
+.mo-close {
+  border-color: var(--ink);
+}
+.mo-close h2 {
+  margin: 4px 0 8px;
+}
+.mo-close__res {
+  font: 500 14px/1.4 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-2);
+  margin-bottom: var(--s-2);
+}
+.mo-close__res .amount {
+  font-size: 20px;
+  margin-left: 8px;
+  text-transform: none;
+}
+.mo-close__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-4);
+}
+/* It takes the focus, to be read out and scrolled to: clear of the top bar. */
+.mo-saved {
+  scroll-margin-top: calc(80px + env(safe-area-inset-top));
+  outline: none;
+}
+.mo-carry__out {
+  margin-top: var(--s-4);
+  font-size: var(--t-md);
+}
+.mo-seg {
+  display: flex;
+}
+.mo-seg label {
+  flex: 1;
+}
+.mo-seg span {
+  justify-content: center;
+  width: 100%;
+}
+
+/* Bottom sheet for a line: room for a long list */
+.mo-sheet .sheet__panel {
+  max-height: 86vh;
+}
+
+/* Transactions to choose from, edge to edge in their sheet */
+.mo-pick .list {
+  margin: 0 calc(-1 * var(--s-4));
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}

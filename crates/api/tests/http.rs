@@ -50,6 +50,13 @@ async fn private_routes_need_a_session() {
         (Method::PUT, "/api/me/password"),
         (Method::DELETE, "/api/session"),
         (Method::POST, "/api/users"),
+        (Method::GET, "/api/month"),
+        (Method::GET, "/api/accounts"),
+        (Method::GET, "/api/transactions"),
+        (Method::GET, "/api/plan-items"),
+        (Method::DELETE, "/api/main-income"),
+        (Method::PUT, "/api/periods/2026-12-01/carry"),
+        (Method::PUT, "/api/period-starts/2026-12-01"),
     ] {
         let (status, body) = send(app(unreachable_db()), method.clone(), path).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");

@@ -5,12 +5,16 @@
   apps first ask which server to talk to.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { Api, ApiError, apiBaseUrl, type Me, type SetupStatus } from './lib/api/client';
+  import { capital, isoDay, monthName } from './lib/dates';
   import { providerErrorText } from './lib/errors';
-  import { locale, t, type MessageKey } from './lib/i18n/index.svelte';
+  import { t, type MessageKey } from './lib/i18n/index.svelte';
+  import { MonthData } from './lib/month/data.svelte';
   import { current, go, pathOf, PRIVATE, type Place } from './lib/router.svelte';
   import { hostOf, isApp, savedServer, savedToken, saveServer } from './lib/server';
   import ErrorBanner from './lib/ui/ErrorBanner.svelte';
+  import Icon from './lib/ui/Icon.svelte';
   import Logo from './lib/ui/Logo.svelte';
   import Shell from './lib/ui/Shell.svelte';
   import Account from './screens/Account.svelte';
@@ -27,13 +31,14 @@
     api: given,
     native = isApp(),
     fetchFn = (...args) => fetch(...args),
-    today = new Date(),
+    today,
   }: {
     /** The API to use; by default the page's own server, or in the apps the one chosen. */
     api?: Api;
     /** Runs as the Android or desktop app, which asks for its server. */
     native?: boolean;
     fetchFn?: typeof fetch;
+    /** By default the day it is, as days go by. */
     today?: Date;
   } = $props();
 
@@ -117,7 +122,10 @@
   });
 
   function chosen(chosenServer: string) {
-    if (chosenServer !== server) me = null;
+    if (chosenServer !== server) {
+      me = null;
+      month.clear();
+    }
     saveServer(chosenServer);
     server = chosenServer;
     go('/', { replace: true });
@@ -148,13 +156,42 @@
       }
     }
     me = null;
+    month.clear();
     go('/sign-in', { replace: true });
   }
 
-  const monthName = $derived.by(() => {
-    const name = new Intl.DateTimeFormat(locale(), { month: 'long' }).format(today);
-    return name.charAt(0).toLocaleUpperCase(locale()) + name.slice(1);
+  const month = new MonthData();
+  const dayItIs = () => isoDay(today ?? new Date());
+  let day = $state(dayItIs());
+
+  /** Shows the period holding a day, or the open one. */
+  function openMonth(period: string | null): Promise<void> {
+    day = dayItIs();
+    return month.load(api, day, period);
+  }
+
+  // Coming to the month shows the open one.
+  $effect(() => {
+    if (me && place === 'month') void untrack(() => openMonth(null));
   });
+
+  // The session ended: ask again who is signed in, which leads to the sign-in.
+  $effect(() => {
+    if (!(month.error instanceof ApiError) || month.error.status !== 401) return;
+    untrack(() => {
+      month.clear();
+      void boot();
+    });
+  });
+
+  /** An app left open overnight comes back to a new day. */
+  function visible() {
+    if (document.hidden || !me || place !== 'month' || day === dayItIs()) return;
+    void openMonth(null);
+  }
+
+  const shown = $derived(month.view?.month ?? null);
+  const monthTitle = $derived(capital(monthName(shown?.period.month ?? day)));
 
   const TITLES: Record<Place, MessageKey> = {
     month: 'nav.month',
@@ -169,6 +206,37 @@
     server: 'server.title_short',
   };
 </script>
+
+<svelte:document onvisibilitychange={visible} />
+
+{#snippet monthActions()}
+  {#if shown}
+    {@const before = shown.previous}
+    {@const after = shown.next}
+    <span class="mo-period">
+      <button
+        class="icon-btn"
+        type="button"
+        disabled={!before}
+        aria-label={before
+          ? t('month.previous', { month: monthName(before.month) })
+          : t('month.no_previous')}
+        onclick={() => before && openMonth(before.start)}
+      >
+        <Icon name="back" />
+      </button>
+      <button
+        class="icon-btn"
+        type="button"
+        disabled={!after}
+        aria-label={after ? t('month.next', { month: monthName(after.month) }) : t('month.no_next')}
+        onclick={() => after && openMonth(after.start)}
+      >
+        <Icon name="forward" />
+      </button>
+    </span>
+  {/if}
+{/snippet}
 
 {#if phase === 'server' || place === 'server'}
   <Server initial={server ?? apiBaseUrl} {fetchFn} onChosen={chosen} />
@@ -198,9 +266,15 @@
     </div>
   </main>
 {:else if me && place && PRIVATE.includes(place)}
-  <Shell {me} {place} title={place === 'month' ? monthName : t(TITLES[place])} onSignOut={signOut}>
+  <Shell
+    {me}
+    {place}
+    title={place === 'month' ? monthTitle : t(TITLES[place])}
+    actions={place === 'month' ? monthActions : undefined}
+    onSignOut={signOut}
+  >
     {#if place === 'month'}
-      <Month {today} />
+      <Month {api} data={month} today={day} onOpen={openMonth} />
     {:else if place === 'transactions'}
       <Transactions />
     {:else if place === 'review'}

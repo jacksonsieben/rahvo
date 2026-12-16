@@ -1,0 +1,453 @@
+//! The month (docs/spec/04-month.md) and what it is made of: accounts,
+//! transactions and plan items. Amounts are integers in minor units (cents) and
+//! dates are `YYYY-MM-DD`.
+
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+/// Body of `GET /api/month`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct MonthView {
+    /// The day the figures are for.
+    #[ts(type = "string")]
+    pub today: NaiveDate,
+    /// The one currency every amount here is in (`EUR`).
+    pub currency: String,
+    /// Null while the user has no transaction and no plan item.
+    pub month: Option<Month>,
+}
+
+/// One period, with everything behind its figures.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct Month {
+    pub period: Period,
+    /// The period before this one, whose result this one carries.
+    pub previous: Option<ClosedPeriod>,
+    pub next: Option<PeriodRef>,
+    /// The period before has closed, nothing was spent in this one yet and what
+    /// to carry was not chosen: the moment to choose it.
+    pub just_closed: bool,
+    pub cascade: Cascade,
+    /// Money in, oldest first.
+    pub income: Vec<MonthTransaction>,
+    pub items: Vec<MonthItem>,
+    /// Savings linked to no plan item: they count on the Saving line.
+    pub other_saving: Vec<MonthTransaction>,
+    /// Expenses linked to no plan item.
+    pub unplanned: Vec<MonthTransaction>,
+    pub signals: Signals,
+    pub main_income: Option<MainIncome>,
+    /// Transactions of this period in another currency, left out of the figures.
+    pub other_currencies: u32,
+}
+
+/// From one arrival of the main income to the day before the next, or a
+/// calendar month until a main income is confirmed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct Period {
+    #[ts(type = "string")]
+    pub start: NaiveDate,
+    /// The last day: the real one when closed, else the one expected.
+    #[ts(type = "string")]
+    pub end: NaiveDate,
+    /// The 1st of the calendar month it is named after.
+    #[ts(type = "string")]
+    pub month: NaiveDate,
+    pub ending: PeriodEnding,
+    /// Days from `start` to `end`.
+    #[ts(type = "number")]
+    pub days: i64,
+    /// Which day of the period today is; null when closed.
+    #[ts(type = "number | null")]
+    pub day: Option<i64>,
+    /// Days to the salary or to the month's end; null when closed, and when the
+    /// expected day has come and the salary has not.
+    #[ts(type = "number | null")]
+    pub days_left: Option<i64>,
+    /// When the salary is expected; null when closed or without a main income.
+    pub expected: Option<ExpectedIncome>,
+    /// The user set this start.
+    pub start_set: bool,
+}
+
+/// What ends a period.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum PeriodEnding {
+    /// It ended already.
+    Closed,
+    /// Open until the salary arrives.
+    Salary,
+    /// Open until the calendar month ends.
+    CalendarMonth,
+}
+
+/// The next salary: the day, and the window that is still on time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct ExpectedIncome {
+    #[ts(type = "string")]
+    pub on: NaiveDate,
+    #[ts(type = "string")]
+    pub from: NaiveDate,
+    #[ts(type = "string")]
+    pub to: NaiveDate,
+    /// Three days have passed since the window ended.
+    pub late: bool,
+}
+
+/// Enough of a period to name it and open it (`GET /api/month?period=<start>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct PeriodRef {
+    #[ts(type = "string")]
+    pub start: NaiveDate,
+    #[ts(type = "string")]
+    pub month: NaiveDate,
+}
+
+/// A closed period and what happens to its result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct ClosedPeriod {
+    #[ts(type = "string")]
+    pub start: NaiveDate,
+    #[ts(type = "string")]
+    pub end: NaiveDate,
+    #[ts(type = "string")]
+    pub month: NaiveDate,
+    /// Its free now when it closed.
+    #[ts(type = "number")]
+    pub result_minor: i64,
+    pub carry: Carry,
+}
+
+/// How much of a closed period's result goes into the next. Also the body of
+/// `PUT /api/periods/{day}/carry`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum Carry {
+    All,
+    Nothing,
+    /// This much of it, without a sign.
+    Part {
+        #[ts(type = "number")]
+        amount_minor: i64,
+    },
+}
+
+/// The lines, from what came in to what is free now. Spending and saving are
+/// positive: the screen subtracts them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct Cascade {
+    #[ts(type = "number")]
+    pub income_minor: i64,
+    /// Null in the first period: there is none before it.
+    #[ts(type = "number | null")]
+    pub carried_minor: Option<i64>,
+    #[ts(type = "number")]
+    pub fixed_minor: i64,
+    #[ts(type = "number")]
+    pub saving_minor: i64,
+    #[ts(type = "number")]
+    pub variable_minor: i64,
+    #[ts(type = "number")]
+    pub free_to_spend_minor: i64,
+    #[ts(type = "number")]
+    pub unplanned_minor: i64,
+    #[ts(type = "number")]
+    pub overrun_minor: i64,
+    /// The result, once closed. May be negative.
+    #[ts(type = "number")]
+    pub free_now_minor: i64,
+    /// Null when nothing is free, and when there is no end date to count to.
+    #[ts(type = "number | null")]
+    pub per_day_minor: Option<i64>,
+}
+
+/// A transaction as a line of the month shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct MonthTransaction {
+    pub id: Uuid,
+    #[ts(type = "string")]
+    pub booked_on: NaiveDate,
+    /// Negative is money out.
+    #[ts(type = "number")]
+    pub amount_minor: i64,
+    /// Who it was with, else its description; may be empty.
+    pub name: String,
+    /// The account's name.
+    pub account: String,
+    /// An arrival of the main income.
+    pub main_income: bool,
+}
+
+/// A plan item in one period.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct MonthItem {
+    pub id: Uuid,
+    #[serde(rename = "type")]
+    pub kind: PlanItemType,
+    pub name: String,
+    #[ts(type = "number")]
+    pub planned_minor: i64,
+    /// What was spent or put aside; refunds reduce it.
+    #[ts(type = "number")]
+    pub actual_minor: i64,
+    /// What it takes on its own line, at most what was planned.
+    #[ts(type = "number")]
+    pub counted_minor: i64,
+    /// What went over the plan: on the Overrun line only.
+    #[ts(type = "number")]
+    pub over_minor: i64,
+    pub status: ItemStatus,
+    #[ts(type = "string | null")]
+    pub due_on: Option<NaiveDate>,
+    #[ts(type = "string | null")]
+    pub last_payment_on: Option<NaiveDate>,
+    /// How many transactions are linked to it in this period.
+    pub payments: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum PlanItemType {
+    /// An expense the user commits to.
+    Fixed,
+    /// Money the user commits to put aside.
+    Saving,
+    /// An envelope for spending.
+    Variable,
+    /// Money the user expects; never counted before it arrives.
+    ExpectedIncome,
+}
+
+/// Where a plan item stands in a period.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum ItemStatus {
+    Paid,
+    Due,
+    /// Its day passed, or the period closed, with no payment.
+    Missing,
+    Skipped,
+    /// An envelope, or money expected: nothing to pay off.
+    Envelope,
+}
+
+/// What the screen points out; each is null or empty when there is nothing to say.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct Signals {
+    pub heavier: Option<Heavier>,
+    /// The fixed items whose usual day passed with no payment.
+    pub missing: Vec<Uuid>,
+    /// A payer that looks like a salary, while no main income is confirmed.
+    pub suggestion: Option<IncomeSuggestion>,
+}
+
+/// More was spent outside the plan than usual by this day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct Heavier {
+    /// Unplanned and overrun so far.
+    #[ts(type = "number")]
+    pub so_far_minor: i64,
+    /// The median of the last closed periods at the same day.
+    #[ts(type = "number")]
+    pub usual_minor: i64,
+    #[ts(type = "number")]
+    pub day: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct IncomeSuggestion {
+    /// The newest arrival: what `PUT /api/main-income` takes to confirm it.
+    pub transaction_id: Uuid,
+    pub payer: String,
+    #[ts(type = "number")]
+    pub amount_minor: i64,
+    /// Newest first.
+    #[ts(type = "string[]")]
+    pub arrived_on: Vec<NaiveDate>,
+}
+
+/// The confirmed salary and what an arrival of it looks like.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct MainIncome {
+    pub payer: String,
+    #[ts(type = "number")]
+    pub from_minor: i64,
+    #[ts(type = "number")]
+    pub to_minor: i64,
+    /// Around this day of the month, 1 to 31.
+    pub day: u32,
+    /// The last arrivals, oldest first, at most six.
+    #[ts(type = "string[]")]
+    pub arrived_on: Vec<NaiveDate>,
+}
+
+/// Body of `PUT /api/main-income` ("yes, it is my salary") and of
+/// `POST /api/main-income/declined` ("no"): one credit from that payer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct MainIncomeRequest {
+    pub transaction_id: Uuid,
+}
+
+/// Body of `PUT /api/period-starts/{day}`: a period starts on that day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct PeriodStartRequest {
+    /// The start it moves. Null: the nearest one less than half a month away,
+    /// if any.
+    #[ts(type = "string | null")]
+    pub replaces: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum AccountKind {
+    Checking,
+    Savings,
+    Investment,
+}
+
+/// A place where money sits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct Account {
+    pub id: Uuid,
+    pub name: String,
+    pub kind: AccountKind,
+    pub currency: String,
+}
+
+/// Body of `POST /api/accounts`: an account kept by hand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct NewAccount {
+    pub name: String,
+    pub kind: AccountKind,
+    /// Three letters (`EUR`).
+    pub currency: String,
+}
+
+/// What a transaction is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum Flow {
+    Income,
+    Expense,
+    /// Between two of the user's accounts.
+    Transfer,
+    /// Into a savings or investment account. Worked out, not set by hand.
+    Saving,
+    Ignored,
+}
+
+/// An item of `GET /api/transactions`, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct Transaction {
+    pub id: Uuid,
+    pub account_id: Uuid,
+    /// Written by hand, so it can be voided.
+    pub manual: bool,
+    #[ts(type = "string")]
+    pub booked_on: NaiveDate,
+    #[ts(type = "number")]
+    pub amount_minor: i64,
+    pub currency: String,
+    pub description: String,
+    pub counterparty_name: Option<String>,
+    pub flow: Flow,
+    pub plan_item_id: Option<Uuid>,
+}
+
+/// Body of `POST /api/transactions`, in the account's currency.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct NewTransaction {
+    pub account_id: Uuid,
+    #[ts(type = "string")]
+    pub booked_on: NaiveDate,
+    /// Negative is money out.
+    #[ts(type = "number")]
+    pub amount_minor: i64,
+    pub description: String,
+    pub counterparty_name: Option<String>,
+    pub plan_item_id: Option<Uuid>,
+}
+
+/// Body of `PUT /api/transactions/{id}/flow`; `saving` is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct FlowRequest {
+    pub flow: Flow,
+}
+
+/// Body of `PUT /api/transactions/{id}/plan-item`; null unlinks it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct PlanItemLinkRequest {
+    pub plan_item_id: Option<Uuid>,
+}
+
+/// An item of `GET /api/plan-items`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct PlanItem {
+    pub id: Uuid,
+    #[serde(rename = "type")]
+    pub kind: PlanItemType,
+    /// Oldest first.
+    pub versions: Vec<PlanItemVersion>,
+}
+
+/// What a plan item is from one period on. Also the body of
+/// `POST /api/plan-items/{id}/versions`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct PlanItemVersion {
+    /// Holds from the period that starts around this day.
+    #[ts(type = "string")]
+    pub applies_from: NaiveDate,
+    pub name: String,
+    #[ts(type = "number")]
+    pub amount_minor: i64,
+    /// Roughly when in the month, 1 to 31.
+    pub due_day: Option<u32>,
+    /// False ends the item.
+    pub active: bool,
+}
+
+/// Body of `POST /api/plan-items`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct NewPlanItem {
+    #[serde(rename = "type")]
+    pub kind: PlanItemType,
+    #[ts(type = "string")]
+    pub applies_from: NaiveDate,
+    pub name: String,
+    #[ts(type = "number")]
+    pub amount_minor: i64,
+    pub due_day: Option<u32>,
+}

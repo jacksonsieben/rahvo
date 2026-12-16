@@ -19,6 +19,39 @@ pub enum Flow {
 }
 
 impl Flow {
+    pub const ALL: [Self; 5] = [
+        Self::Income,
+        Self::Expense,
+        Self::Transfer,
+        Self::Saving,
+        Self::Ignored,
+    ];
+
+    /// The value stored and sent.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Income => "income",
+            Self::Expense => "expense",
+            Self::Transfer => "transfer",
+            Self::Saving => "saving",
+            Self::Ignored => "ignored",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|flow| flow.as_str() == value)
+    }
+
+    /// What a transaction is until a rule or the user says otherwise: money in
+    /// is income, money out is an expense.
+    pub fn by_default(amount_minor: i64) -> Self {
+        if amount_minor < 0 {
+            Self::Expense
+        } else {
+            Self::Income
+        }
+    }
+
     /// Whether the flow moves money between your own accounts, so it is never
     /// counted as income or spending.
     pub fn is_internal(self) -> bool {
@@ -50,6 +83,22 @@ mod tests {
         for flow in [Income, Expense, Transfer, Saving] {
             assert!(flow.counts(), "{flow:?}");
         }
+    }
+
+    #[test]
+    fn money_in_is_income_until_someone_says_otherwise() {
+        assert_eq!(Flow::by_default(-1), Expense);
+        assert_eq!(Flow::by_default(1), Income);
+    }
+
+    #[test]
+    fn the_stored_value_is_the_serialised_one() {
+        for flow in Flow::ALL {
+            let json = serde_json::to_value(flow).unwrap();
+            assert_eq!(json, flow.as_str());
+            assert_eq!(Flow::parse(flow.as_str()), Some(flow));
+        }
+        assert_eq!(Flow::parse("loan"), None);
     }
 
     #[test]

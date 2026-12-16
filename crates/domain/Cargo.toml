@@ -11,7 +11,11 @@ publish.workspace = true
 # No I/O here: no database, network or file access, and no async runtime, so the
 # crate also builds inside the Tauri app (ADR 0001).
 [dependencies]
+# Dates only: without its `clock` feature, chrono can't read the time.
+chrono = { version = "0.4", default-features = false, features = ["alloc", "serde"] }
 serde = { version = "1", features = ["derive"] }
+# Ids only: without the `v4` feature, uuid makes none.
+uuid = { version = "1", features = ["serde"] }
 
 [dev-dependencies]
 serde_json = "1"
