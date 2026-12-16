@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core';
+
 /**
  * Which Rahvo server the Android and desktop apps talk to. On the web the
  * server is the page's own address, so none of this applies there.
@@ -31,6 +33,20 @@ export function normalizeServer(input: string): string | null {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
   if (!url.hostname || url.username || url.password) return null;
   return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
+}
+
+/**
+ * Whether `server` could not be reached because this device refuses its
+ * certificate. `fetch` doesn't tell that from no answer, so the Tauri shell
+ * looks; `false` when it can't tell either.
+ */
+export async function certificateInvalid(server: string): Promise<boolean> {
+  if (!isApp() || !server.startsWith('https:')) return false;
+  try {
+    return await invoke<boolean>('certificate_invalid', { server });
+  } catch {
+    return false;
+  }
 }
 
 /** The host to show for a server URL: `rahvo.example.com`. */
