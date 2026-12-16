@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
-import { Api, type Me } from './lib/api/client';
+import { Api, type Me, type SignInProvider } from './lib/api/client';
 import { setLocale } from './lib/i18n/index.svelte';
 import { setHideAmounts } from './lib/prefs.svelte';
 import { go } from './lib/router.svelte';
@@ -12,6 +12,7 @@ const ALEX: Me = {
   email: 'alex@example.com',
   initials: 'AD',
   is_admin: true,
+  signed_in_with: null,
 };
 
 const error = (status: number, code: string) =>
@@ -22,7 +23,13 @@ const error = (status: number, code: string) =>
  * whether sign-up is open. Answers like the API does.
  */
 function server(
-  state: { me?: Me | null; needed?: boolean; signUpOpen?: boolean; version?: string } = {},
+  state: {
+    me?: Me | null;
+    needed?: boolean;
+    signUpOpen?: boolean;
+    providers?: SignInProvider[];
+    version?: string;
+  } = {},
 ) {
   let me = state.me ?? null;
   const needed = state.needed ?? false;
@@ -47,7 +54,11 @@ function server(
           ? Response.json({ today: '2026-12-14', currency: 'EUR', month: null })
           : error(401, 'unauthorized');
       case 'GET /api/setup':
-        return Response.json({ needed, sign_up_open: state.signUpOpen ?? false });
+        return Response.json({
+          needed,
+          sign_up_open: state.signUpOpen ?? false,
+          providers: state.providers ?? [],
+        });
       case 'POST /api/setup':
         if (body?.['code'] !== 'K7QM-4TPA') return error(403, 'setup_code_wrong');
         me = { ...ALEX, name: body['name'] ?? '' };
@@ -86,6 +97,63 @@ beforeEach(() => {
   setHideAmounts(false);
   setLocale('en');
   open('/');
+});
+
+describe('signing in with a provider', () => {
+  const providers = [
+    { id: 'google', name: 'Google' },
+    { id: 'oidc', name: 'Home' },
+  ];
+
+  it('offers the ones the server has, and leaves the app for them', async () => {
+    const { api } = server({ providers });
+    render(App, { api, today: TODAY });
+    expect(await screen.findByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
+      'href',
+      '/api/oauth/google/start',
+    );
+    expect(screen.getByRole('link', { name: 'Continue with Home' })).toHaveAttribute(
+      'href',
+      '/api/oauth/oidc/start',
+    );
+  });
+
+  it('offers nothing when the server has none', async () => {
+    const { api } = server();
+    render(App, { api, today: TODAY });
+    await screen.findByRole('heading', { name: 'Sign in' });
+    expect(screen.queryByText('or')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Continue with/ })).not.toBeInTheDocument();
+  });
+
+  it('says once, in the person’s language, why the provider led back', async () => {
+    setLocale('pt-BR');
+    history.replaceState(null, '', '/sign-in?error=oauth_no_account&provider=google');
+    const { api } = server({ providers });
+    render(App, { api, today: TODAY });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Nenhuma conta neste servidor usa o e-mail da sua conta Google.',
+    );
+    expect(location.pathname + location.search).toBe('/sign-in');
+  });
+
+  it('never shows text that comes from the address', async () => {
+    history.replaceState(null, '', '/sign-in?error=call+this+number&provider=Evil');
+    const { api } = server({ providers });
+    render(App, { api, today: TODAY });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong. Try again.');
+  });
+
+  it('the account menu says which one, and signing out offers them again', async () => {
+    const { api } = server({ providers, me: { ...ALEX, signed_in_with: 'Google' } });
+    render(App, { api, today: TODAY });
+    await screen.findByRole('heading', { name: 'December' });
+    const [avatar] = screen.getAllByRole('button', { name: /^Account and settings/ });
+    await fireEvent.click(avatar as HTMLElement);
+    expect(await screen.findByText('Signed in with Google')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('link', { name: 'Continue with Google' })).toBeInTheDocument();
+  });
 });
 
 describe('first run', () => {

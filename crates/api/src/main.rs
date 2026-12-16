@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use rahvo_api::{
-    AppState, MIGRATOR, app, auth,
+    AppState, MIGRATOR, app,
+    auth::{self, oauth::Providers},
     config::{Config, SignUp},
     web,
 };
@@ -45,9 +46,13 @@ async fn run() -> Result<(), String> {
         .await
         .map_err(|error| format!("migrations failed: {error}"))?;
 
+    for provider in &config.providers {
+        tracing::info!("people can sign in with {}", provider.name);
+    }
     let state = AppState::new(pool)
         .with_web_dir(config.web_dir)
-        .with_sign_up(config.sign_up);
+        .with_sign_up(config.sign_up)
+        .with_providers(Providers::new(config.providers, config.public_url));
     if state.sign_up == SignUp::Open {
         tracing::info!("sign-up is open: anyone who reaches this server can create an account");
     }

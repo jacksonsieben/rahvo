@@ -13,6 +13,7 @@ const ALEX: Me = {
   email: 'alex@example.com',
   initials: 'AD',
   is_admin: true,
+  signed_in_with: null,
 };
 
 /** A server with one month to show per period asked for (`open` without one). */
@@ -31,7 +32,7 @@ function server(months: Record<string, Month>, refuse?: { status: number; code: 
       return new Response(null, { status: 204 });
     }
     if (url.pathname === '/api/setup') {
-      return Response.json({ needed: false, sign_up_open: false });
+      return Response.json({ needed: false, sign_up_open: false, providers: [] });
     }
     if (!state.signedIn) return error(401, 'unauthorized');
     if (url.pathname === '/api/me') return Response.json(ALEX);

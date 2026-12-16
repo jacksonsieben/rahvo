@@ -23,7 +23,14 @@ describe('getHealth', () => {
 
 describe('Api', () => {
   it('sends JSON with the session cookie', async () => {
-    const me = { id: 'u1', name: 'Alex', email: 'alex@example.com', initials: 'A', is_admin: true };
+    const me = {
+      id: 'u1',
+      name: 'Alex',
+      email: 'alex@example.com',
+      initials: 'A',
+      is_admin: true,
+      signed_in_with: null,
+    };
     const fetchFn = vi.fn().mockResolvedValue(Response.json(me));
     const api = new Api('https://rahvo.app', fetchFn);
     await expect(api.signIn({ email: 'alex@example.com', password: 'pw' })).resolves.toEqual(me);
@@ -64,7 +71,14 @@ describe('Api', () => {
   it('in the apps, keeps the token it is handed and sends it as a bearer', async () => {
     let stored: string | null = null;
     const tokens = { get: () => stored, set: (t: string | null) => (stored = t) };
-    const me = { id: 'u1', name: 'Alex', email: 'alex@example.com', initials: 'A', is_admin: true };
+    const me = {
+      id: 'u1',
+      name: 'Alex',
+      email: 'alex@example.com',
+      initials: 'A',
+      is_admin: true,
+      signed_in_with: null,
+    };
     const fetchFn = vi
       .fn()
       .mockResolvedValueOnce(Response.json(me, { headers: { 'Rahvo-Session': 'tok-1' } }))
