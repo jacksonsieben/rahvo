@@ -49,19 +49,6 @@ pub struct Period {
 }
 
 impl Period {
-    fn new(start: NaiveDate, end: NaiveDate, ending: Ending, today: NaiveDate) -> Self {
-        let covered_to = match ending {
-            Ending::Closed => end,
-            _ => end.max(today),
-        };
-        Self {
-            start,
-            end,
-            ending,
-            month: mostly_covered(start, covered_to),
-        }
-    }
-
     pub fn is_closed(&self) -> bool {
         self.ending == Ending::Closed
     }
@@ -110,7 +97,7 @@ impl Ledger {
     pub fn periods(&self) -> Vec<Period> {
         let starts = self.starts();
         let arrivals = self.arrival_dates();
-        starts
+        let ranges: Vec<(NaiveDate, NaiveDate, Ending)> = starts
             .iter()
             .enumerate()
             .map(|(i, &start)| {
@@ -123,7 +110,24 @@ impl Ledger {
                     }
                     (None, None) => (calendar_end(start), Ending::CalendarMonth),
                 };
-                Period::new(start, end, ending, self.today)
+                (start, end, ending)
+            })
+            .collect();
+        let covered: Vec<(NaiveDate, NaiveDate)> = ranges
+            .iter()
+            .map(|&(start, end, ending)| match ending {
+                Ending::Closed => (start, end),
+                _ => (start, end.max(self.today)),
+            })
+            .collect();
+        ranges
+            .into_iter()
+            .zip(month_names(&covered))
+            .map(|((start, end, ending), month)| Period {
+                start,
+                end,
+                ending,
+                month,
             })
             .collect()
     }
@@ -238,11 +242,62 @@ fn calendar_end(start: NaiveDate) -> NaiveDate {
 fn mostly_covered(start: NaiveDate, end: NaiveDate) -> NaiveDate {
     firsts_of_months(start, end.max(start))
         .into_iter()
-        .max_by_key(|first| {
-            let last = day_before(*first + Months::new(1));
-            days_between((*first).max(start), last.min(end))
-        })
+        .max_by_key(|first| days_in(*first, start, end))
         .expect("the range holds at least `start`'s month")
+}
+
+/// How many days of the month that starts on `first` are in the range.
+fn days_in(first: NaiveDate, start: NaiveDate, end: NaiveDate) -> i64 {
+    let last = day_before(first + Months::new(1));
+    (days_between(first.max(start), last.min(end)) + 1).max(0)
+}
+
+/// Two months this many days apart, or fewer, cover a period about equally.
+const ABOUT_EQUAL_DAYS: i64 = 5;
+
+/// The month each period (first and last day, oldest first) is named after: the
+/// one it mostly covers. With a salary around the 16th that is nearly a draw,
+/// and a day more or less would give two Decembers or skip a February; there,
+/// the name that follows the period before wins.
+fn month_names(periods: &[(NaiveDate, NaiveDate)]) -> Vec<NaiveDate> {
+    let mut names: Vec<NaiveDate> = Vec::with_capacity(periods.len());
+    for &(start, end) in periods {
+        let most = mostly_covered(start, end);
+        let follows = names
+            .last()
+            .map(|last| *last + Months::new(1))
+            .filter(|next| {
+                let days = days_in(*next, start, end);
+                days > 0 && days_in(most, start, end) - days <= ABOUT_EQUAL_DAYS
+            });
+        names.push(follows.unwrap_or(most));
+        if let Some(renamed) = make_room(&names, periods) {
+            names = renamed;
+        }
+    }
+    names
+}
+
+/// When the salary moves to an earlier day, the last name may be taken already:
+/// the periods before it then move a month back, as far as needed. `None` when
+/// the last name is free, or when one of them has no day in the month before
+/// (two periods inside one month do share its name).
+fn make_room(names: &[NaiveDate], periods: &[(NaiveDate, NaiveDate)]) -> Option<Vec<NaiveDate>> {
+    let mut names = names.to_vec();
+    let mut moved = false;
+    for i in (1..names.len()).rev() {
+        if names[i - 1] < names[i] {
+            break;
+        }
+        let before = names[i] - Months::new(1);
+        let (start, end) = periods[i - 1];
+        if days_in(before, start, end) == 0 {
+            return None;
+        }
+        names[i - 1] = before;
+        moved = true;
+    }
+    moved.then_some(names)
 }
 
 #[cfg(test)]
@@ -318,6 +373,86 @@ mod tests {
             mostly_covered(d("2026-11-16"), d("2026-12-15")),
             d("2026-12-01")
         );
+    }
+
+    /// The names of the months that start on these days; the last one is open.
+    fn names(starts: &[NaiveDate]) -> Vec<String> {
+        let periods: Vec<_> = starts
+            .iter()
+            .enumerate()
+            .map(|(i, start)| {
+                let end = starts
+                    .get(i + 1)
+                    .map_or(*start + Days::new(29), |next| day_before(*next));
+                (*start, end)
+            })
+            .collect();
+        month_names(&periods)
+            .iter()
+            .map(|month| month.format("%Y-%m").to_string())
+            .collect()
+    }
+
+    #[test]
+    fn a_salary_in_the_middle_of_the_month_never_repeats_a_name() {
+        let starts = [
+            "2026-06-16",
+            "2026-07-16",
+            "2026-08-16",
+            "2026-09-16",
+            "2026-10-16",
+            "2026-11-16",
+            "2026-12-16",
+        ];
+        assert_eq!(
+            names(&starts.map(d)),
+            [
+                "2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12", "2027-01"
+            ]
+        );
+        let periods = paid_on("2026-12-16", &starts).periods();
+        assert_eq!(periods.last().unwrap().month, d("2027-01-01"));
+    }
+
+    #[test]
+    fn whatever_the_payday_each_month_has_the_next_name() {
+        for payday in 0..31 {
+            for (early, late) in [(0, 0), (2, 0), (0, 2), (1, 1)] {
+                let starts: Vec<NaiveDate> = (0..36)
+                    .map(|n| {
+                        let first = d("2025-01-01") + Months::new(n);
+                        let last = day_before(first + Months::new(1));
+                        let day = (first + Days::new(payday)).min(last);
+                        // Off the weekend, to the Friday before or the Monday after.
+                        match n % 3 {
+                            1 => day - Days::new(early),
+                            2 => day + Days::new(late),
+                            _ => day,
+                        }
+                    })
+                    .collect();
+                let got = names(&starts);
+                let first = d(&format!("{}-01", got[0]));
+                let expected: Vec<String> = (0..36)
+                    .map(|n| (first + Months::new(n)).format("%Y-%m").to_string())
+                    .collect();
+                assert_eq!(got, expected, "payday {} -{early} +{late}", payday + 1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_payday_that_moves_back_renames_the_months_before_it() {
+        let starts = ["2026-02-16", "2026-03-16", "2026-04-16"].map(d);
+        assert_eq!(names(&starts), ["2026-03", "2026-04", "2026-05"]);
+        let moved = ["2026-02-16", "2026-03-16", "2026-04-16", "2026-05-05"].map(d);
+        assert_eq!(names(&moved), ["2026-02", "2026-03", "2026-04", "2026-05"]);
+    }
+
+    #[test]
+    fn two_periods_inside_one_month_share_its_name() {
+        let starts = ["2026-11-01", "2026-12-01", "2026-12-10", "2027-01-01"].map(d);
+        assert_eq!(names(&starts), ["2026-11", "2026-12", "2026-12", "2027-01"]);
     }
 
     #[test]
