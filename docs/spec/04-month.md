@@ -8,7 +8,11 @@ is free, and how much of that is still free today. Terms come from
 
 A **period** starts on the day the main income is booked and ends the day
 before the next one. Rahvo calls it a month in the interface and names it after
-the calendar month it mostly covers ("December" for 27 Nov – 26 Dec).
+the calendar month it mostly covers ("December" for 27 Nov – 26 Dec). When two
+months cover it about equally (a salary around the 16th), it takes the name that
+follows the period before, so no month comes up twice or is skipped. If the
+salary moves to an earlier day, the periods before may move a month back to make
+room. Only two periods inside one calendar month share its name.
 
 ### Marking the main income
 
@@ -99,9 +103,13 @@ next period.
 - **Opt out**, per period: carry **nothing**, or carry **part** (an amount the
   user enters). What is not carried stays in the closed period as its result
   and affects nothing after it.
-- The choice can be changed later; following periods are recomputed.
-- The carried line shows where it came from ("−80 from November") and opens
-  that period.
+- The question is asked at the top of the new period, until the user chooses
+  (the default is a choice too) or books its first expense. Once chosen, Rahvo
+  says what the choice did.
+- The choice can be changed later, from the carried line; following periods are
+  recomputed.
+- The carried line shows where it came from ("−80 from November") and how much
+  of the result was carried, and opens that period.
 
 ## Signals
 

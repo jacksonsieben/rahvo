@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.svelte';
-import { Api, type Me, type Month } from '../lib/api/client';
+import { Api, type Carry, type Me, type Month } from '../lib/api/client';
 import { setLocale } from '../lib/i18n/index.svelte';
 import { setHideAmounts } from '../lib/prefs.svelte';
 import { go } from '../lib/router.svelte';
@@ -81,7 +81,7 @@ describe('the cascade', () => {
 
     const expected = [
       ['Income received', 'Salary', '+€3,000.00'],
-      ['Carried from November', 'From November', '−€80.00'],
+      ['Carried from November', 'All of its result · can be changed', '−€80.00'],
       ['Fixed', '1 of 2 paid · €200.00 to come', '−€1,200.00'],
       ['Saving', '1 of 1 done', '−€300.00'],
       ['Variable', '€410.00 spent of €600.00', '−€600.00'],
@@ -235,10 +235,55 @@ describe('carry-over', () => {
     ]);
   });
 
+  it('once chosen the card goes, the month says what was chosen, and it can change again', async () => {
+    const months: Record<string, Month> = { open: december({ just_closed: true }) };
+    const { writes } = await show(months);
+    const chosen = (carry: Carry, carried_minor: number) => {
+      const month = december();
+      if (month.previous) month.previous.carry = carry;
+      month.cascade.carried_minor = carried_minor;
+      months['open'] = month;
+    };
+
+    await click('Choose what to carry');
+    await fireEvent.click(screen.getByRole('radio', { name: 'Nothing' }));
+    chosen({ kind: 'nothing' }, 0);
+    await click('Done');
+    const note = (await screen.findByText('Choice saved.')).closest('[role=status]');
+    expect(note).toHaveTextContent('December starts clean. November keeps its −€80.00.');
+    await waitFor(() => expect(note?.parentElement).toHaveFocus());
+    expect(screen.queryByRole('heading', { name: 'November is closed' })).not.toBeInTheDocument();
+    expect(row('Carried from November')).toHaveTextContent('Nothing · can be changed');
+
+    await click('Change');
+    expect(screen.getByRole('radio', { name: 'Nothing' })).toBeChecked();
+    await fireEvent.click(screen.getByRole('radio', { name: 'Part' }));
+    await fireEvent.input(screen.getByRole('textbox'), { target: { value: '30,50' } });
+    chosen({ kind: 'part', amount_minor: 3050 }, -3050);
+    await click('Done');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(
+      await screen.findByText(/December starts €30\.50 tighter\. November keeps −€49\.50\./),
+    ).toBeInTheDocument();
+    expect(row('Carried from November')).toHaveTextContent('€30.50 of €80.00 · can be changed');
+    expect(writes.map(({ body }) => body)).toEqual([
+      { kind: 'nothing' },
+      { kind: 'part', amount_minor: 3050 },
+    ]);
+
+    await click('OK');
+    expect(screen.queryByText('Choice saved.')).not.toBeInTheDocument();
+
+    // Later in the month, from the line itself.
+    await fireEvent.click(row('Carried from November'));
+    await click('Change what to carry');
+    expect(screen.getByRole('radio', { name: 'Part' })).toBeChecked();
+  });
+
   it('a refused change says why and keeps the sheet open', async () => {
     await show({ open: december() }, { status: 409, code: 'period_open' });
     await fireEvent.click(row('Carried from November'));
-    await click('Carry all, nothing or part');
+    await click('Change what to carry');
     await click('Done');
     const alert = await sheet().findByRole('alert');
     expect(alert).not.toHaveTextContent('period_open');

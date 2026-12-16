@@ -51,7 +51,7 @@
       <li><b>Free now leads.</b> The yellow hero of the shell, with two facts under it: days to the salary (or to month end, or "salary late") and the amount a day. Negative: the block turns red, the second fact becomes "Over by".</li>
       <li><b>Every line opens what is behind it.</b> Phone: a bottom sheet. Tablet: the same sheet as a centred dialog. Desktop: a panel beside the cascade, always open, showing Free now first.</li>
       <li><b>Signals are banners above the figure</b>, in the shell's banner colours: yellow ◗ for attention (heavier than usual, fixed item missing, salary late), blue for a question (is this your salary?). Each has at most two actions, and one of them leads to the line concerned.</li>
-      <li><b>The carry choice</b> is made when a month closes, on payday, in a card at the top of the new month; it can be changed later from the Carried line.</li>
+      <li><b>The carry choice</b> is made when a month closes, on payday, in a card at the top of the new month; the card goes once chosen, and it can be changed later from the Carried line.</li>
       <li><b>The avatar is the way in to the account.</b> The settings gear of the shell's phone top bar is now the user's avatar: it opens a menu with the Rahvo account (e-mail and password or OAuth2 sign-in), the settings and sign out. On tablets it stays in the top bar; on desktop the user block at the foot of the sidebar opens the same menu. Try it: <a href="calendar.html#account">calendar.html#account</a>.</li>
       <li><b>Below the notch.</b> The pages ask for <code>viewport-fit=cover</code>, and the top bar adds <code>env(safe-area-inset-top)</code> (and the side insets in landscape) to its padding, so the title and the avatar sit below the notch or dynamic island. The bottom bar already kept clear of the home indicator.</li>
       <li><b>A value that does not exist is a dash</b>, never 0.00: nothing carried in the first month, no amount a day while the salary is late.</li>
@@ -63,7 +63,6 @@
     <h2>Open questions</h2>
     <ol class="mo-q">
       <li><b>Counting what goes over.</b> Spec 04 counts a variable envelope as max(planned, actual) <i>and</i> shows overrun on its own line; taken literally the excess is subtracted twice. The mockups count each item at most at its planned amount on its line and the excess only on Overrun. Should the spec's table say so?</li>
-      <li><b>Where the closing card lives.</b> Shown at the top of the new month on payday. Should it stay until dismissed, or go after a few days (the choice stays reachable from the Carried line)?</li>
       <li><b>Salary late, and the next fixed costs.</b> While December stays open past its expected end, January's rent (1 Jan) would land in December. Count it there, or hold it for the next period?</li>
       <li><b>"Heavier than usual" threshold.</b> "Clearly above" the median of the last six periods at the same day: proposed as more than 1.5× and at least €50 more.</li>
       <li><b>Unplanned and overrun on the hero.</b> Kept off the hero to keep it to one figure. Would a third fact ("€109.90 outside the plan") help on the phone?</li>

@@ -4,6 +4,8 @@
 
 mod common;
 
+use std::collections::HashSet;
+
 use axum::{
     Router,
     http::{Method, StatusCode},
@@ -366,15 +368,20 @@ async fn the_user_chooses_what_to_carry(pool: PgPool) {
 
     let carried = || async {
         let month = alex.month().await;
-        assert_eq!(month["just_closed"], true);
         assert_eq!(month["previous"]["result_minor"], 60_000);
         month["cascade"]["carried_minor"].clone()
     };
     let carry = format!("/api/periods/2026-11-30/carry?{TODAY}");
     assert_eq!(carried().await, 60_000);
+    assert_eq!(alex.month().await["just_closed"], true);
+    // Choosing ends the question, even when the choice is the default.
+    alex.put(&carry, json!({ "kind": "all" })).await;
+    assert_eq!(carried().await, 60_000);
+    assert_eq!(alex.month().await["just_closed"], false);
     alex.put(&carry, json!({ "kind": "part", "amount_minor": 10_000 }))
         .await;
     assert_eq!(carried().await, 10_000);
+    assert_eq!(alex.month().await["just_closed"], false);
     alex.put(&carry, json!({ "kind": "nothing" })).await;
     assert_eq!(carried().await, 0);
     alex.put(&carry, json!({ "kind": "all" })).await;
@@ -636,6 +643,19 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     assert_eq!(close["just_closed"], true);
     assert_eq!(close["previous"]["result_minor"], -8_000);
     assert_eq!(close["cascade"]["free_now_minor"], 17_000);
+
+    // Whatever the day the preview starts on, no two months share a name.
+    let user = sign_in(&app, "close@example.com", "rahvo preview only").await;
+    let mut month = close;
+    let mut names = vec![month["period"]["month"].clone()];
+    while let Some(start) = month["previous"]["start"].as_str() {
+        let path = format!("/api/month?today={today}&period={start}");
+        month = user.get(&path).await["month"].clone();
+        names.push(month["period"]["month"].clone());
+    }
+    assert!(names.len() > 6, "{names:?}");
+    let distinct: HashSet<String> = names.iter().map(Value::to_string).collect();
+    assert_eq!(distinct.len(), names.len(), "{names:?}");
 
     assert_eq!(view("new").await, Value::Null);
 }

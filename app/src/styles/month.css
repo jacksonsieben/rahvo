@@ -366,6 +366,11 @@ button.cz__row:hover {
   gap: var(--s-2);
   margin-top: var(--s-4);
 }
+/* It takes the focus, to be read out and scrolled to: clear of the top bar. */
+.mo-saved {
+  scroll-margin-top: calc(80px + env(safe-area-inset-top));
+  outline: none;
+}
 .mo-carry__out {
   margin-top: var(--s-4);
   font-size: var(--t-md);

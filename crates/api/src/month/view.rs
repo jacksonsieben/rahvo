@@ -52,7 +52,9 @@ fn month(loaded: &Loaded, months: &[Month], index: usize) -> api::Month {
             start: next.period.start,
             month: next.period.month,
         }),
-        just_closed: open && previous.is_some() && nothing_spent(&this.cascade),
+        just_closed: open
+            && previous.is_some_and(|month| !month.carry_chosen)
+            && nothing_spent(&this.cascade),
         cascade: cascade(
             &this.cascade,
             this.cascade

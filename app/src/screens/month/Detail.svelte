@@ -12,6 +12,7 @@
   import {
     amount,
     daysLine,
+    carryShare,
     ending,
     expectedRange,
     isClosed,
@@ -83,21 +84,7 @@
     }
   });
 
-  const share = $derived.by(() => {
-    switch (previous?.carry.kind) {
-      case undefined:
-        return '';
-      case 'all':
-        return t('month.share_all');
-      case 'nothing':
-        return t('month.share_nothing');
-      case 'part':
-        return t('month.share_part', {
-          part: amount(Math.abs(cascade.carried_minor ?? 0), currency),
-          result: amount(Math.abs(previous?.result_minor ?? 0), currency),
-        });
-    }
-  });
+  const share = $derived(previous ? carryShare(month, previous, currency) : '');
 
   const strip = $derived.by(() => {
     const { start, day, days } = month.period;
@@ -177,18 +164,18 @@
         ]}
       />
       <div class="mo-detail__acts">
+        {#if previous.result_minor !== 0}
+          <button type="button" class="btn btn--secondary btn--block" onclick={onCarry}>
+            {t('month.carry_change')}
+          </button>
+        {/if}
         <button
           type="button"
-          class="btn btn--secondary btn--block"
+          class="btn btn--ghost btn--block"
           onclick={() => onOpenMonth(previous.start)}
         >
           {t('month.open_month', { month: monthName(previous.month) })}
         </button>
-        {#if previous.result_minor !== 0}
-          <button type="button" class="btn btn--ghost btn--block" onclick={onCarry}>
-            {t('month.carry_change')}
-          </button>
-        {/if}
       </div>
       <p class="mo-detail__foot">
         {t('month.carry_recomputes', { month: monthName(previous.month) })}

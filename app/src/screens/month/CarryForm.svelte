@@ -4,7 +4,7 @@
   import { capital, monthName } from '../../lib/dates';
   import { t } from '../../lib/i18n/index.svelte';
   import { money, parseMoney, typedMoney } from '../../lib/money';
-  import { amount } from '../../lib/month/text';
+  import { amount, carryOutcome } from '../../lib/month/text';
   import ErrorBanner from '../../lib/ui/ErrorBanner.svelte';
 
   let {
@@ -47,26 +47,10 @@
   });
 
   const from = $derived(monthName(previous.month));
-  const next = $derived(monthName(month.period.month));
 
-  const outcome = $derived.by(() => {
-    if (carried === null) return '';
-    const result = previous.result_minor;
-    if (carried === 0) {
-      return t('month.carry_clean', {
-        next: capital(next),
-        month: capital(from),
-        result: amount(result, currency),
-      });
-    }
-    const starts = t(result < 0 ? 'month.carry_tighter' : 'month.carry_looser', {
-      next: capital(next),
-      amount: amount(carried, currency),
-    });
-    if (kind === 'all') return starts;
-    const rest = amount((most - carried) * Math.sign(result), currency);
-    return `${starts} ${t('month.carry_keeps', { month: capital(from), rest })}`;
-  });
+  const outcome = $derived(
+    carried === null ? '' : carryOutcome(month, previous, kind, carried, currency),
+  );
 
   function save(event: SubmitEvent) {
     event.preventDefault();

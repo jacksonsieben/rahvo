@@ -4,8 +4,9 @@
   cascade on a wide screen, in a bottom sheet on a phone.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import type { Api, MonthItem } from '../lib/api/client';
+  import type { Api, Carry, MonthItem } from '../lib/api/client';
   import { capital, monthName, nextMonth, shortDay } from '../lib/dates';
   import { errorText } from '../lib/errors';
   import { locale, t, tn } from '../lib/i18n/index.svelte';
@@ -15,6 +16,7 @@
   import ErrorBanner from '../lib/ui/ErrorBanner.svelte';
   import Sheet from '../lib/ui/Sheet.svelte';
   import CarryForm from './month/CarryForm.svelte';
+  import CarrySaved from './month/CarrySaved.svelte';
   import Cascade from './month/Cascade.svelte';
   import Closing from './month/Closing.svelte';
   import Detail from './month/Detail.svelte';
@@ -51,6 +53,14 @@
   /** The plan item a payment is being linked to. */
   let linking = $state<MonthItem | null>(null);
 
+  /** The month whose carry choice was just saved: it says so until it is left. */
+  let carrySaved = $state<string | null>(null);
+  let savedNote = $state<HTMLElement>();
+
+  $effect(() => {
+    if (carrySaved !== null && month?.period.start !== carrySaved) carrySaved = null;
+  });
+
   let busy = $state(false);
   let failed = $state('');
 
@@ -72,23 +82,34 @@
     void onOpen(period);
   }
 
-  /** Sends a change, then shows the month as it became. */
+  /** Sends a change, then shows the month as it became; false when it was refused. */
   async function change(
     send: () => Promise<void>,
     period: string | null = month?.period.start ?? null,
-  ) {
+  ): Promise<boolean> {
     busy = true;
     failed = '';
+    carrySaved = null;
     try {
       await send();
       await onOpen(period);
       // A line's own sheet stays, to show what changed in it.
       if (sheet !== 'line') show(null);
+      return true;
     } catch (error) {
       failed = errorText(error);
+      return false;
     } finally {
       busy = false;
     }
+  }
+
+  async function saveCarry(previous: string, carry: Carry) {
+    if (!(await change(() => api.setCarry(today, previous, carry)))) return;
+    carrySaved = month?.period.start ?? null;
+    await tick();
+    // The button that opened the sheet may be gone, or far below the note.
+    savedNote?.focus();
   }
 
   // A new start closes this period: the open one is the one to look at.
@@ -129,6 +150,17 @@
 
     <div class="stack-lg">
       {#if failed && !sheet}<ErrorBanner message={failed} />{/if}
+      {#if carrySaved === month.period.start && previous}
+        <div class="mo-saved" tabindex="-1" bind:this={savedNote}>
+          <CarrySaved
+            {previous}
+            {month}
+            {currency}
+            onCarry={() => show('carry')}
+            onClose={() => (carrySaved = null)}
+          />
+        </div>
+      {/if}
       {#if month.just_closed && previous}
         <Closing
           {previous}
@@ -190,7 +222,7 @@
         {currency}
         {busy}
         error={failed}
-        onSave={(carry) => change(() => api.setCarry(today, previous.start, carry))}
+        onSave={(carry) => saveCarry(previous.start, carry)}
       />
     </Sheet>
   {/if}

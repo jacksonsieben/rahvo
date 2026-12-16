@@ -292,11 +292,11 @@ async fn set_carry(
     QueryParams(query): QueryParams<Today>,
     JsonBody(carry): JsonBody<api::Carry>,
 ) -> Result<StatusCode, ApiError> {
-    let chosen = match carry {
-        // The default: nothing to store.
-        api::Carry::All => None,
-        api::Carry::Nothing => Some(("nothing", None)),
-        api::Carry::Part { amount_minor } => Some(("part", Some(record::planned(amount_minor)?))),
+    let (carry, part) = match carry {
+        // The default, but stored: choosing it is what ends the question.
+        api::Carry::All => ("all", None),
+        api::Carry::Nothing => ("nothing", None),
+        api::Carry::Part { amount_minor } => ("part", Some(record::planned(amount_minor)?)),
     };
     let period = period_holding(&state.pool, user.id, query.day()?, day).await?;
     if !period.is_closed() {
@@ -313,17 +313,15 @@ async fn set_carry(
         .bind(period.end)
         .execute(&mut *db)
         .await?;
-    if let Some((carry, part)) = chosen {
-        sqlx::query(
-            "INSERT INTO period_carries (user_id, day, carry, part_minor) VALUES ($1, $2, $3, $4)",
-        )
-        .bind(user.id)
-        .bind(period.anchor())
-        .bind(carry)
-        .bind(part)
-        .execute(&mut *db)
-        .await?;
-    }
+    sqlx::query(
+        "INSERT INTO period_carries (user_id, day, carry, part_minor) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(user.id)
+    .bind(period.anchor())
+    .bind(carry)
+    .bind(part)
+    .execute(&mut *db)
+    .await?;
     db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -2,7 +2,7 @@
  * The words of the month screen: what each line is called and what it is made
  * of. Amounts come out as •••• while "Hide amounts" is on.
  */
-import type { Month, MonthItem, MonthTransaction } from '../api/client';
+import type { Carry, ClosedPeriod, Month, MonthItem, MonthTransaction } from '../api/client';
 import { capital, dayRange, listOf, monthName, shortDay } from '../dates';
 import { t, tn } from '../i18n/index.svelte';
 import { money, type MoneyOptions } from '../money';
@@ -113,10 +113,15 @@ export function lineMeta(key: LineKey, month: Month, currency: string): string {
         ? t('month.meta_salary')
         : t('month.meta_salary_other', { count: count - 1 });
     }
-    case 'carried':
-      return month.previous
-        ? t('month.meta_from', { month: monthName(month.previous.month) })
-        : t('month.meta_first');
+    case 'carried': {
+      const { previous } = month;
+      if (!previous) return t('month.meta_first');
+      if (previous.result_minor === 0) {
+        return t('month.meta_from', { month: monthName(previous.month) });
+      }
+      const share = capital(carryShare(month, previous, currency));
+      return closed ? share : t('month.meta_changeable', { share });
+    }
     case 'fixed':
     case 'saving':
       return reservedMeta(key, month, currency);
@@ -152,6 +157,47 @@ export function lineMeta(key: LineKey, month: Month, currency: string): string {
           return daysLine(month, currency);
       }
   }
+}
+
+/** How much of the result before was carried: "all of its result". */
+export function carryShare(month: Month, previous: ClosedPeriod, currency: string): string {
+  switch (previous.carry.kind) {
+    case 'all':
+      return t('month.share_all');
+    case 'nothing':
+      return t('month.share_nothing');
+    case 'part':
+      return t('month.share_part', {
+        part: amount(Math.abs(month.cascade.carried_minor ?? 0), currency),
+        result: amount(Math.abs(previous.result_minor), currency),
+      });
+  }
+}
+
+/**
+ * What carrying this much (without its sign) does to both months: "December
+ * starts clean. November keeps its −€80.00."
+ */
+export function carryOutcome(
+  month: Month,
+  previous: ClosedPeriod,
+  kind: Carry['kind'],
+  carried: number,
+  currency: string,
+): string {
+  const next = title(month);
+  const from = capital(monthName(previous.month));
+  const result = previous.result_minor;
+  if (carried === 0) {
+    return t('month.carry_clean', { next, month: from, result: amount(result, currency) });
+  }
+  const starts = t(result < 0 ? 'month.carry_tighter' : 'month.carry_looser', {
+    next,
+    amount: amount(carried, currency),
+  });
+  if (kind === 'all') return starts;
+  const rest = amount((Math.abs(result) - carried) * Math.sign(result), currency);
+  return `${starts} ${t('month.carry_keeps', { month: from, rest })}`;
 }
 
 /** "6 of 7 paid · €120.00 to come" */

@@ -34,14 +34,14 @@ pub struct CarryChoice {
     pub carry: Carry,
 }
 
-/// The choice made for `period`; everything carries until the user says otherwise.
-pub(super) fn choice_for(period: &Period, choices: &[CarryChoice]) -> Carry {
+/// The choice made for `period`, if any; everything carries until the user says
+/// otherwise.
+pub(super) fn choice_for(period: &Period, choices: &[CarryChoice]) -> Option<Carry> {
     choices
         .iter()
         .filter(|choice| period.contains(choice.day))
         .max_by_key(|choice| choice.day)
         .map(|choice| choice.carry)
-        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -86,6 +86,19 @@ mod tests {
             assert_eq!(months[0].cascade.free_now_minor, -8_000);
             assert_eq!(months[1].carry, Carry::All);
         }
+    }
+
+    #[test]
+    fn choosing_all_is_a_choice_too() {
+        let mut ledger = normal();
+        assert!(!ledger.months()[0].carry_chosen);
+        ledger.carry_choices = vec![CarryChoice {
+            day: ledger.periods()[0].anchor(),
+            carry: Carry::All,
+        }];
+        let months = ledger.months();
+        assert!(months[0].carry_chosen && !months[1].carry_chosen);
+        assert_eq!(months[1].cascade.carried_minor, Some(-8_000));
     }
 
     #[test]

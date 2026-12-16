@@ -61,6 +61,8 @@ pub struct Month {
     /// How much of this month's result the next one starts with: the default, or
     /// the user's choice.
     pub carry: Carry,
+    /// The user made that choice, even when it is the default.
+    pub carry_chosen: bool,
 }
 
 impl Ledger {
@@ -87,12 +89,14 @@ impl Ledger {
             .into_iter()
             .map(|period| {
                 let cascade = self.cascade(&period, carried, self.today);
-                let carry = carry::choice_for(&period, &self.carry_choices);
+                let chosen = carry::choice_for(&period, &self.carry_choices);
+                let carry = chosen.unwrap_or_default();
                 carried = Some(carry.of(cascade.free_now_minor));
                 Month {
                     period,
                     cascade,
                     carry,
+                    carry_chosen: chosen.is_some(),
                 }
             })
             .collect()

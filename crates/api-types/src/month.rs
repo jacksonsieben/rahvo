@@ -28,8 +28,8 @@ pub struct Month {
     /// The period before this one, whose result this one carries.
     pub previous: Option<ClosedPeriod>,
     pub next: Option<PeriodRef>,
-    /// The period before has closed and nothing was spent in this one yet: the
-    /// moment to choose what to carry.
+    /// The period before has closed, nothing was spent in this one yet and what
+    /// to carry was not chosen: the moment to choose it.
     pub just_closed: bool,
     pub cascade: Cascade,
     /// Money in, oldest first.
