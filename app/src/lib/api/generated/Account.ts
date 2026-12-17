@@ -4,4 +4,16 @@ import type { AccountKind } from "./AccountKind";
 /**
  * A place where money sits.
  */
-export type Account = { id: string, name: string, kind: AccountKind, currency: string, };
+export type Account = { id: string, name: string, kind: AccountKind, currency: string, 
+/**
+ * Kept by hand: transactions can be written on it.
+ */
+by_hand: boolean, 
+/**
+ * What it holds now; null while no balance was ever given.
+ */
+balance_minor: number | null, 
+/**
+ * How many transactions it has, without the deleted ones.
+ */
+transactions: number, last_booked_on: string | null, };

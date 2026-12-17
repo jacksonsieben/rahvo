@@ -1,0 +1,44 @@
+//! What a change would do to the open month. It is made in a database
+//! transaction that is always rolled back, so the figures are the ones saving it
+//! gives, by the same code.
+
+use api_types::month as api;
+use axum::{Json, extract::State};
+
+use super::{Today, load::load, view};
+use crate::{
+    ApiError, AppState,
+    auth::CurrentUser,
+    json::{JsonBody, QueryParams},
+    plan, record,
+};
+
+pub(super) async fn preview(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    QueryParams(query): QueryParams<Today>,
+    JsonBody(change): JsonBody<api::Change>,
+) -> Result<Json<api::MonthPreview>, ApiError> {
+    let today = query.day()?;
+    let mut db = state.pool.begin().await?;
+    let before = view::view(&load(&mut db, user.id, today, None).await?, None)?;
+    match change {
+        api::Change::AddTransaction { transaction } => {
+            record::write(&mut db, user.id, &transaction, None).await?;
+        }
+        api::Change::EditTransaction { id, transaction } => {
+            record::void_one(&mut db, user.id, id).await?;
+            record::write(&mut db, user.id, &transaction, Some(id)).await?;
+        }
+        api::Change::DeleteTransaction { id } => record::void_one(&mut db, user.id, id).await?,
+        api::Change::AddPlanItem { item } => {
+            plan::write(&mut db, user.id, item).await?;
+        }
+        api::Change::SetPlanItemVersions { id, versions } => {
+            plan::set_versions(&mut db, user.id, id, versions).await?;
+        }
+    }
+    let after = view::view(&load(&mut db, user.id, today, None).await?, None)?;
+    db.rollback().await?;
+    Ok(Json(api::MonthPreview { before, after }))
+}

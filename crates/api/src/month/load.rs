@@ -17,7 +17,7 @@ use rahvo_domain::{
     },
     record::AccountKind,
 };
-use sqlx::PgPool;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{ApiError, plan};
@@ -78,7 +78,7 @@ pub(crate) fn unexpected(what: &'static str, value: &str) -> ApiError {
 
 /// The ledger of `user_id` as of `today`, in `currency` if it is given.
 pub(crate) async fn load(
-    pool: &PgPool,
+    db: &mut PgConnection,
     user_id: Uuid,
     today: NaiveDate,
     currency: Option<String>,
@@ -89,7 +89,7 @@ pub(crate) async fn load(
          FROM income_sources WHERE user_id = $1 AND is_main",
     )
     .bind(user_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *db)
     .await?;
     let rows: Vec<TxRow> = sqlx::query_as(
         "SELECT t.id, t.booked_on, t.amount_minor, t.currency, t.description,
@@ -106,14 +106,14 @@ pub(crate) async fn load(
     )
     .bind(user_id)
     .bind(today)
-    .fetch_all(pool)
+    .fetch_all(&mut *db)
     .await?;
 
     let currency = match currency.or_else(|| income.as_ref().map(|row| row.currency.clone())) {
         Some(currency) => currency,
         None => match most_common(&rows) {
             Some(currency) => currency,
-            None => first_account_currency(pool, user_id).await?,
+            None => first_account_currency(db, user_id).await?,
         },
     };
 
@@ -154,20 +154,20 @@ pub(crate) async fn load(
 
     let mut ledger = Ledger::new(today);
     ledger.txs = txs;
-    ledger.plan = plan::load(pool, user_id).await?;
-    ledger.skips = skips(pool, user_id).await?;
+    ledger.plan = plan::load(db, user_id).await?;
+    ledger.skips = skips(db, user_id).await?;
     // A salary in another currency can't be found among these transactions.
     ledger.main_income = income
         .filter(|row| row.currency == currency)
         .map(main_income)
         .transpose()?;
-    ledger.start_overrides = start_overrides(pool, user_id).await?;
-    ledger.carry_choices = carry_choices(pool, user_id).await?;
+    ledger.start_overrides = start_overrides(db, user_id).await?;
+    ledger.carry_choices = carry_choices(db, user_id).await?;
 
     let declined: Vec<String> =
         sqlx::query_scalar("SELECT payer_key FROM declined_payers WHERE user_id = $1")
             .bind(user_id)
-            .fetch_all(pool)
+            .fetch_all(&mut *db)
             .await?;
 
     Ok(Loaded {
@@ -205,12 +205,12 @@ fn most_common(rows: &[TxRow]) -> Option<String> {
         .map(|(currency, _)| currency.to_owned())
 }
 
-async fn first_account_currency(pool: &PgPool, user_id: Uuid) -> Result<String, ApiError> {
+async fn first_account_currency(db: &mut PgConnection, user_id: Uuid) -> Result<String, ApiError> {
     let currency: Option<String> = sqlx::query_scalar(
         "SELECT currency FROM accounts WHERE user_id = $1 ORDER BY created_at, id LIMIT 1",
     )
     .bind(user_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *db)
     .await?;
     Ok(currency.unwrap_or_else(|| DEFAULT_CURRENCY.to_owned()))
 }
@@ -232,11 +232,11 @@ fn main_income(row: IncomeRow) -> Result<MainIncome, ApiError> {
     })
 }
 
-async fn skips(pool: &PgPool, user_id: Uuid) -> Result<Vec<Skip>, ApiError> {
+async fn skips(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Skip>, ApiError> {
     let rows: Vec<(Uuid, NaiveDate)> =
         sqlx::query_as("SELECT plan_item_id, day FROM plan_item_skips WHERE user_id = $1")
             .bind(user_id)
-            .fetch_all(pool)
+            .fetch_all(&mut *db)
             .await?;
     Ok(rows
         .into_iter()
@@ -244,11 +244,14 @@ async fn skips(pool: &PgPool, user_id: Uuid) -> Result<Vec<Skip>, ApiError> {
         .collect())
 }
 
-async fn start_overrides(pool: &PgPool, user_id: Uuid) -> Result<Vec<StartOverride>, ApiError> {
+async fn start_overrides(
+    db: &mut PgConnection,
+    user_id: Uuid,
+) -> Result<Vec<StartOverride>, ApiError> {
     let rows: Vec<(NaiveDate, Option<NaiveDate>)> =
         sqlx::query_as("SELECT starts_on, replaces FROM period_starts WHERE user_id = $1")
             .bind(user_id)
-            .fetch_all(pool)
+            .fetch_all(&mut *db)
             .await?;
     Ok(rows
         .into_iter()
@@ -259,11 +262,11 @@ async fn start_overrides(pool: &PgPool, user_id: Uuid) -> Result<Vec<StartOverri
         .collect())
 }
 
-async fn carry_choices(pool: &PgPool, user_id: Uuid) -> Result<Vec<CarryChoice>, ApiError> {
+async fn carry_choices(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<CarryChoice>, ApiError> {
     let rows: Vec<(NaiveDate, String, Option<i64>)> =
         sqlx::query_as("SELECT day, carry, part_minor FROM period_carries WHERE user_id = $1")
             .bind(user_id)
-            .fetch_all(pool)
+            .fetch_all(&mut *db)
             .await?;
     rows.into_iter()
         .map(|(day, carry, part)| {

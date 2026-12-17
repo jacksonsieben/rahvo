@@ -4,9 +4,12 @@
 //! |---|---|
 //! | `GET /api/accounts` | the user's accounts |
 //! | `POST /api/accounts` | adds one kept by hand |
-//! | `GET /api/transactions?from=&to=` | the newest 500 booked in those days |
+//! | `GET /api/transactions?from=&to=` | the newest 500 booked in those days; with `deleted=true`, the deleted ones |
 //! | `POST /api/transactions` | writes one by hand |
+//! | `PUT /api/transactions/{id}` | edits one written by hand: voids it and writes the one that replaces it |
 //! | `DELETE /api/transactions/{id}` | voids one written by hand |
+//! | `POST /api/transactions/{id}/restore` | writes a voided one again |
+//! | `GET /api/transactions/{id}/history` | what happened to one written by hand |
 //! | `PUT /api/transactions/{id}/flow` | says what it is |
 //! | `PUT /api/transactions/{id}/plan-item` | links it to a plan item, or to none |
 
@@ -15,57 +18,97 @@ use axum::{
     Json, Router,
     extract::State,
     http::StatusCode,
-    routing::{delete, get, put},
+    routing::{get, post, put},
 };
-use chrono::NaiveDate;
+use chrono::{DateTime, Days, NaiveDate, Utc};
 use rahvo_domain::{
     flow::Flow,
+    history::{EventKind, Written, events},
     record::{self, AccountKind},
 };
 use serde::Deserialize;
-use sqlx::PgPool;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
     ApiError, AppState,
     auth::CurrentUser,
     json::{JsonBody, PathParam, QueryParams},
-    month::load::unexpected,
+    month::{
+        Today,
+        load::{load, unexpected},
+    },
 };
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/accounts", get(accounts).post(add_account))
         .route("/api/transactions", get(transactions).post(add_transaction))
-        .route("/api/transactions/{id}", delete(void))
+        .route("/api/transactions/{id}", put(edit).delete(void))
+        .route("/api/transactions/{id}/restore", post(restore))
+        .route("/api/transactions/{id}/history", get(history))
         .route("/api/transactions/{id}/flow", put(set_flow))
         .route("/api/transactions/{id}/plan-item", put(set_plan_item))
+}
+
+#[derive(sqlx::FromRow)]
+struct AccountRow {
+    id: Uuid,
+    name: String,
+    kind: String,
+    currency: String,
+    by_hand: bool,
+    balance_minor: Option<i64>,
+    transactions: i64,
+    last_booked_on: Option<NaiveDate>,
 }
 
 async fn accounts(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> Result<Json<Vec<api::Account>>, ApiError> {
-    let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(
-        "SELECT id, name, kind, currency FROM accounts WHERE user_id = $1 ORDER BY created_at, id",
+    // The balance is the latest one given, and what was booked after its day, or
+    // written on that same day after it was given.
+    let rows: Vec<AccountRow> = sqlx::query_as(
+        "SELECT a.id, a.name, a.kind, a.currency, a.by_hand,
+                (b.amount_minor + COALESCE(
+                    sum(t.amount_minor) FILTER (
+                        WHERE t.booked_on > b.reference_date
+                           OR (t.booked_on = b.reference_date AND t.source = 'manual'
+                               AND t.created_at > b.created_at)), 0))::bigint AS balance_minor,
+                count(t.id) AS transactions, max(t.booked_on) AS last_booked_on
+         FROM accounts a
+         LEFT JOIN LATERAL (
+             SELECT s.amount_minor, s.reference_date, s.created_at FROM balance_snapshots s
+             WHERE s.account_id = a.id AND s.user_id = a.user_id
+             ORDER BY s.reference_date DESC, s.created_at DESC LIMIT 1) b ON true
+         LEFT JOIN transactions t
+             ON t.account_id = a.id AND t.user_id = a.user_id AND t.voided_at IS NULL
+         WHERE a.user_id = $1
+         GROUP BY a.id, b.amount_minor, b.reference_date, b.created_at
+         ORDER BY a.created_at, a.id",
     )
     .bind(user.id)
     .fetch_all(&state.pool)
     .await?;
     let accounts = rows
         .into_iter()
-        .map(|(id, name, kind, currency)| {
+        .map(|row| {
             Ok(api::Account {
-                id,
-                name,
-                kind: match AccountKind::parse(&kind)
-                    .ok_or_else(|| unexpected("account kind", &kind))?
+                id: row.id,
+                name: row.name,
+                kind: match AccountKind::parse(&row.kind)
+                    .ok_or_else(|| unexpected("account kind", &row.kind))?
                 {
                     AccountKind::Checking => api::AccountKind::Checking,
                     AccountKind::Savings => api::AccountKind::Savings,
                     AccountKind::Investment => api::AccountKind::Investment,
                 },
-                currency,
+                currency: row.currency,
+                by_hand: row.by_hand,
+                balance_minor: row.balance_minor,
+                transactions: u32::try_from(row.transactions).unwrap_or(u32::MAX),
+                last_booked_on: row.last_booked_on,
             })
         })
         .collect::<Result<_, ApiError>>()?;
@@ -75,24 +118,43 @@ async fn accounts(
 async fn add_account(
     State(state): State<AppState>,
     user: CurrentUser,
+    QueryParams(query): QueryParams<Today>,
     JsonBody(body): JsonBody<api::NewAccount>,
 ) -> Result<(StatusCode, Json<api::Account>), ApiError> {
     let name = record::name(&body.name)?;
     let currency = record::currency(&body.currency)?;
+    let balance_minor = body.balance_minor.map(record::balance).transpose()?;
     let kind = match body.kind {
         api::AccountKind::Checking => AccountKind::Checking,
         api::AccountKind::Savings => AccountKind::Savings,
         api::AccountKind::Investment => AccountKind::Investment,
     };
+    let mut tx = state.pool.begin().await?;
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO accounts (user_id, name, kind, currency) VALUES ($1, $2, $3, $4) RETURNING id",
+        "INSERT INTO accounts (user_id, name, kind, currency, by_hand)
+         VALUES ($1, $2, $3, $4, true) RETURNING id",
     )
     .bind(user.id)
     .bind(&name)
     .bind(kind.as_str())
     .bind(&currency)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+    if let Some(amount) = balance_minor {
+        sqlx::query(
+            "INSERT INTO balance_snapshots
+                 (user_id, account_id, source, amount_minor, currency, reference_date)
+             VALUES ($1, $2, 'manual', $3, $4, $5)",
+        )
+        .bind(user.id)
+        .bind(id)
+        .bind(amount)
+        .bind(&currency)
+        .bind(query.day()?)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
     Ok((
         StatusCode::CREATED,
         Json(api::Account {
@@ -100,6 +162,10 @@ async fn add_account(
             name,
             kind: body.kind,
             currency,
+            by_hand: true,
+            balance_minor,
+            transactions: 0,
+            last_booked_on: None,
         }),
     ))
 }
@@ -116,6 +182,8 @@ struct Row {
     counterparty_name: Option<String>,
     flow: Option<String>,
     plan_item_id: Option<Uuid>,
+    created_at: DateTime<Utc>,
+    voided_at: Option<DateTime<Utc>>,
 }
 
 impl TryFrom<Row> for api::Transaction {
@@ -130,6 +198,8 @@ impl TryFrom<Row> for api::Transaction {
             id: row.id,
             account_id: row.account_id,
             manual: row.source == "manual",
+            deleted: row.voided_at.is_some(),
+            main_income: false,
             booked_on: row.booked_on,
             amount_minor: row.amount_minor,
             currency: row.currency,
@@ -147,54 +217,98 @@ impl TryFrom<Row> for api::Transaction {
     }
 }
 
-/// The user's transactions that were not voided, newest first: one by its id,
-/// or the ones booked between two days.
+/// The columns of a [`Row`], from `transactions t` and what was said about it.
+macro_rules! select_rows {
+    ($from:literal, $rest:literal) => {
+        concat!(
+            "SELECT t.id, t.account_id, t.source, t.booked_on, t.amount_minor, t.currency,
+                    t.description, t.counterparty_name, t.created_at, t.voided_at,
+                    f.flow, l.plan_item_id
+             FROM ",
+            $from,
+            " t
+             LEFT JOIN transaction_flows f
+                 ON f.transaction_id = t.id AND f.user_id = t.user_id AND f.source <> 'suggestion'
+             LEFT JOIN transaction_plan_items l
+                 ON l.transaction_id = t.id AND l.user_id = t.user_id
+                     AND l.source <> 'suggestion' ",
+            $rest
+        )
+    };
+}
+
+/// The user's transactions, newest first: one by its id, or the ones booked
+/// between two days. Either the ones that count, or the deleted ones; one that
+/// another replaced is neither.
 async fn find(
-    pool: &PgPool,
+    db: &mut PgConnection,
     user_id: Uuid,
     id: Option<Uuid>,
-    days: &Days,
+    query: &Listed,
 ) -> Result<Vec<api::Transaction>, ApiError> {
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT t.id, t.account_id, t.source, t.booked_on, t.amount_minor, t.currency,
-                t.description, t.counterparty_name, f.flow, l.plan_item_id
-         FROM transactions t
-         LEFT JOIN transaction_flows f
-             ON f.transaction_id = t.id AND f.user_id = t.user_id AND f.source <> 'suggestion'
-         LEFT JOIN transaction_plan_items l
-             ON l.transaction_id = t.id AND l.user_id = t.user_id AND l.source <> 'suggestion'
-         WHERE t.user_id = $1
-           AND t.voided_at IS NULL
+    let rows: Vec<Row> = sqlx::query_as(select_rows!(
+        "transactions",
+        "WHERE t.user_id = $1
+           AND (t.voided_at IS NOT NULL) = $5
            AND ($2::uuid IS NULL OR t.id = $2)
            AND ($3::date IS NULL OR t.booked_on >= $3)
            AND ($4::date IS NULL OR t.booked_on <= $4)
-         ORDER BY t.booked_on DESC, t.id
-         LIMIT 500",
-    )
+           AND NOT EXISTS (SELECT 1 FROM transactions n
+                           WHERE n.replaces_id = t.id AND n.user_id = t.user_id)
+         ORDER BY t.booked_on DESC, t.created_at DESC, t.id
+         LIMIT 500"
+    ))
     .bind(user_id)
     .bind(id)
-    .bind(days.from)
-    .bind(days.to)
-    .fetch_all(pool)
+    .bind(query.from)
+    .bind(query.to)
+    .bind(query.deleted)
+    .fetch_all(&mut *db)
     .await?;
-    rows.into_iter().map(TryInto::try_into).collect()
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Every date a user can be at has begun by the server's tomorrow.
+    let today = Utc::now().date_naive() + Days::new(1);
+    let arrivals = load(db, user_id, today, None).await?.arrivals();
+    rows.into_iter()
+        .map(|row| {
+            let mut transaction = api::Transaction::try_from(row)?;
+            transaction.main_income = arrivals.contains(&transaction.id);
+            Ok(transaction)
+        })
+        .collect()
+}
+
+async fn find_one(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<api::Transaction, ApiError> {
+    find(db, user_id, Some(id), &Listed::default())
+        .await?
+        .pop()
+        .ok_or_else(no_transaction)
 }
 
 #[derive(Default, Deserialize)]
-struct Days {
+struct Listed {
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    #[serde(default)]
+    deleted: bool,
 }
 
 async fn transactions(
     State(state): State<AppState>,
     user: CurrentUser,
-    QueryParams(days): QueryParams<Days>,
+    QueryParams(query): QueryParams<Listed>,
 ) -> Result<Json<Vec<api::Transaction>>, ApiError> {
-    for day in [days.from, days.to].into_iter().flatten() {
+    for day in [query.from, query.to].into_iter().flatten() {
         record::date(day)?;
     }
-    Ok(Json(find(&state.pool, user.id, None, &days).await?))
+    let mut db = state.pool.acquire().await?;
+    Ok(Json(find(&mut db, user.id, None, &query).await?))
 }
 
 async fn add_transaction(
@@ -202,69 +316,239 @@ async fn add_transaction(
     user: CurrentUser,
     JsonBody(body): JsonBody<api::NewTransaction>,
 ) -> Result<(StatusCode, Json<api::Transaction>), ApiError> {
-    let booked_on = record::date(body.booked_on)?;
-    let amount_minor = record::moved(body.amount_minor)?;
-    let description = record::optional_text(Some(&body.description))?.unwrap_or_default();
-    let counterparty = record::optional_text(body.counterparty_name.as_deref())?;
-
     let mut tx = state.pool.begin().await?;
+    let id = write(&mut tx, user.id, &body, None).await?;
+    let transaction = find_one(&mut tx, user.id, id).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(transaction)))
+}
+
+/// Writes a transaction by hand, in the place of the voided one it `replaces`.
+pub(crate) async fn write(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    new: &api::NewTransaction,
+    replaces: Option<Uuid>,
+) -> Result<Uuid, ApiError> {
+    let booked_on = record::date(new.booked_on)?;
+    let amount_minor = record::moved(new.amount_minor)?;
+    let description = record::optional_text(Some(&new.description))?.unwrap_or_default();
+    let counterparty = record::optional_text(new.counterparty_name.as_deref())?;
+    let flow = new.flow.map(settable).transpose()?;
+
+    let by_hand: bool =
+        sqlx::query_scalar("SELECT by_hand FROM accounts WHERE id = $1 AND user_id = $2")
+            .bind(new.account_id)
+            .bind(user_id)
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or_else(|| ApiError::not_found("No such account"))?;
+    if !by_hand {
+        return Err(ApiError::conflict(
+            "account_synced",
+            "The bank fills in this account: nothing can be written on it by hand",
+        ));
+    }
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO transactions
              (user_id, account_id, currency, source, booked_on, amount_minor, description,
-              counterparty_name)
-         SELECT user_id, id, currency, 'manual', $3, $4, $5, $6
+              counterparty_name, replaces_id)
+         SELECT user_id, id, currency, 'manual', $3, $4, $5, $6, $7
          FROM accounts WHERE id = $1 AND user_id = $2
          RETURNING id",
     )
-    .bind(body.account_id)
-    .bind(user.id)
+    .bind(new.account_id)
+    .bind(user_id)
     .bind(booked_on)
     .bind(amount_minor)
     .bind(description)
     .bind(counterparty)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| ApiError::not_found("No such account"))?;
-    if let Some(item) = body.plan_item_id {
-        link(&mut tx, user.id, id, item).await?;
+    .bind(replaces)
+    .fetch_one(&mut *db)
+    .await?;
+    if let Some(flow) = flow.filter(|flow| *flow != Flow::by_default(amount_minor)) {
+        say_flow(db, user_id, id, flow).await?;
     }
-    tx.commit().await?;
-
-    let transaction = find(&state.pool, user.id, Some(id), &Days::default())
-        .await?
-        .pop()
-        .ok_or_else(ApiError::internal)?;
-    Ok((StatusCode::CREATED, Json(transaction)))
+    if let Some(item) = new.plan_item_id {
+        link(db, user_id, id, item).await?;
+    }
+    Ok(id)
 }
 
-/// The record is insert-only: one written by hand is marked void, and the
-/// database refuses any other change.
+async fn edit(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    PathParam(id): PathParam<Uuid>,
+    JsonBody(body): JsonBody<api::NewTransaction>,
+) -> Result<Json<api::Transaction>, ApiError> {
+    let mut tx = state.pool.begin().await?;
+    void_one(&mut tx, user.id, id).await?;
+    let id = write(&mut tx, user.id, &body, Some(id)).await?;
+    let transaction = find_one(&mut tx, user.id, id).await?;
+    tx.commit().await?;
+    Ok(Json(transaction))
+}
+
 async fn void(
     State(state): State<AppState>,
     user: CurrentUser,
     PathParam(id): PathParam<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    let mut db = state.pool.acquire().await?;
+    void_one(&mut db, user.id, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The record is insert-only: one written by hand is marked void, and the
+/// database refuses any other change.
+pub(crate) async fn void_one(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<(), ApiError> {
     let voided = sqlx::query(
         "UPDATE transactions SET voided_at = now()
          WHERE id = $1 AND user_id = $2 AND source = 'manual' AND voided_at IS NULL",
     )
     .bind(id)
-    .bind(user.id)
-    .execute(&state.pool)
+    .bind(user_id)
+    .execute(&mut *db)
     .await?
     .rows_affected();
     if voided == 1 {
-        return Ok(StatusCode::NO_CONTENT);
+        return Ok(());
     }
-    let imported = find(&state.pool, user.id, Some(id), &Days::default()).await?;
-    Err(if imported.is_empty() {
-        no_transaction()
+    must_count(db, user_id, id).await?;
+    Err(ApiError::conflict(
+        "transaction_imported",
+        "The bank reported this transaction, so it can't be changed or removed: ignore it instead",
+    ))
+}
+
+/// Writes a voided transaction again, with what was said about it.
+async fn restore(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    PathParam(id): PathParam<Uuid>,
+) -> Result<(StatusCode, Json<api::Transaction>), ApiError> {
+    let mut tx = state.pool.begin().await?;
+    let again: Uuid = sqlx::query_scalar(
+        "INSERT INTO transactions
+             (user_id, account_id, currency, source, booked_on, value_on, amount_minor,
+              description, counterparty_name, counterparty_iban, replaces_id)
+         SELECT user_id, account_id, currency, source, booked_on, value_on, amount_minor,
+                description, counterparty_name, counterparty_iban, id
+         FROM transactions WHERE id = $1 AND user_id = $2 AND voided_at IS NOT NULL
+         ON CONFLICT (replaces_id) DO NOTHING
+         RETURNING id",
+    )
+    .bind(id)
+    .bind(user.id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(no_transaction)?;
+    for copy in [
+        "INSERT INTO transaction_flows (transaction_id, user_id, flow, source)
+         SELECT $3, user_id, flow, source FROM transaction_flows
+         WHERE transaction_id = $1 AND user_id = $2",
+        "INSERT INTO transaction_plan_items (transaction_id, user_id, plan_item_id, source)
+         SELECT $3, user_id, plan_item_id, source FROM transaction_plan_items
+         WHERE transaction_id = $1 AND user_id = $2",
+    ] {
+        sqlx::query(copy)
+            .bind(id)
+            .bind(user.id)
+            .bind(again)
+            .execute(&mut *tx)
+            .await?;
+    }
+    let transaction = find_one(&mut tx, user.id, again).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(transaction)))
+}
+
+/// Empty for one the bank reported: nothing was written by hand.
+async fn history(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    PathParam(id): PathParam<Uuid>,
+) -> Result<Json<Vec<api::TransactionEvent>>, ApiError> {
+    let rows: Vec<Row> = sqlx::query_as(concat!(
+        "WITH RECURSIVE chain AS (
+             SELECT t.*, 0 AS back FROM transactions t WHERE t.id = $1 AND t.user_id = $2
+             UNION ALL
+             SELECT t.*, c.back + 1 FROM transactions t
+             JOIN chain c ON t.id = c.replaces_id AND t.user_id = c.user_id
+         ) ",
+        select_rows!("chain", "ORDER BY t.back DESC")
+    ))
+    .bind(id)
+    .bind(user.id)
+    .fetch_all(&state.pool)
+    .await?;
+    match rows.first() {
+        None => return Err(no_transaction()),
+        Some(row) if row.source != "manual" => return Ok(Json(Vec::new())),
+        Some(_) => {}
+    }
+    let written: Vec<Written> = rows
+        .iter()
+        .map(|row| Written {
+            at: row.created_at,
+            voided_at: row.voided_at,
+        })
+        .collect();
+    let transactions: Vec<api::Transaction> = rows
+        .into_iter()
+        .map(TryInto::try_into)
+        .collect::<Result<_, _>>()?;
+    Ok(Json(
+        events(&written)
+            .into_iter()
+            .map(|event| api::TransactionEvent {
+                kind: match event.kind {
+                    EventKind::Written => api::TransactionEventKind::Written,
+                    EventKind::Edited => api::TransactionEventKind::Edited,
+                    EventKind::Deleted => api::TransactionEventKind::Deleted,
+                    EventKind::Restored => api::TransactionEventKind::Restored,
+                },
+                at: event.at,
+                transaction: transactions[event.row].clone(),
+            })
+            .collect(),
+    ))
+}
+
+/// What the user may say a transaction is.
+fn settable(flow: api::Flow) -> Result<Flow, ApiError> {
+    match flow {
+        api::Flow::Income => Ok(Flow::Income),
+        api::Flow::Expense => Ok(Flow::Expense),
+        api::Flow::Transfer => Ok(Flow::Transfer),
+        api::Flow::Ignored => Ok(Flow::Ignored),
+        api::Flow::Saving => Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "flow_derived",
+            "Saving is worked out from where the money went: link it to a saving item instead",
+        )),
+    }
+}
+
+/// The transaction exists and was not voided.
+async fn must_count(db: &mut PgConnection, user_id: Uuid, id: Uuid) -> Result<(), ApiError> {
+    let counts: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM transactions
+                        WHERE id = $1 AND user_id = $2 AND voided_at IS NULL)",
+    )
+    .bind(id)
+    .bind(user_id)
+    .fetch_one(db)
+    .await?;
+    if counts {
+        Ok(())
     } else {
-        ApiError::conflict(
-            "transaction_imported",
-            "The bank reported this transaction, so it can't be removed: ignore it instead",
-        )
-    })
+        Err(no_transaction())
+    }
 }
 
 async fn set_flow(
@@ -273,35 +557,30 @@ async fn set_flow(
     PathParam(id): PathParam<Uuid>,
     JsonBody(body): JsonBody<api::FlowRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let flow = match body.flow {
-        api::Flow::Income => Flow::Income,
-        api::Flow::Expense => Flow::Expense,
-        api::Flow::Transfer => Flow::Transfer,
-        api::Flow::Ignored => Flow::Ignored,
-        api::Flow::Saving => {
-            return Err(ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "flow_derived",
-                "Saving is worked out from where the money went: link it to a saving item instead",
-            ));
-        }
-    };
-    let set = sqlx::query(
+    let flow = settable(body.flow)?;
+    let mut db = state.pool.acquire().await?;
+    must_count(&mut db, user.id, id).await?;
+    say_flow(&mut db, user.id, id, flow).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn say_flow(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+    flow: Flow,
+) -> Result<(), ApiError> {
+    sqlx::query(
         "INSERT INTO transaction_flows (transaction_id, user_id, flow, source)
-         SELECT id, user_id, $3, 'user' FROM transactions
-         WHERE id = $1 AND user_id = $2 AND voided_at IS NULL
+         SELECT id, user_id, $3, 'user' FROM transactions WHERE id = $1 AND user_id = $2
          ON CONFLICT (transaction_id) DO UPDATE SET flow = excluded.flow, source = 'user'",
     )
     .bind(id)
-    .bind(user.id)
+    .bind(user_id)
     .bind(flow.as_str())
-    .execute(&state.pool)
-    .await?
-    .rows_affected();
-    if set == 0 {
-        return Err(no_transaction());
-    }
-    Ok(StatusCode::NO_CONTENT)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 async fn set_plan_item(
@@ -310,13 +589,8 @@ async fn set_plan_item(
     PathParam(id): PathParam<Uuid>,
     JsonBody(body): JsonBody<api::PlanItemLinkRequest>,
 ) -> Result<StatusCode, ApiError> {
-    if find(&state.pool, user.id, Some(id), &Days::default())
-        .await?
-        .is_empty()
-    {
-        return Err(no_transaction());
-    }
     let mut connection = state.pool.acquire().await?;
+    must_count(&mut connection, user.id, id).await?;
     match body.plan_item_id {
         Some(item) => link(&mut connection, user.id, id, item).await?,
         None => {

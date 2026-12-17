@@ -6,6 +6,14 @@ import type { Flow } from "./Flow";
  */
 export type Transaction = { id: string, account_id: string, 
 /**
- * Written by hand, so it can be voided.
+ * Written by hand, so it can be edited and deleted.
  */
-manual: boolean, booked_on: string, amount_minor: number, currency: string, description: string, counterparty_name: string | null, flow: Flow, plan_item_id: string | null, };
+manual: boolean, 
+/**
+ * Deleted by the user: it doesn't count, and can be brought back.
+ */
+deleted: boolean, 
+/**
+ * An arrival of the main income.
+ */
+main_income: boolean, booked_on: string, amount_minor: number, currency: string, description: string, counterparty_name: string | null, flow: Flow, plan_item_id: string | null, };
