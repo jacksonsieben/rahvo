@@ -233,8 +233,8 @@ DECLARE
     parking uuid := gen_random_uuid();
     noon timestamptz := current_date + interval '12 hours';
 BEGIN
-    INSERT INTO accounts (id, user_id, name, kind, currency)
-    VALUES (cash, who, 'Cash', 'checking', 'EUR');
+    INSERT INTO accounts (id, user_id, name, kind, currency, created_at)
+    VALUES (cash, who, 'Cash', 'checking', 'EUR', clock_timestamp());
     INSERT INTO balance_snapshots
         (user_id, account_id, source, amount_minor, currency, reference_date, created_at)
     VALUES (who, cash, 'manual', 5000, 'EUR', current_date - 5, noon - interval '5 days');
