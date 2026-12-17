@@ -1,6 +1,9 @@
 target
+.cargo-home
 .git
 .env
+secrets
+**/*.pem
 docs
 app/node_modules
 app/dist

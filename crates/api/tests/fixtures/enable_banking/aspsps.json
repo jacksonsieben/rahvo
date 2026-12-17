@@ -1,0 +1,36 @@
+{
+  "aspsps": [
+    {
+      "name": "Example Bank",
+      "country": "FI",
+      "logo": "https://example.com/brands/FI/Example/",
+      "psu_types": ["business", "personal"],
+      "auth_methods": [
+        {
+          "name": "redirect",
+          "title": null,
+          "psu_type": "personal",
+          "credentials": [],
+          "approach": "REDIRECT",
+          "hidden_method": false
+        }
+      ],
+      "maximum_consent_validity": 15552000,
+      "sandbox": null,
+      "beta": false,
+      "bic": "EXAMFIHH",
+      "required_psu_headers": ["Psu-Ip-Address"],
+      "payments": null,
+      "group": { "name": "Example Group", "logo": "https://example.com/brands/FI/Example/" }
+    },
+    {
+      "name": "New Example Bank",
+      "country": "FI",
+      "logo": "https://example.com/brands/FI/NewExample/",
+      "psu_types": ["personal"],
+      "auth_methods": [],
+      "maximum_consent_validity": 7776000,
+      "beta": true
+    }
+  ]
+}

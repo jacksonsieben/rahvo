@@ -13,7 +13,7 @@ they disagree with the code, the docs win until they are changed.
 | `crates/api-types` | `api-types`: the API's request and response types, exported to TypeScript in `app/src/lib/api/generated/` |
 | `app/` | The Svelte 5 app and its Tauri 2 shell (`app/src-tauri`, a workspace of its own); see `app/README.md` |
 | `migrations/` | Postgres migrations (sqlx), embedded in the API and applied when it starts |
-| `compose.yml`, `Dockerfile`, `.env.example` | Running and self-hosting |
+| `compose.yml`, `compose.banks.yml`, `Dockerfile`, `.env.example` | Running and self-hosting |
 | `docs/` | Vision, roadmap, ADRs, specs, [releases](docs/releases.md), and `docs/design/<feature>/` mockups |
 | `.github/scripts/` | `version.sh` and `changelog.sh`, which the weekly Release PR uses ([releases](docs/releases.md)) |
 
@@ -46,7 +46,11 @@ committed.
 
 - **Every row belongs to a user** (VISION principle 8). Every table after `users`
   has `user_id uuid NOT NULL REFERENCES users (id)`, and every query filters on
-  it. `crates/api/tests/db.rs` fails when a table lacks it.
+  it. `crates/api/tests/db.rs` fails when a table lacks it. The one exception is
+  `data_key`, the server's own encryption key.
+- **What opens a bank connection is encrypted** (session ids and account `uid`s):
+  through `vault.rs`, in a `bytea` column named `…_sealed` listed in
+  `SEALED_COLUMNS`. No API response or log has one.
 - **Migrations are append-only.** Never edit a merged migration; add a new one
   named `NNNN_what.sql` with the next number.
 - **Errors are JSON**, always `{"error": {"code", "message"}}` through

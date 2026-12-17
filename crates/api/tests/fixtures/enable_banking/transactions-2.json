@@ -1,0 +1,11 @@
+{
+  "transactions": [
+    {
+      "transaction_amount": { "currency": "EUR", "amount": "2500.00" },
+      "debtor": { "name": "Example Employer" },
+      "credit_debit_indicator": "CRDT",
+      "status": "PDNG"
+    }
+  ],
+  "continuation_key": null
+}

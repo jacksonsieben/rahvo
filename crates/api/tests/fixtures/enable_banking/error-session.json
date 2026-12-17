@@ -1,0 +1,6 @@
+{
+  "message": "Session of FI2112345600000785 is expired",
+  "code": 401,
+  "error": "EXPIRED_SESSION",
+  "detail": { "session": "33333333-3333-4333-8333-333333333333" }
+}

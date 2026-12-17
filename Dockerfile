@@ -13,7 +13,8 @@
 # 1. Dependencies, compiled from the manifests alone on stand-in sources, so a
 #    change to the code doesn't compile them again.
 FROM rust:1-alpine AS dependencies
-RUN apk add --no-cache musl-dev
+# linux-headers: for aws-lc, the cryptography library, compiled here from C.
+RUN apk add --no-cache musl-dev linux-headers
 WORKDIR /src
 COPY Cargo.* ./
 COPY crates/domain/Cargo.toml crates/domain/

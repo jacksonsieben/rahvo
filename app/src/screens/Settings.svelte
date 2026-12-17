@@ -1,9 +1,11 @@
 <!--
   Settings. The profile, theme, hiding amounts, language, password and signing
-  out work; the rows for what later issues build (devices, users, open banking, currency,
-  formats) are shown as in the design and open a sheet that says so.
+  out work, and the admin sees whether the server can connect banks, and how to set it up.
+  The rows for what later issues build (devices, users, currency, formats) are shown as in
+  the design and open a sheet that says so.
 -->
 <script lang="ts">
+  import { onMount } from 'svelte';
   import type { Api, Me } from '../lib/api/client';
   import { LOCALES, locale, setLocale, t, type Locale } from '../lib/i18n/index.svelte';
   import { prefs, setHideAmounts, setTheme, type Theme } from '../lib/prefs.svelte';
@@ -29,17 +31,25 @@
     server?: string;
   } = $props();
 
-  type Later =
-    | 'settings.currency'
-    | 'settings.format'
-    | 'settings.devices'
-    | 'settings.users'
-    | 'settings.open_banking';
+  type Later = 'settings.currency' | 'settings.format' | 'settings.devices' | 'settings.users';
 
   let choosingLanguage = $state(false);
   let changingPassword = $state(false);
   let showingLater = $state(false);
+  let showingOpenBanking = $state(false);
   let later = $state<Later>('settings.currency');
+
+  /** Whether the server has its open banking credentials; unknown until it answers. */
+  let configured = $state<boolean>();
+
+  onMount(async () => {
+    if (!me.is_admin) return;
+    try {
+      configured = (await api.openBanking()).configured;
+    } catch {
+      // Unknown: the row shows neither.
+    }
+  });
 
   function openLater(row: Later) {
     later = row;
@@ -229,14 +239,20 @@
             class="lrow"
             type="button"
             aria-haspopup="dialog"
-            onclick={() => openLater('settings.open_banking')}
+            onclick={() => (showingOpenBanking = true)}
           >
             <span class="lrow__lead"><Icon name="server" /></span>
             <span class="lrow__body">
               <span class="lrow__title d-block">{t('settings.open_banking')}</span>
-              <span class="lrow__meta d-block">{t('settings.open_banking_text')}</span>
+              {#if configured !== undefined}
+                <span class="lrow__meta d-block">
+                  {t(configured ? 'settings.open_banking_set' : 'settings.open_banking_text')}
+                </span>
+              {/if}
             </span>
-            <span class="chip chip--warn">{t('settings.to_do')}</span>
+            {#if configured === false}
+              <span class="chip chip--warn">{t('settings.to_do')}</span>
+            {/if}
             <Icon name="chevron" class="lrow__chev" />
           </button>
         </li>
@@ -280,6 +296,32 @@
         </li>
       {/each}
     </ul>
+  </div>
+</Sheet>
+
+<Sheet bind:open={showingOpenBanking} id="open-banking" title={t('settings.open_banking')}>
+  <div class="stack">
+    <p>{t(configured ? 'open_banking.set' : 'open_banking.why')}</p>
+    {#if !configured}
+      <ol class="stack">
+        <li>
+          {t('open_banking.register')}
+          <code style="overflow-wrap: anywhere">https://{server}/api/connections/callback</code>
+        </li>
+        <li>{t('open_banking.files')}</li>
+        <li>{t('open_banking.restart')}</li>
+      </ol>
+    {/if}
+    <p class="small muted">{t('open_banking.restricted')}</p>
+    <p class="small muted">
+      <a
+        href="https://github.com/jacksonsieben/rahvo#connect-banks"
+        target="_blank"
+        rel="noreferrer"
+      >
+        {t('open_banking.guide')}
+      </a>
+    </p>
   </div>
 </Sheet>
 

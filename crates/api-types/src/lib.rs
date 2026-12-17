@@ -38,6 +38,15 @@ impl Health {
     }
 }
 
+/// Body of `GET /api/open-banking`: whether banks can be connected on this
+/// server. Without credentials the app says why not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct OpenBankingStatus {
+    /// The server has its Enable Banking credentials.
+    pub configured: bool,
+}
+
 /// Body of `GET /api/setup`: whether this server still needs its first account,
 /// and whether people may create their own. Public, so the app knows which of
 /// "Create the first account", "Sign in" and "Create an account" to offer.

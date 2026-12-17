@@ -1,0 +1,32 @@
+{
+  "transactions": [
+    {
+      "entry_reference": "5561990681",
+      "merchant_category_code": "5411",
+      "transaction_amount": { "currency": "EUR", "amount": "12.30" },
+      "creditor": { "name": "Corner Shop", "postal_address": null },
+      "creditor_account": { "iban": "FI0455231152453547" },
+      "credit_debit_indicator": "DBIT",
+      "status": "BOOK",
+      "booking_date": "2026-12-03",
+      "value_date": "2026-12-02",
+      "transaction_date": "2026-12-01",
+      "balance_after_transaction": { "currency": "EUR", "amount": "1.23" },
+      "reference_number": "RF07850352502356628678117",
+      "reference_number_schema": "BERF",
+      "remittance_information": ["Card purchase", "Corner Shop"],
+      "bank_transaction_code": { "description": "Card", "code": "12", "sub_code": "32" },
+      "exchange_rate": { "unit_currency": "SEK", "exchange_rate": "0.0912" },
+      "note": null,
+      "transaction_id": "invented-1",
+      "a_field_added_later": { "kept": true }
+    },
+    {
+      "transaction_amount": { "currency": "EUR", "amount": "5.00" },
+      "credit_debit_indicator": "DBIT",
+      "status": "BOOK",
+      "booking_date": "the third of December"
+    }
+  ],
+  "continuation_key": "next page/2"
+}

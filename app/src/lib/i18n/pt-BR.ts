@@ -364,6 +364,10 @@ export const ptBR: Messages = {
   'accounts.empty_title': 'Nenhum banco conectado',
   'accounts.empty_text':
     'Você entra no seu banco e autoriza o Rahvo a ler. A autorização dura até 180 dias; o Rahvo avisa antes de acabar.',
+  'accounts.no_credentials':
+    'Não dá para conectar bancos: este servidor não tem credenciais de open banking. Todo o resto funciona.',
+  'accounts.no_credentials_admin': 'Em Ajustes, em Este servidor, está como colocá-las.',
+  'accounts.no_credentials_ask': 'Peça a quem cuida dele para colocá-las.',
   'accounts.by_hand_section': 'Mantidas à mão',
   'accounts.by_hand': 'Adicionar uma conta à mão',
   'accounts.by_hand_text': 'Uma conta sua que nenhuma conexão com banco alcança',
@@ -378,6 +382,20 @@ export const ptBR: Messages = {
   'accounts.active': 'Ativa',
   'accounts.expiring': 'Vencendo',
   'accounts.expired': 'Vencida',
+
+  'open_banking.why':
+    'Para ler contas de banco, o Rahvo precisa de uma aplicação sua no Enable Banking. As credenciais ficam no servidor: nunca as digite no app.',
+  'open_banking.set':
+    'Este servidor tem as credenciais do Enable Banking. Elas ficam no servidor; o app nunca as vê.',
+  'open_banking.register':
+    'Em enablebanking.com, registre uma aplicação e baixe a chave privada. O endereço de redirecionamento é:',
+  'open_banking.files':
+    'No servidor, salve a chave privada e uma chave mestra nova em dois arquivos, e indique-os na configuração do Rahvo com o id da aplicação.',
+  'open_banking.restart':
+    'Inicie o Rahvo de novo. O log diz se o Enable Banking conhece a aplicação.',
+  'open_banking.restricted':
+    'Sem contrato, o Enable Banking só abre as contas que você vincular à aplicação, no painel dele.',
+  'open_banking.guide': 'O guia, passo a passo',
 
   'settings.appearance': 'Aparência',
   'settings.theme': 'Tema',
@@ -400,6 +418,7 @@ export const ptBR: Messages = {
   'settings.users_text': 'Adicionar pessoas, redefinir senhas',
   'settings.open_banking': 'Credenciais de open banking',
   'settings.open_banking_text': 'Não configuradas: necessárias para conectar um banco',
+  'settings.open_banking_set': 'Configuradas no servidor',
   'settings.to_do': 'A fazer',
   'settings.later': 'Ainda não nesta versão',
   'settings.later_text':

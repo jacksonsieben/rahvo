@@ -357,6 +357,10 @@ export const en = {
   'accounts.empty_title': 'No bank connected',
   'accounts.empty_text':
     'You sign in at your bank and allow Rahvo to read. The permission lasts up to 180 days; Rahvo tells you before it ends.',
+  'accounts.no_credentials':
+    'Banks can’t be connected: this server has no open banking credentials. Everything else works.',
+  'accounts.no_credentials_admin': 'Settings, under This server, says how to add them.',
+  'accounts.no_credentials_ask': 'Ask whoever runs it to add them.',
   'accounts.by_hand_section': 'Kept by hand',
   'accounts.by_hand': 'Add an account by hand',
   'accounts.by_hand_text': 'An account of yours that no bank connection reaches',
@@ -371,6 +375,20 @@ export const en = {
   'accounts.active': 'Active',
   'accounts.expiring': 'Expiring',
   'accounts.expired': 'Expired',
+
+  'open_banking.why':
+    'To read bank accounts, Rahvo needs an application of your own at Enable Banking. The credentials stay on the server: never type them in the app.',
+  'open_banking.set':
+    'This server has its Enable Banking credentials. They stay on the server; the app never sees them.',
+  'open_banking.register':
+    'At enablebanking.com, register an application and download its private key. The redirect address is:',
+  'open_banking.files':
+    'On the server, save the private key and a new master key as two files, and name them in Rahvo’s configuration with the application’s id.',
+  'open_banking.restart':
+    'Start Rahvo again. Its log says whether Enable Banking knows the application.',
+  'open_banking.restricted':
+    'Without a contract, Enable Banking only opens the accounts that you link to the application yourself, in its control panel.',
+  'open_banking.guide': 'The guide, step by step',
 
   'settings.appearance': 'Appearance',
   'settings.theme': 'Theme',
@@ -392,6 +410,7 @@ export const en = {
   'settings.users_text': 'Add people, reset passwords',
   'settings.open_banking': 'Open banking credentials',
   'settings.open_banking_text': 'Not set: needed to connect a bank',
+  'settings.open_banking_set': 'Set on the server',
   'settings.to_do': 'To do',
   'settings.later': 'Not in this version yet',
   'settings.later_text':

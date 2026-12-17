@@ -1,0 +1,10 @@
+{
+  "name": "Rahvo at home",
+  "description": null,
+  "kid": "11111111-2222-4333-8444-555555555555",
+  "environment": "PRODUCTION",
+  "redirect_urls": ["https://rahvo.example.com/api/connections/callback"],
+  "active": true,
+  "countries": ["FI"],
+  "services": ["AIS"]
+}

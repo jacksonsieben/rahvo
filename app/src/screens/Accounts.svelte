@@ -1,12 +1,28 @@
 <!--
   Accounts before any bank. Connecting a bank and adding an account by hand
   come with their own issues: here the buttons show the way but do nothing yet.
+  On a server without open banking credentials, it says that this is why.
 -->
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import type { Api, Me } from '../lib/api/client';
   import { t } from '../lib/i18n/index.svelte';
   import EmptyFigure from '../lib/ui/EmptyFigure.svelte';
   import EmptyState from '../lib/ui/EmptyState.svelte';
   import Icon from '../lib/ui/Icon.svelte';
+
+  let { api, me }: { api: Api; me: Me } = $props();
+
+  /** Whether the server can connect banks; unknown until it answers. */
+  let configured = $state<boolean>();
+
+  onMount(async () => {
+    try {
+      configured = (await api.openBanking()).configured;
+    } catch {
+      // Unknown: the screen says nothing about it.
+    }
+  });
 </script>
 
 <section>
@@ -22,11 +38,26 @@
   <div class="card lattice">
     <EmptyState art="bank" title={t('accounts.empty_title')} text={t('accounts.empty_text')}>
       {#snippet actions()}
-        <button class="btn" type="button" aria-disabled="true" title={t('settings.later')}>
+        <button
+          class="btn"
+          type="button"
+          aria-disabled="true"
+          aria-describedby={configured === false ? 'no-credentials' : undefined}
+          title={configured === false ? undefined : t('settings.later')}
+        >
           <Icon name="plus" />{t('month.connect')}
         </button>
       {/snippet}
     </EmptyState>
+    {#if configured === false}
+      <div class="banner" role="status">
+        <Icon name="info" />
+        <div id="no-credentials">
+          {t('accounts.no_credentials')}
+          {t(me.is_admin ? 'accounts.no_credentials_admin' : 'accounts.no_credentials_ask')}
+        </div>
+      </div>
+    {/if}
   </div>
 </section>
 

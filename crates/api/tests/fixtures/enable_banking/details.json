@@ -1,0 +1,9 @@
+{
+  "account_id": { "iban": "FI2112345600000785" },
+  "name": "Alex Doe",
+  "cash_account_type": "SVGS",
+  "currency": "EUR",
+  "uid": "44444444-4444-4444-8444-444444444444",
+  "identification_hash": "aW52ZW50ZWQtaGFzaC0x",
+  "identification_hashes": ["aW52ZW50ZWQtaGFzaC0x"]
+}
