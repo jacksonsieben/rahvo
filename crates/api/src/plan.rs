@@ -132,7 +132,8 @@ async fn list(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> Result<Json<Vec<api::PlanItem>>, ApiError> {
-    let plan = load(&mut state.pool.acquire().await?, user.id).await?;
+    let mut db = state.pool.acquire().await?;
+    let plan = load(&mut db, user.id).await?;
     Ok(Json(plan.into_iter().map(to_api).collect()))
 }
 
@@ -182,7 +183,8 @@ async fn remove(
     user: CurrentUser,
     PathParam(id): PathParam<Uuid>,
 ) -> Result<StatusCode, ApiError> {
-    must_exist(&mut state.pool.acquire().await?, user.id, id).await?;
+    let mut db = state.pool.acquire().await?;
+    must_exist(&mut db, user.id, id).await?;
     let removed = sqlx::query(
         "DELETE FROM plan_items i WHERE i.id = $1 AND i.user_id = $2
            AND NOT EXISTS (SELECT 1 FROM transaction_plan_items l
@@ -190,7 +192,7 @@ async fn remove(
     )
     .bind(id)
     .bind(user.id)
-    .execute(&state.pool)
+    .execute(&mut *db)
     .await?
     .rows_affected();
     if removed == 0 {
@@ -244,9 +246,9 @@ async fn add_version(
     JsonBody(body): JsonBody<api::PlanItemVersion>,
 ) -> Result<StatusCode, ApiError> {
     let version = checked(body)?;
-    must_exist(&mut state.pool.acquire().await?, user.id, id).await?;
-    let mut connection = state.pool.acquire().await?;
-    save_version(&mut connection, user.id, id, &version).await?;
+    let mut db = state.pool.acquire().await?;
+    must_exist(&mut db, user.id, id).await?;
+    save_version(&mut db, user.id, id, &version).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -307,10 +309,9 @@ async fn skip(
     PathParam((id, day)): PathParam<(Uuid, NaiveDate)>,
     QueryParams(query): QueryParams<Today>,
 ) -> Result<StatusCode, ApiError> {
-    must_exist(&mut state.pool.acquire().await?, user.id, id).await?;
-    let period =
-        month::period_holding(&mut state.pool.acquire().await?, user.id, query.day()?, day).await?;
     let mut tx = state.pool.begin().await?;
+    must_exist(&mut tx, user.id, id).await?;
+    let period = month::period_holding(&mut tx, user.id, query.day()?, day).await?;
     expect_again(&mut tx, user.id, id, &period).await?;
     sqlx::query("INSERT INTO plan_item_skips (plan_item_id, user_id, day) VALUES ($1, $2, $3)")
         .bind(id)
@@ -328,11 +329,10 @@ async fn unskip(
     PathParam((id, day)): PathParam<(Uuid, NaiveDate)>,
     QueryParams(query): QueryParams<Today>,
 ) -> Result<StatusCode, ApiError> {
-    must_exist(&mut state.pool.acquire().await?, user.id, id).await?;
-    let period =
-        month::period_holding(&mut state.pool.acquire().await?, user.id, query.day()?, day).await?;
-    let mut connection = state.pool.acquire().await?;
-    expect_again(&mut connection, user.id, id, &period).await?;
+    let mut db = state.pool.acquire().await?;
+    must_exist(&mut db, user.id, id).await?;
+    let period = month::period_holding(&mut db, user.id, query.day()?, day).await?;
+    expect_again(&mut db, user.id, id, &period).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
