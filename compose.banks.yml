@@ -1,0 +1,21 @@
+# What connecting banks needs, on top of compose.yml (README, "Connect banks").
+# In .env, set RAHVO_ENABLEBANKING_APP_ID and
+#
+#   COMPOSE_FILE=compose.yml:compose.banks.yml
+#
+# The two keys are files in secrets/, which git and the image build leave out.
+services:
+  api:
+    environment:
+      RAHVO_ENABLEBANKING_APP_ID: ${RAHVO_ENABLEBANKING_APP_ID:?set RAHVO_ENABLEBANKING_APP_ID in .env}
+      RAHVO_ENABLEBANKING_KEY_FILE: /run/secrets/enablebanking.pem
+      RAHVO_SECRET_KEY_FILE: /run/secrets/master.key
+    secrets:
+      - enablebanking.pem
+      - master.key
+
+secrets:
+  enablebanking.pem:
+    file: ./secrets/enablebanking.pem
+  master.key:
+    file: ./secrets/master.key

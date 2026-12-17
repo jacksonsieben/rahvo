@@ -1,3 +1,6 @@
 /target/
 /.cargo-home/
 .env
+# Keys of a server (README, "Connect banks" and "Back up").
+secrets/
+*.pem

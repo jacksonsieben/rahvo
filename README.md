@@ -50,6 +50,7 @@ linux/amd64; it is never built on the server. The package is public:
 | `RAHVO_GOOGLE_CLIENT_ID`, `RAHVO_GOOGLE_CLIENT_SECRET` | [Sign in with Google](#sign-in-with-a-provider) |
 | `RAHVO_GITHUB_CLIENT_ID`, `RAHVO_GITHUB_CLIENT_SECRET` | Sign in with GitHub |
 | `RAHVO_OIDC_ISSUER`, `RAHVO_OIDC_CLIENT_ID`, `RAHVO_OIDC_CLIENT_SECRET`, `RAHVO_OIDC_NAME` | Sign in with any OpenID Connect provider; the name is for the button |
+| `RAHVO_ENABLEBANKING_APP_ID`, `RAHVO_ENABLEBANKING_KEY_FILE`, `RAHVO_SECRET_KEY_FILE` | [Connect banks](#connect-banks): all three, or none |
 | `RAHVO_PUBLIC_URL` | The address people open Rahvo at. Only needed when the reverse proxy doesn't pass on `Host` and `X-Forwarded-Proto` |
 | `RUST_LOG` | Default `info` |
 
@@ -81,6 +82,121 @@ their email. An OpenID Connect provider must send `email_verified: true` and hav
 a certificate of a public authority. The Android and desktop apps don't offer
 providers yet.
 
+### Connect banks
+
+Rahvo reads bank accounts through [Enable Banking](https://enablebanking.com),
+as an application of your own. Without one, Rahvo works in **restricted mode**:
+no bank can be connected, the app says why, and everything else works.
+(Connecting a bank from the app comes in a later version; this is what the
+server needs for it.)
+
+1. Register an application in Enable Banking's control panel, with the redirect
+   address `https://<domain>/api/connections/callback`, and download its private
+   key.
+2. Next to `compose.yml`, save that key and a new master key:
+
+   ```sh
+   mkdir -p secrets && chmod 700 secrets
+   mv <downloaded key>.pem secrets/enablebanking.pem
+   openssl rand -base64 32 > secrets/master.key
+   chmod 644 secrets/enablebanking.pem secrets/master.key
+   ```
+
+   The container runs as its own user, so it must be able to read both files;
+   the closed folder keeps other users of the server out.
+3. In `.env`, set `RAHVO_ENABLEBANKING_APP_ID` to the application's id and
+   uncomment `COMPOSE_FILE`.
+4. `docker compose up -d`. The log says whether Enable Banking knows the
+   application.
+
+**Without a contract with Enable Banking**, a production application only reaches
+accounts that you linked to it yourself: in the control panel, open the
+application and link each bank account there first. Then connect the same bank in
+Rahvo. An account you didn't link is refused, and so is anybody else's.
+
+The private key and the master key are only read from files, kept in memory, and
+never stored in the database, logged or sent to the app.
+
+**The master key** encrypts the key in the database that encrypts what opens your
+bank connections. Keep a copy of both files away from the server and away from
+the backups of the database.
+
+```sh
+# A new master key
+openssl rand -base64 32 > secrets/master.new.key
+chmod 644 secrets/master.new.key
+docker compose stop api
+docker compose run --rm -v ./secrets/master.new.key:/run/secrets/new:ro \
+  api rotate-master-key /run/secrets/new
+mv secrets/master.new.key secrets/master.key
+docker compose up -d
+
+# Encrypt every bank connection again with a new key
+docker compose run --rm api rotate-data-key
+
+# The master key is lost: make a new one, then
+docker compose run --rm api forget-data-key
+docker compose up -d
+```
+
+After `forget-data-key` every bank has to be connected again. No account or
+transaction is lost.
+
+### Back up
+
+Backups are encrypted to a key pair that you make **away from the server**: the
+server only has the public key, so whoever takes the server can't read them. The
+encryption is hybrid (X-Wing: X25519 with ML-KEM-768), so a backup copied today
+stays closed to a future quantum computer.
+
+```sh
+# On your own computer, once. Keep rahvo-backup.key safe: without it no backup opens.
+(umask 077; docker run --rm ghcr.io/jacksonsieben/rahvo:latest backup-keygen > rahvo-backup.key)
+grep -o 'rahvo-backup-public-1:.*' rahvo-backup.key > rahvo-backup.pub
+
+# On the server, with rahvo-backup.pub next to compose.yml. Run it in bash:
+# pipefail makes it fail when the dump does.
+set -o pipefail
+docker compose exec -T postgres pg_dump -U rahvo -Fc rahvo \
+  | docker compose run --rm --no-deps -T -v ./rahvo-backup.pub:/backup.pub:ro \
+      api backup-encrypt /backup.pub > rahvo.backup
+```
+
+To restore, decrypt on your own computer. Use the result only if the command ends
+without an error: a backup that was changed or cut short fails at that point.
+
+```sh
+docker run --rm -i --user "$(id -u)" -v ./rahvo-backup.key:/backup.key:ro \
+  ghcr.io/jacksonsieben/rahvo:latest backup-decrypt /backup.key \
+  < rahvo.backup > rahvo.dump
+
+# On the new server, before its first start
+docker compose up -d --wait postgres
+docker compose exec -T postgres pg_restore -U rahvo -d rahvo < rahvo.dump
+docker compose up -d
+```
+
+Then delete `rahvo.dump`: it is not encrypted. The backup doesn't have
+`secrets/` or `.env`.
+
+### Post-quantum TLS
+
+Rahvo calls Enable Banking and the sign-in providers with the hybrid key exchange
+X25519MLKEM768 when they support it, and X25519 otherwise. Between your devices
+and Rahvo, TLS is your reverse proxy's:
+
+| Proxy | |
+|---|---|
+| Caddy | On by default since 2.10 |
+| Traefik | On by default when built with Go 1.24 or later, unless `curvePreferences` is set |
+| nginx | With OpenSSL 3.5 or later: `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` |
+
+With OpenSSL 3.5 or later, this connects only if it works:
+
+```sh
+openssl s_client -connect <domain>:443 -groups X25519MLKEM768 </dev/null
+```
+
 ### Preview
 
 The Dockerfile's `preview` target is a whole Rahvo in one container: Postgres,
@@ -101,6 +217,7 @@ docker run --rm -p 127.0.0.1:8080:8080 rahvo:preview
 
 | Method | Path | Answer |
 |---|---|---|
+| `GET` | `/api/open-banking` | Signed in. `200 {"configured": false}`: whether this server can connect banks |
 | `GET` | `/api/oauth/<provider>/start`, `…/callback` | `303`: pages the browser opens to sign in with a provider |
 | `GET` | `/health` | `200 {"status":"ok"}` when the database is reachable, else `503` |
 
