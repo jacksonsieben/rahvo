@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { Api, type Me, type SignInProvider } from './lib/api/client';
@@ -29,6 +29,8 @@ function server(
     signUpOpen?: boolean;
     providers?: SignInProvider[];
     version?: string;
+    /** Whether the server can connect banks. */
+    openBanking?: boolean;
   } = {},
 ) {
   let me = state.me ?? null;
@@ -52,6 +54,10 @@ function server(
       case 'GET /api/month':
         return me
           ? Response.json({ today: '2026-12-14', currency: 'EUR', month: null })
+          : error(401, 'unauthorized');
+      case 'GET /api/open-banking':
+        return me
+          ? Response.json({ configured: state.openBanking ?? false })
           : error(401, 'unauthorized');
       case 'PATCH /api/me':
         if (!body?.['name']?.trim()) return error(422, 'name_missing');
@@ -362,9 +368,47 @@ describe('signed in', () => {
     await fireEvent.click(await screen.findByRole('button', { name: /^Signed-in devices/ }));
     const sheet = screen.getByRole('dialog', { name: 'Signed-in devices' });
     expect(within(sheet).getByRole('status')).toHaveTextContent('This comes in a later version');
-    await fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
-    await fireEvent.click(screen.getByRole('button', { name: /^Open banking credentials/ }));
-    expect(screen.getByRole('dialog', { name: 'Open banking credentials' })).toBeInTheDocument();
+  });
+
+  it('a server without open banking credentials says why no bank connects, and how to', async () => {
+    const { api } = server({ me: ALEX });
+    open('/accounts');
+    render(App, { api, today: TODAY });
+    expect(
+      await screen.findByText(/this server has no open banking credentials/),
+    ).toHaveTextContent('Settings, under This server, says how to add them.');
+    expect(screen.getByRole('button', { name: 'Connect a bank' })).toHaveAccessibleDescription(
+      /^Banks can’t be connected/,
+    );
+
+    open('/settings');
+    const row = await screen.findByRole('button', { name: /^Open banking credentials/ });
+    await waitFor(() => expect(row).toHaveTextContent('To do'));
+    await fireEvent.click(row);
+    const sheet = screen.getByRole('dialog', { name: 'Open banking credentials' });
+    expect(sheet).toHaveTextContent(`https://${location.host}/api/connections/callback`);
+  });
+
+  it('someone who is not the admin is told whom to ask for them', async () => {
+    const { api } = server({ me: { ...ALEX, is_admin: false } });
+    open('/accounts');
+    render(App, { api, today: TODAY });
+    expect(await screen.findByText(/no open banking credentials/)).toHaveTextContent(
+      'Ask whoever runs it to add them.',
+    );
+  });
+
+  it('a server with open banking credentials says they are set', async () => {
+    const { api } = server({ me: ALEX, openBanking: true });
+    open('/settings');
+    render(App, { api, today: TODAY });
+    const row = await screen.findByRole('button', { name: /^Open banking credentials/ });
+    await waitFor(() => expect(row).toHaveTextContent('Set on the server'));
+    expect(row).not.toHaveTextContent('To do');
+
+    open('/accounts');
+    expect(await screen.findByRole('heading', { name: 'No bank connected' })).toBeInTheDocument();
+    expect(screen.queryByText(/no open banking credentials/)).not.toBeInTheDocument();
   });
 
   it('someone who is not the admin sees no server settings', async () => {

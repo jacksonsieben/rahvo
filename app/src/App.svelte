@@ -280,7 +280,7 @@
     {:else if place === 'review'}
       <Review />
     {:else if place === 'accounts'}
-      <Accounts />
+      <Accounts {api} {me} />
     {:else if place === 'account'}
       <Account {api} {me} onChanged={(next) => (me = next)} onSignOut={signOut} />
     {:else}

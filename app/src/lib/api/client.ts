@@ -9,6 +9,7 @@ import type { Month } from './generated/Month';
 import type { MonthItem } from './generated/MonthItem';
 import type { MonthTransaction } from './generated/MonthTransaction';
 import type { MonthView } from './generated/MonthView';
+import type { OpenBankingStatus } from './generated/OpenBankingStatus';
 import type { PeriodStartRequest } from './generated/PeriodStartRequest';
 import type { PlanItemLinkRequest } from './generated/PlanItemLinkRequest';
 import type { PasswordChange } from './generated/PasswordChange';
@@ -23,6 +24,7 @@ import type { TokenStore } from '../server';
 export type {
   Health,
   Me,
+  OpenBankingStatus,
   PasswordChange,
   ProfileUpdate,
   SetupRequest,
@@ -194,6 +196,11 @@ export class Api {
   async linkPlanItem(transactionId: string, planItemId: string): Promise<void> {
     const body: PlanItemLinkRequest = { plan_item_id: planItemId };
     await this.send('PUT', `/api/transactions/${transactionId}/plan-item`, body);
+  }
+
+  /** Whether this server can connect banks. */
+  openBanking(): Promise<OpenBankingStatus> {
+    return this.json('GET', '/api/open-banking');
   }
 
   updateProfile(body: ProfileUpdate): Promise<Me> {
