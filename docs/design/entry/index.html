@@ -1072,6 +1072,21 @@ fieldset.en-set legend { padding: 0; }
   .en-sheet .en-acts { margin-left: calc(-1 * var(--s-5)); margin-right: calc(-1 * var(--s-5)); padding-left: var(--s-5); padding-right: var(--s-5); }
 }
 
+/* Accounts: one column, and the form in a modal that floats over the list at
+ * every size, the phone included (the other forms are a bottom sheet there) */
+body[data-view="accounts"] .mo { grid-template-columns: minmax(0, 720px); }
+body[data-view="accounts"] .mo-aside { display: none; }
+body[data-view="accounts"] .sheet__panel { border: 1px solid var(--line); }
+@media (max-width: 719px) {
+  body[data-view="accounts"] .sheet__panel {
+    left: 50%; top: 50%; bottom: auto; transform: translate(-50%, -50%); width: calc(100% - 2 * var(--s-4));
+    max-height: calc(100dvh - 2 * var(--s-5)); padding-top: var(--s-4);
+  }
+  body[data-view="accounts"] .sheet__grip { display: none; }
+  body[data-view="accounts"] .en-acts { padding-bottom: var(--s-3); }
+}
+@media (min-width: 1100px) { body[data-view="accounts"] .sheet__panel { left: calc(50% + var(--en-nav) / 2); } .en-open .mock { display: none; } }
+
 /* -------------------------------------------------------------- detail */
 .en-fields { margin-bottom: 0; border-top: 1px solid var(--line); }
 .en-fields div { display: flex; justify-content: space-between; gap: var(--s-4); padding: 11px 0; border-bottom: 1px solid var(--line); }
@@ -1115,6 +1130,9 @@ fieldset.en-set legend { padding: 0; }
 .en-state p { color: var(--ink-2); font-size: var(--t-sm); }
 .en-state nav { display: flex; gap: var(--s-4); margin-top: var(--s-2); }
 .en-state nav a { display: inline-flex; align-items: center; min-height: 40px; color: var(--ink); font: 600 12px/1 var(--font-mono); }
+
+/* Three choices fit on one line in the phone's modal */
+@media (max-width: 719px) { body[data-view="accounts"] .seg span { padding: 0 8px; justify-content: center; text-align: center; letter-spacing: .04em; white-space: nowrap; } }
 </style>
 <script>/* ../shell/assets/dotmatrix.js */
 /*
@@ -1747,7 +1765,7 @@ fieldset.en-set legend { padding: 0; }
     <span data-logo="lg"></span>
     <h1 style="margin-top: 24px">By hand: transactions and the plan</h1>
     <p class="lead">Mockups for issue #26: write, edit and delete a transaction, and the fixed and variable items of the month's plan. On phone and desktop, in English and Brazilian Portuguese. No app code.</p>
-    <p class="small muted" style="margin-top: 12px">The pages work: add, change, delete and undo, and the figures follow, with the rules of spec 04 and the December of the approved month. A reload starts over. Open a page on a wide window for the desktop layout. The pill on each page switches the theme, the notes and the language; on a phone it hides while a form is open.</p>
+    <p class="small muted" style="margin-top: 12px">The pages work: add, change, delete and undo, and the figures follow, with the rules of spec 04 and the December of the approved month. A reload starts over. Open a page on a wide window for the desktop layout. The pill on each page switches the theme, the notes and the language; it hides while a sheet or a modal is open.</p>
   </header>
 
   <section>
@@ -1770,7 +1788,7 @@ fieldset.en-set legend { padding: 0; }
     <p class="small muted" style="margin-bottom: 12px">Added to the issue: without an account kept by hand there is nowhere to write a transaction.</p>
     <div class="mo-states">
       <div class="en-state"><b>The accounts</b><p>Bank connections, then the list of accounts kept by hand. The button to add one is at the top right.</p><nav><a href="accounts.html?lang=en">English</a><a href="accounts.html?lang=pt">Português</a></nav></div>
-      <div class="en-state"><b>New account by hand</b><p>The form the button opens. The new account joins the list.</p><nav><a href="account.html?lang=en">English</a><a href="account.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>New account by hand</b><p>The button opens the form in a modal that floats over the list. The new account joins the list.</p><nav><a href="account.html?lang=en">English</a><a href="account.html?lang=pt">Português</a></nav></div>
       <div class="en-state"><b>None kept by hand yet</b><p>The list says what such an account is for.</p><nav><a href="accounts-empty.html?lang=en">English</a><a href="accounts-empty.html?lang=pt">Português</a></nav></div>
     </div>
   </section>
@@ -1790,11 +1808,11 @@ fieldset.en-set legend { padding: 0; }
   <section>
     <h2>What is decided here</h2>
     <ul class="mo-q">
-      <li><b>One pattern for every form.</b> Phone: a bottom sheet, with the buttons always in reach. Tablet: the same sheet as a centred dialog. Desktop: the panel beside the list, as in the month.</li>
+      <li><b>One pattern for the forms of transactions and the plan.</b> Phone: a bottom sheet, with the buttons always in reach. Tablet: the same sheet as a centred dialog. Desktop: the panel beside the list, as in the month.</li>
       <li><b>The form says what it changes.</b> While you type, it shows the envelope and Free now before and after. A purchase inside an envelope leaves Free now as it is, and the form says why.</li>
       <li><b>Money out or in is a choice, not a sign.</b> The amount is always typed as a positive number, with a comma or a point. It starts on money out.</li>
       <li><b>Edit, as the person sees it.</b> Spec 02 says a transaction is never edited: it is voided and written again. The screen says Edit and Delete, and the history shows each change. Nothing is lost.</li>
-      <li><b>Accounts: add at the top right.</b> The button is where “+” is on Transactions. “Kept by hand” is only the list of those accounts.</li>
+      <li><b>Accounts: add at the top right.</b> The button is where “+” is on Transactions. It opens the form in a modal that floats over the list, on phone and desktop. “Kept by hand” is only the list of those accounts.</li>
       <li><b>Only accounts kept by hand.</b> Synced accounts aren't offered. A transaction from the bank explains why it can't be edited, and offers Ignore.</li>
       <li><b>A withdrawal isn't income.</b> Both directions offer “another account of mine”, so cash taken from the bank doesn't count twice.</li>
       <li><b>Only days that have come.</b> What is still to come belongs in the plan.</li>

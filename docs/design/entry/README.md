@@ -26,7 +26,7 @@ have their own design, the form has one field, the envelope or plan item.
 | `imported.html` | A transaction from the bank: no edit or delete |
 | `no-account.html` | No account kept by hand yet: no "+" |
 | `accounts.html` | The accounts: bank connections, and the list of those kept by hand (an addition to the issue) |
-| `account.html` | New account by hand |
+| `account.html` | New account by hand, in a modal over the list |
 | `accounts-empty.html` | No account kept by hand yet |
 | `plan.html` | The plan of the month |
 | `plan-new.html` | New plan item |
@@ -37,7 +37,8 @@ have their own design, the form has one field, the envelope or plan item.
 
 `?lang=en` or `?lang=pt` picks the language, `?t=light` or `?t=dark` the
 theme. Under 720 px a form opens in a bottom sheet, from 1100 px in the panel
-beside the list. What you change works until the page reloads.
+beside the list. The form for a new account is a modal that floats over the
+list at every size. What you change works until the page reloads.
 
 Every page is self-contained (CSS and JS inlined). The sources are in
 `design-src/entry/`, on top of those of the shell and the month; after changing

@@ -21,6 +21,8 @@
 
   var view, start, main, aside, sheet, ui = { mode: null }, query = "", showGone = false, undo = null, made = [];
   var wide = window.matchMedia("(min-width: 1100px)");
+  /* The panel beside the list. Accounts has none: its form is always a modal */
+  function beside() { return wide.matches && view !== "accounts"; }
   /* A server with no account kept by hand: nothing can be written by hand yet */
   function noHand() { return start === "no-account" || start === "accounts-empty"; }
 
@@ -310,7 +312,6 @@
   var PANELS = { "new-tx": txForm, "edit-tx": txForm, "tx": txDetail, "delete-tx": txDelete, "new-item": itemForm, "edit-item": itemForm, "delete-item": itemDelete, "new-account": accountForm };
   function idle() {
     if (view === "plan") return planSum(now());
-    if (view === "accounts") return '<p class="small muted">' + t("The form for a new account opens here.", "O formulário de uma conta nova abre aqui.") + "</p>";
     if (noHand()) return '<p class="small muted">' + t("Choose a transaction to see it here.", "Escolha uma transação para vê-la aqui.") + "</p>";
     return '<p class="overline">' + t("Free now", "Livre agora") + '</p><p class="mo-detail__fig amount">' + eur(now().free) + '</p><p class="mo-detail__why" style="margin:0">' +
       t("Choose a transaction to see it here, or write one by hand.", "Escolha uma transação para vê-la aqui, ou lance uma à mão.") + "</p>";
@@ -319,14 +320,17 @@
     var el = document.getElementById("fx");
     if (el) el.innerHTML = ui.mode.indexOf("item") > -1 ? fxItem() : fxTx();
   }
-  function box() { return wide.matches ? aside : sheet.querySelector(".mo-sheet-body"); }
+  function box() { return beside() ? aside : sheet.querySelector(".mo-sheet-body"); }
   function draw(focus) {
-    var open = !!ui.mode && !wide.matches;
+    var open = !!ui.mode && !beside(), closed = !open && document.documentElement.classList.contains("en-open");
     main.innerHTML = view === "plan" ? planHTML() : view === "accounts" ? accountsHTML() : transactionsHTML();
-    aside.innerHTML = !wide.matches ? "" : ui.mode ? PANELS[ui.mode]() : '<div class="en-pad">' + idle() + "</div>";
+    aside.innerHTML = !beside() ? "" : ui.mode ? PANELS[ui.mode]() : '<div class="en-pad">' + idle() + "</div>";
     sheet.querySelector(".mo-sheet-body").innerHTML = open ? PANELS[ui.mode]() : "";
     sheet.classList.toggle("is-open", open);
     document.documentElement.classList.toggle("en-open", open);
+    document.querySelector(".app").inert = open;
+    // A closed modal gives the focus back to the button that opened it
+    if (closed && view === "accounts") setTimeout(function () { document.querySelectorAll(".en-add button").forEach(function (b) { b.focus(); }); });
     if (ui.mode) drawFx();
     if (!focus || !ui.mode) return;
     var f = focus === "error" ? box().querySelector(".input--error") : focus === "field" ? box().querySelector(".input") : box().querySelector("[data-do='close']");
@@ -486,7 +490,7 @@
       t("A change applies from a month on. Closed months keep the plan they had, so their figures don't move.", "Uma mudança vale a partir de um mês. Os meses fechados mantêm o plano que tinham, então seus números não mudam."),
       t("Skip this month is for a fixed item that doesn't come once; Delete is for one that won't come any more.", "Pular neste mês é para um item fixo que não vem uma vez; Apagar é para o que não vem mais.")],
     accounts: [
-      t("Adding an account by hand sits at the top right, where “+” is on Transactions: an icon on the phone, a button with words from 720 px. “Kept by hand” is only the list of those accounts.", "Adicionar uma conta à mão fica em cima à direita, no lugar do “+” de Transações: um ícone no celular, um botão com texto a partir de 720 px. “Mantidas à mão” é só a lista dessas contas."),
+      t("Adding an account by hand sits at the top right, where “+” is on Transactions: an icon on the phone, a button with words from 720 px. It opens the form in a modal that floats over the list, at every size. “Kept by hand” is only the list of those accounts.", "Adicionar uma conta à mão fica em cima à direita, no lugar do “+” de Transações: um ícone no celular, um botão com texto a partir de 720 px. Ele abre o formulário num modal que flutua sobre a lista, em todos os tamanhos. “Mantidas à mão” é só a lista dessas contas."),
       t("An addition to the issue: without an account kept by hand there is nowhere to write a transaction, and no form to create one was designed.", "Um acréscimo à issue: sem uma conta mantida à mão não há onde lançar uma transação, e não havia formulário desenhado para criar uma.")]
   };
   function frame() {
