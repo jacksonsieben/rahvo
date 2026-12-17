@@ -8,11 +8,17 @@ fixed and variable items of the month's plan. They follow
 Design only: no app code.
 
 Open [`index.html`](index.html) in a browser. It links to every state in
-English and in Brazilian Portuguese, and lists the decisions and the open
-questions.
+English and in Brazilian Portuguese, and lists the decisions, with the
+operator's answers. No question is left open.
 
 Follow-up: categories will exist, for traceability and statistics. Until they
 have their own design, the form has one field, the envelope or plan item.
+
+Follow-up: adding and changing savings in the plan, with this same form, in the
+next issue. Expected money comes later.
+
+A new account asks, optionally, how much is in it today; the API needs that
+field.
 
 | Page | State |
 |---|---|

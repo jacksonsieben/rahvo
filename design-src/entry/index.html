@@ -77,28 +77,16 @@
 
   <section>
     <h2>Answered by the operator</h2>
-    <p class="small muted" style="margin-bottom: 12px">Review of PR #31, 16 December 2026.</p>
+    <p class="small muted" style="margin-bottom: 12px">Review of PR #31, December 2026. No question is left open.</p>
     <ul class="mo-q">
       <li><b>Category and envelope: one field, for now.</b> The form asks only for the envelope or plan item. <b>Follow-up: categories will exist.</b> Knowing where and on what money is spent is core to Rahvo (traceability and auditability), and categories feed the statistics. Spec 01 already describes them; they need their own issue and design, which also decides how this form gets them.</li>
       <li><b>By hand on a synced account: never.</b> A synced account is always automatic.</li>
       <li><b>A change for this month only: not in the first version.</b> A change applies from a month on; a fixed item can be skipped.</li>
       <li><b>An item doesn't change between fixed and variable.</b> Delete it and add the other.</li>
       <li><b>No “+” on the month.</b> It is only on Transactions for now.</li>
+      <li><b>Savings in the plan: yes, in the next issue.</b> You will add and change a line like “Saving €300” with this same form. Until then the plan shows it but can't edit it. Expected money, like a €200 refund in January, is left for later: it changes no figure until it arrives.</li>
+      <li><b>How much is in a new account: asked, and optional.</b> The form has “How much is in it today?”. With €50 typed, a €10 lunch leaves €40; left empty, the account shows no balance. Spec 02 already allows this; the API needs the field.</li>
     </ul>
-  </section>
-
-  <section>
-    <h2>Open questions</h2>
-    <ol class="mo-q">
-      <li><b>Should you be able to add and change savings in the plan?</b>
-        <p>Example: you decide to put €300 aside every month. The plan shows “Saving €300” and takes it out of what is free to spend, but these mockups have no form to create that line or make it €350. They only have forms for fixed items (rent) and variable ones (groceries). The same goes for money you expect to receive, like a €200 refund in January.</p>
-        <p><b>Recommendation:</b> yes for savings, with this same form, in the next issue. Leave expected money for later: it changes no figure until it arrives.</p>
-        <p lang="pt-BR" class="muted"><b>Em português:</b> você decide guardar € 300 por mês. O plano mostra “Poupança € 300” e desconta do livre para gastar, mas estes mockups não têm formulário para criar essa linha nem para mudá-la para € 350. O mesmo vale para dinheiro que você espera receber, como um reembolso de € 200 em janeiro. <b>Recomendação:</b> sim para a poupança, com este mesmo formulário, na próxima issue. O dinheiro esperado fica para depois: ele não muda nenhum número até chegar.</p></li>
-      <li><b>When you create an account by hand, should Rahvo ask how much is in it today?</b>
-        <p>Example: you create “Wallet” with €50 in it, then write a €10 lunch. If Rahvo asked, it can say “€40 left”. If it didn't, it knows about the lunch but not how much you have. Free now is the same either way.</p>
-        <p><b>Recommendation:</b> yes, as an optional field, “How much is in it today?”. Left empty, the account shows no balance. Spec 02 already allows this; the API would need the field.</p>
-        <p lang="pt-BR" class="muted"><b>Em português:</b> você cria a conta “Carteira” com € 50 dentro e depois lança um almoço de € 10. Se o Rahvo perguntou o valor, ele pode dizer “restam € 40”. Se não perguntou, ele sabe do almoço, mas não quanto você tem. O livre agora é o mesmo nos dois casos. <b>Recomendação:</b> sim, como campo opcional, “Quanto tem nela hoje?”. Se ficar vazio, a conta não mostra saldo. A spec 02 já permite isso; a API precisaria do campo.</p></li>
-    </ol>
   </section>
 
   <section>

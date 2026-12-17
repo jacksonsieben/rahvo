@@ -188,7 +188,7 @@
       (hand.length ? hand.map(function (a) {
         var l = TXS.filter(function (x) { return x.acc === a.id && !x.gone; }), last = l.reduce(function (m, x) { return x.date > m ? x.date : m; }, "");
         return line(mark("square"), esc(a.name), l.length ? l.length + (l.length === 1 ? t(" transaction", " transação") : t(" transactions", " transações")) + " · " + t("last on ", "última em ") + day(last) : t("No transactions yet", "Nenhuma transação ainda"),
-          l.length ? "" : '<a class="mo-act" href="new.html">' + t("Write one", "Lançar uma") + "</a>");
+          (a.balance == null ? "" : '<span class="num d-block">' + new Intl.NumberFormat(t("en", "pt-BR"), { style: "currency", currency: a.cur }).format(a.balance / 100) + "</span>") + (l.length ? "" : '<a class="mo-act" href="new.html">' + t("Write one", "Lançar uma") + "</a>"));
       }).join("") : '<li class="lrow"><span class="lrow__body en-foot">' + t("None yet. Add one for what no bank connection reaches: cash, a meal card.", "Nenhuma ainda. Adicione uma para o que nenhuma conexão alcança: dinheiro, vale-refeição.") + "</span></li>") + "</ul></div></section>";
   }
 
@@ -303,7 +303,8 @@
     return '<form class="en-form" novalidate>' + head(t("Kept by hand", "Mantida à mão"), t("New account", "Nova conta")) +
       field("name", t("Name", "Nome"), input("name", d.name, e.name, ' maxlength="80" autocomplete="off" placeholder="' + t("Wallet", "Carteira") + '"'), "", e.name) +
       seg("kind", d.kind, [["checking", t("Everyday", "Dia a dia")], ["savings", t("Savings", "Poupança")], ["investment", t("Invested", "Investida")]], t("Type", "Tipo")) +
-      field("cur", t("Currency", "Moeda"), select("cur", "", "<option>EUR · €</option><option>BRL · R$</option><option>USD · US$</option>"), t("It can't change later.", "Não muda depois.")) +
+      field("cur", t("Currency", "Moeda"), select("cur", "", option(d.cur, "EUR", "EUR · €") + option(d.cur, "BRL", "BRL · R$") + option(d.cur, "USD", "USD · US$")), t("It can't change later.", "Não muda depois.")) +
+      field("balance", t("How much is in it today?", "Quanto tem nela hoje?"), input("balance", d.balance, e.balance, ' inputmode="decimal" autocomplete="off" placeholder="' + typed(5000) + '"', true), t("Optional. Left empty, the account shows no balance.", "Opcional. Se ficar vazio, a conta não mostra saldo."), e.balance) +
       '<div class="banner">' + window.rahvoIcon("info") + "<span>" + t("If your bank can be connected, connect it instead: its transactions then come on their own.", "Se o seu banco pode ser conectado, conecte-o: assim as transações chegam sozinhas.") + "</span></div>" +
       acts(btn("submit", t("Add account", "Adicionar conta"))) + "</form>";
   }
@@ -352,7 +353,7 @@
     if (mode === "new-item") d = { kind: "fixed", name: "", amount: "", due: "", when: "now" };
     if (mode === "edit-item") { i = item(id); d = { kind: i.kind, name: i.name, amount: typed(i.amount), due: i.due ? String(i.due) : "", when: i.later ? "next" : "now" }; }
     if (mode === "delete-item") d = { when: (now().by[id] || {}).n ? "next" : "now" };
-    if (mode === "new-account") d = { name: "", kind: "checking" };
+    if (mode === "new-account") d = { name: "", kind: "checking", cur: "EUR", balance: "" };
     if (over) Object.assign(d, over);
     ui = { mode: mode, id: id || null, d: d, was: JSON.stringify(d) };
   }
@@ -372,6 +373,7 @@
     if (isTx && d.date > TODAY) e.date = t("Choose a day that has come.", "Escolha um dia que já chegou.");
     if (isItem && d.kind === "fixed" && d.due !== "" && !(/^\d+$/.test(d.due) && +d.due >= 1 && +d.due <= 31)) e.due = t("A day from 1 to 31, or leave it empty.", "Um dia de 1 a 31, ou deixe vazio.");
     if (isItem && ITEMS.some(function (i) { return i.id !== ui.id && i.name.toLowerCase() === d.name.trim().toLowerCase(); })) e.name = t("The plan already has an item with this name.", "O plano já tem um item com este nome.");
+    if (ui.mode === "new-account" && d.balance.trim() && parse(d.balance) === null) e.balance = t("Only numbers, like 50.00, or leave it empty.", "Só números, como 50,00, ou deixe vazio.");
     ui.err = Object.keys(e).length ? e : null;
     return !ui.err;
   }
@@ -404,7 +406,7 @@
       toast(t("Saved.", "Salva.") + free(), back);
       open("tx", y.id);
     } else if (ui.mode === "new-account") {
-      made = made.concat([{ id: "a" + (++ids), name: d.name }]);
+      made = made.concat([{ id: "a" + (++ids), name: d.name, cur: d.cur, balance: d.balance.trim() ? parse(d.balance) : null }]);
       toast(t("Account added.", "Conta adicionada."));
       shut();
     } else {
@@ -491,6 +493,7 @@
       t("Skip this month is for a fixed item that doesn't come once; Delete is for one that won't come any more.", "Pular neste mês é para um item fixo que não vem uma vez; Apagar é para o que não vem mais.")],
     accounts: [
       t("Adding an account by hand sits at the top right, where “+” is on Transactions: an icon on the phone, a button with words from 720 px. It opens the form in a modal that floats over the list, at every size. “Kept by hand” is only the list of those accounts.", "Adicionar uma conta à mão fica em cima à direita, no lugar do “+” de Transações: um ícone no celular, um botão com texto a partir de 720 px. Ele abre o formulário num modal que flutua sobre a lista, em todos os tamanhos. “Mantidas à mão” é só a lista dessas contas."),
+      t("“How much is in it today?” is optional. With it, the account shows a balance, and what you write by hand moves it. Without it, the account shows no balance.", "“Quanto tem nela hoje?” é opcional. Com ele, a conta mostra um saldo, e o que você lança à mão o atualiza. Sem ele, a conta não mostra saldo."),
       t("An addition to the issue: without an account kept by hand there is nowhere to write a transaction, and no form to create one was designed.", "Um acréscimo à issue: sem uma conta mantida à mão não há onde lançar uma transação, e não havia formulário desenhado para criar uma.")]
   };
   function frame() {
