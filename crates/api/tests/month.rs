@@ -519,12 +519,19 @@ async fn no_one_reaches_another_users_money(pool: PgPool) {
     let account = alex.account("EUR").await;
     let salary = alex.salaries(&account).await;
     let phone = alex.plan("fixed", "Phone", 2_500, Some(5)).await;
+    let voided = alex.book(&account, "2026-12-01", -700, "Kiosk").await;
+    alex.delete(&format!("/api/transactions/{voided}")).await;
 
     assert_eq!(
         rui.get(&format!("/api/month?{TODAY}")).await["month"],
         Value::Null
     );
-    for path in ["/api/accounts", "/api/transactions", "/api/plan-items"] {
+    for path in [
+        "/api/accounts",
+        "/api/transactions",
+        "/api/transactions?deleted=true",
+        "/api/plan-items",
+    ] {
         assert_eq!(rui.get(path).await, json!([]), "{path}");
     }
 
@@ -547,6 +554,40 @@ async fn no_one_reaches_another_users_money(pool: PgPool) {
             Some(booking(&own_account, Some(&phone))),
         ),
         (Method::DELETE, format!("/api/transactions/{salary}"), None),
+        (
+            Method::PUT,
+            format!("/api/transactions/{salary}"),
+            Some(booking(&own_account, None)),
+        ),
+        (
+            Method::PUT,
+            format!("/api/transactions/{own_tx}"),
+            Some(booking(&account, None)),
+        ),
+        (
+            Method::POST,
+            format!("/api/transactions/{voided}/restore"),
+            None,
+        ),
+        (
+            Method::GET,
+            format!("/api/transactions/{salary}/history"),
+            None,
+        ),
+        (Method::DELETE, format!("/api/plan-items/{phone}"), None),
+        (
+            Method::PUT,
+            format!("/api/plan-items/{phone}/versions"),
+            Some(json!({ "versions": [
+                { "applies_from": "2026-12-01", "name": "x", "amount_minor": 1,
+                  "due_day": null, "active": false },
+            ] })),
+        ),
+        (
+            Method::POST,
+            format!("/api/month/preview?{TODAY}"),
+            Some(json!({ "change": "delete_transaction", "id": salary })),
+        ),
         (
             Method::PUT,
             format!("/api/transactions/{salary}/flow"),
@@ -597,6 +638,266 @@ async fn no_one_reaches_another_users_money(pool: PgPool) {
     assert_eq!(alex.month().await["items"][0]["name"], "Phone");
 }
 
+/// A transaction as the app writes one.
+fn by_hand(account: &str, amount_minor: i64, what: &str) -> Value {
+    json!({ "account_id": account, "booked_on": "2026-12-10", "amount_minor": amount_minor,
+            "description": what, "counterparty_name": null, "plan_item_id": null, "flow": null })
+}
+
+/// What happened to a transaction, as `kind amount`.
+async fn story(user: &User<'_>, id: &str) -> Vec<String> {
+    let history = user.get(&format!("/api/transactions/{id}/history")).await;
+    let events = history.as_array().unwrap();
+    events
+        .iter()
+        .map(|event| {
+            let amount = &event["transaction"]["amount_minor"];
+            format!("{} {amount}", event["kind"].as_str().unwrap())
+        })
+        .collect()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn one_written_by_hand_is_edited_deleted_and_brought_back(pool: PgPool) {
+    let app = server(pool);
+    let (alex, _) = two_users(&app).await;
+    let account = alex.account("EUR").await;
+    let food = alex.plan("variable", "Groceries", 40_000, None).await;
+    let first = alex
+        .add("/api/transactions", by_hand(&account, -850, "Parking"))
+        .await;
+
+    let mut changed = by_hand(&account, -650, "Parking");
+    changed["plan_item_id"] = json!(food);
+    let path = format!("/api/transactions/{first}");
+    let (status, edited) = alex.try_to(Method::PUT, &path, Some(changed.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{edited}");
+    assert_eq!(edited["amount_minor"], -650);
+    assert_eq!(edited["plan_item_id"], json!(food));
+    let second = edited["id"].as_str().unwrap().to_owned();
+    // The one that was replaced is gone for good.
+    alex.refused(
+        Method::PUT,
+        &path,
+        Some(changed),
+        StatusCode::NOT_FOUND,
+        "not_found",
+    )
+    .await;
+    alex.refused(
+        Method::POST,
+        &format!("{path}/restore"),
+        None,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    )
+    .await;
+
+    alex.delete(&format!("/api/transactions/{second}")).await;
+    assert_eq!(alex.get("/api/transactions").await, json!([]));
+    let deleted = alex.get("/api/transactions?deleted=true").await;
+    assert_eq!(deleted.as_array().unwrap().len(), 1);
+    assert_eq!(deleted[0]["id"], json!(second));
+    assert_eq!(deleted[0]["deleted"], true);
+
+    let back = alex
+        .add(&format!("/api/transactions/{second}/restore"), Value::Null)
+        .await;
+    let listed = alex.get("/api/transactions").await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["id"], json!(back));
+    assert_eq!(listed[0]["plan_item_id"], json!(food));
+    assert_eq!(alex.get("/api/transactions?deleted=true").await, json!([]));
+    assert_eq!(
+        story(&alex, &back).await,
+        [
+            "written -850",
+            "edited -650",
+            "deleted -650",
+            "restored -650"
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn money_between_own_accounts_counts_nowhere(pool: PgPool) {
+    let app = server(pool);
+    let (alex, _) = two_users(&app).await;
+    let account = alex.account("EUR").await;
+    let mut withdrawal = by_hand(&account, 6_000, "Cash withdrawal");
+    withdrawal["flow"] = json!("transfer");
+    alex.add("/api/transactions", withdrawal.clone()).await;
+    assert_eq!(
+        alex.get("/api/transactions").await[0]["flow"],
+        json!("transfer")
+    );
+    assert_eq!(alex.month().await["cascade"]["income_minor"], 0);
+
+    withdrawal["flow"] = json!("saving");
+    alex.refused(
+        Method::POST,
+        "/api/transactions",
+        Some(withdrawal),
+        StatusCode::BAD_REQUEST,
+        "flow_derived",
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_account_the_bank_fills_in_is_not_written_by_hand(pool: PgPool) {
+    let app = server(pool.clone());
+    let (alex, _) = two_users(&app).await;
+    let account = alex.account("EUR").await;
+    assert_eq!(alex.get("/api/accounts").await[0]["by_hand"], true);
+    sqlx::query("UPDATE accounts SET by_hand = false")
+        .execute(&pool)
+        .await
+        .unwrap();
+    alex.refused(
+        Method::POST,
+        "/api/transactions",
+        Some(by_hand(&account, -850, "Parking")),
+        StatusCode::CONFLICT,
+        "account_synced",
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_balance_is_optional_and_moves_with_what_is_written(pool: PgPool) {
+    let app = server(pool);
+    let (alex, _) = two_users(&app).await;
+    let account = alex
+        .add(
+            &format!("/api/accounts?{TODAY}"),
+            json!({ "name": "Wallet", "kind": "checking", "currency": "EUR",
+                    "balance_minor": 5_000 }),
+        )
+        .await;
+    alex.account("EUR").await;
+
+    // The day before was counted already; the day itself was not.
+    for (on, amount) in [
+        ("2026-12-17", -100),
+        ("2026-12-18", -1_000),
+        ("2026-12-19", -20),
+    ] {
+        alex.book(&account, on, amount, "Shop").await;
+    }
+    let gone = alex.book(&account, "2026-12-18", -700, "Kiosk").await;
+    alex.delete(&format!("/api/transactions/{gone}")).await;
+
+    let accounts = alex.get("/api/accounts").await;
+    assert_eq!(accounts[0]["balance_minor"], 3_980);
+    assert_eq!(accounts[0]["transactions"], 3);
+    assert_eq!(accounts[0]["last_booked_on"], "2026-12-19");
+    assert_eq!(accounts[1]["balance_minor"], Value::Null);
+    assert_eq!(accounts[1]["last_booked_on"], Value::Null);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_change_is_tried_without_saving_it(pool: PgPool) {
+    let app = server(pool);
+    let (alex, _) = two_users(&app).await;
+    let account = alex.account("EUR").await;
+    alex.salaries(&account).await;
+    let food = alex.plan("variable", "Groceries", 40_000, None).await;
+    let parking = alex
+        .add("/api/transactions", by_hand(&account, -850, "Parking"))
+        .await;
+    let before = alex.month().await;
+    let free = before["cascade"]["free_now_minor"].as_i64().unwrap();
+
+    let version = json!({ "applies_from": "2026-11-27", "name": "Groceries",
+                          "amount_minor": 45_000, "due_day": null, "active": true });
+    for (change, moved) in [
+        (
+            json!({ "change": "add_transaction", "transaction": by_hand(&account, -1_000, "x") }),
+            -1_000,
+        ),
+        (
+            json!({ "change": "edit_transaction", "id": parking,
+                    "transaction": by_hand(&account, -650, "Parking") }),
+            200,
+        ),
+        (
+            json!({ "change": "delete_transaction", "id": parking }),
+            850,
+        ),
+        (
+            json!({ "change": "add_plan_item", "item": {
+                "type": "fixed", "name": "Internet", "amount_minor": 3_990, "due_day": 20,
+                "applies_from": "2026-11-27" } }),
+            -3_990,
+        ),
+        (
+            json!({ "change": "set_plan_item_versions", "id": food, "versions": [version] }),
+            -5_000,
+        ),
+    ] {
+        let path = format!("/api/month/preview?{TODAY}");
+        let (status, tried) = alex.try_to(Method::POST, &path, Some(change.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{change}: {tried}");
+        assert_eq!(tried["before"]["month"], before, "{change}");
+        assert_eq!(
+            tried["after"]["month"]["cascade"]["free_now_minor"],
+            free + moved,
+            "{change}"
+        );
+    }
+    assert_eq!(alex.month().await, before);
+    assert_eq!(
+        alex.get("/api/plan-items").await[0]["versions"][0]["amount_minor"],
+        40_000
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_plan_change_replaces_the_later_ones_and_is_taken_back(pool: PgPool) {
+    let app = server(pool);
+    let (alex, _) = two_users(&app).await;
+    let account = alex.account("EUR").await;
+    let gym = alex.plan("fixed", "Gym", 3_500, Some(18)).await;
+    let path = format!("/api/plan-items/{gym}");
+    let was = alex.get("/api/plan-items").await[0]["versions"].clone();
+
+    let ended = json!({ "versions": [was[0], {
+        "applies_from": "2026-12-01", "name": "Gym", "amount_minor": 3_500,
+        "due_day": 18, "active": false }] });
+    alex.put(&format!("{path}/versions"), ended).await;
+    assert_eq!(alex.month().await["items"], json!([]));
+    alex.put(&format!("{path}/versions"), json!({ "versions": was }))
+        .await;
+    assert_eq!(alex.month().await["items"][0]["name"], "Gym");
+    alex.refused(
+        Method::PUT,
+        &format!("{path}/versions"),
+        Some(json!({ "versions": [] })),
+        StatusCode::BAD_REQUEST,
+        "bad_request",
+    )
+    .await;
+
+    let mut paid = by_hand(&account, -3_500, "Gym");
+    paid["plan_item_id"] = json!(gym);
+    alex.add("/api/transactions", paid).await;
+    alex.refused(
+        Method::DELETE,
+        &path,
+        None,
+        StatusCode::CONFLICT,
+        "plan_item_in_use",
+    )
+    .await;
+    let unused = alex.plan("variable", "Pets", 2_000, None).await;
+    alex.delete(&format!("/api/plan-items/{unused}")).await;
+    assert_eq!(
+        alex.get("/api/plan-items").await.as_array().unwrap().len(),
+        1
+    );
+}
+
 /// The preview's fake data shows every state of the design, whatever the day,
 /// and loading it again changes nothing.
 #[sqlx::test(migrations = "../../migrations")]
@@ -625,6 +926,14 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     assert_eq!(normal["period"]["day"], 22);
     assert_eq!(normal["signals"]["heavier"], Value::Null);
     assert_eq!(normal["signals"]["missing"], json!([]));
+    let alex = sign_in(&app, "alex@example.com", "rahvo preview only").await;
+    let accounts = alex.get("/api/accounts").await;
+    assert_eq!(accounts[0]["by_hand"], false);
+    assert_eq!(accounts[1]["name"], "Cash");
+    assert_eq!(accounts[1]["balance_minor"], 10_350);
+    let deleted = alex.get("/api/transactions?deleted=true").await;
+    assert_eq!(deleted.as_array().unwrap().len(), 1);
+    assert_eq!(deleted[0]["description"], "Flowers");
 
     let over = view("over").await;
     assert_eq!(over["cascade"]["free_now_minor"], -11_350);

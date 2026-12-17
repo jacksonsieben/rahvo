@@ -88,6 +88,16 @@
           <Icon name="back" />
         </a>
       {/if}
+      {#if place === 'plan'}
+        <a
+          class="icon-btn en-back"
+          href="/"
+          aria-label={t('plan.back')}
+          onclick={(e) => navigate(e, '/')}
+        >
+          <Icon name="back" />
+        </a>
+      {/if}
       <h1 class="topbar__title"><DmText text={title} /></h1>
       {@render actions?.()}
       <button

@@ -1,0 +1,550 @@
+import { tick } from 'svelte';
+import {
+  ApiError,
+  type Account,
+  type Api,
+  type Change,
+  type MonthItem,
+  type PlanItem,
+  type PlanItemVersion,
+  type Transaction,
+} from '../api/client';
+import { addDays, monthName, nextMonth } from '../dates';
+import { errorText } from '../errors';
+import { t } from '../i18n/index.svelte';
+import { parseMoney } from '../money';
+import type { MonthData } from '../month/data.svelte';
+import { amount } from '../month/text';
+import {
+  accountBody,
+  bodyOf,
+  byHand,
+  checkAccount,
+  checkItem,
+  checkTransaction,
+  itemBody,
+  itemDraft,
+  itemState,
+  transactionBody,
+  transactionDraft,
+  versionOf,
+  withVersion,
+  type AccountDraft,
+  type Errors,
+  type ItemDraft,
+  type TransactionDraft,
+} from './draft';
+import { editable } from './text';
+
+export type Mode =
+  | 'new-tx'
+  | 'edit-tx'
+  | 'tx'
+  | 'delete-tx'
+  | 'new-item'
+  | 'edit-item'
+  | 'delete-item'
+  | 'new-account';
+
+/** Where the focus goes when the panel changes. */
+export type Focus = 'field' | 'panel' | 'error';
+
+/**
+ * Everything written by hand passes here: the accounts, transactions and plan
+ * items loaded, the form that is open, what it saves and how to undo it. It
+ * lives above the screens because the top bar opens forms too.
+ */
+export class Desk {
+  accounts = $state.raw<Account[]>([]);
+  transactions = $state.raw<Transaction[]>([]);
+  items = $state.raw<PlanItem[]>([]);
+  loaded = $state(false);
+  error = $state<unknown>(null);
+
+  mode = $state<Mode | null>(null);
+  /** The transaction or plan item the panel is about. */
+  id = $state<string | null>(null);
+  tx = $state<TransactionDraft>(emptyTransaction('', ''));
+  item = $state<ItemDraft>(emptyItem());
+  account = $state<AccountDraft>(emptyAccount());
+  errors = $state.raw<Errors>({});
+  /** Why the last request failed, with what was typed still there. */
+  failed = $state('');
+  /** It asked whether to leave what is typed. */
+  leaving = $state(false);
+  busy = $state(false);
+  focus = $state.raw<{ on: Focus } | null>(null);
+  toast = $state.raw<{ text: string; undo: (() => Promise<unknown>) | null } | null>(null);
+
+  #was = '';
+  #opener: HTMLElement | null = null;
+  #asked = 0;
+
+  constructor(
+    private readonly api: () => Api,
+    private readonly month: MonthData,
+    /** The day it is for the person. */
+    readonly today: () => string,
+  ) {}
+
+  /* ------------------------------------------------------- what is there */
+
+  /** Whether the open month is known, even if there is none yet. */
+  get ready(): boolean {
+    return this.month.view !== null;
+  }
+  get open() {
+    return this.month.view?.month ?? null;
+  }
+  /** The currency of the month and the plan. */
+  get currency(): string {
+    return this.month.view?.currency ?? 'EUR';
+  }
+  /** The first day of the open period. */
+  get start(): string {
+    return this.open?.period.start ?? `${this.today().slice(0, 7)}-01`;
+  }
+  /** The first day of the period after it. */
+  get nextStart(): string {
+    return this.open ? addDays(this.open.period.end, 1) : nextMonth(this.today());
+  }
+  get monthName(): string {
+    return monthName(this.open?.period.month ?? this.today());
+  }
+  get nextName(): string {
+    return monthName(nextMonth(this.open?.period.month ?? this.today()));
+  }
+  get yesterday(): string {
+    return addDays(this.today(), -1);
+  }
+  get handAccounts(): Account[] {
+    return byHand(this.accounts);
+  }
+  /** The fixed items and envelopes in the plan, now or from next month. */
+  get planItems(): PlanItem[] {
+    return this.items.filter((item) => editable(item) && itemState(item, this.start));
+  }
+  accountOf(id: string): Account | undefined {
+    return this.accounts.find((account) => account.id === id);
+  }
+  get transaction(): Transaction | undefined {
+    return this.transactions.find(({ id }) => id === this.id);
+  }
+  get planItem(): PlanItem | undefined {
+    return this.items.find(({ id }) => id === this.id);
+  }
+  /** The open plan item as the month counts it. */
+  get monthItem(): MonthItem | undefined {
+    return this.itemInMonth(this.id);
+  }
+  itemInMonth(id: string | null): MonthItem | undefined {
+    return this.open?.items.find((item) => item.id === id);
+  }
+  /** The currency of the account chosen in the transaction form. */
+  get txCurrency(): string {
+    return this.accountOf(this.tx.account)?.currency ?? this.currency;
+  }
+  /** A fixed item still to come can be left out of this month. */
+  get canSkip(): boolean {
+    const now = this.monthItem;
+    return now?.type === 'fixed' && now.payments === 0;
+  }
+
+  async load(): Promise<void> {
+    const asked = ++this.#asked;
+    const api = this.api();
+    try {
+      const [accounts, transactions, items] = await Promise.all([
+        api.accounts(),
+        api.transactions(),
+        api.planItems(),
+      ]);
+      if (asked !== this.#asked) return;
+      this.accounts = accounts;
+      this.transactions = transactions;
+      this.items = items;
+      this.error = null;
+      this.loaded = true;
+    } catch (error) {
+      if (asked === this.#asked) this.error = error;
+    }
+  }
+
+  /** Forgets everything: someone else may sign in. */
+  clear(): void {
+    this.#asked++;
+    this.accounts = [];
+    this.transactions = [];
+    this.items = [];
+    this.loaded = false;
+    this.error = null;
+    this.mode = null;
+    this.toast = null;
+  }
+
+  /* ----------------------------------------------------------- the panel */
+
+  get dirty(): boolean {
+    return this.mode !== null && this.#typed() !== this.#was;
+  }
+
+  #typed(): string {
+    switch (this.mode) {
+      case 'new-tx':
+      case 'edit-tx':
+        return JSON.stringify(this.tx);
+      case 'new-item':
+      case 'edit-item':
+        return JSON.stringify(this.item);
+      case 'new-account':
+        return JSON.stringify(this.account);
+      default:
+        return '';
+    }
+  }
+
+  /** Opens a panel, unless there is something typed to ask about first. */
+  show(mode: Mode, id: string | null = null, kind: ItemDraft['kind'] = 'fixed'): void {
+    if (this.busy) return;
+    if (this.dirty) {
+      this.leaving = true;
+      return;
+    }
+    this.toast = null;
+    if (this.mode === null) {
+      const active = document.activeElement;
+      this.#opener = active instanceof HTMLElement && active !== document.body ? active : null;
+    }
+    const before = this.id;
+    this.id = id;
+    if (mode === 'new-tx') {
+      this.tx = emptyTransaction(this.today(), this.handAccounts[0]?.id ?? '');
+    } else if (mode === 'edit-tx' && this.transaction) {
+      this.tx = transactionDraft(this.transaction);
+    } else if (mode === 'new-item') {
+      this.item = { ...emptyItem(), kind };
+    } else if (mode === 'edit-item' && this.planItem) {
+      this.item = itemDraft(this.planItem, this.start, this.currency);
+    } else if (mode === 'delete-item' && this.planItem) {
+      // Its payments would fall outside the plan: by default it ends after them.
+      const paid = (this.monthItem?.payments ?? 0) > 0;
+      const later = itemState(this.planItem, this.start)?.now == null;
+      this.item = { ...this.item, when: paid || later ? 'next' : 'now' };
+    } else if (mode === 'new-account') {
+      this.account = emptyAccount(this.currency);
+    }
+    this.#enter(mode, /^(new|edit)-/.test(mode) && before !== id ? 'field' : 'panel');
+    if (mode === 'edit-tx') this.focus = { on: 'field' };
+  }
+
+  /** A new transaction starts in this account. */
+  startIn(account: string): void {
+    this.tx = { ...this.tx, account };
+    this.#was = this.#typed();
+  }
+
+  #enter(mode: Mode, focus: Focus): void {
+    this.mode = mode;
+    this.errors = {};
+    this.failed = '';
+    this.leaving = false;
+    this.#was = this.#typed();
+    this.focus = { on: mode.startsWith('new-') ? 'field' : focus };
+  }
+
+  /** Closes the panel; asks first when something typed would be lost. */
+  leave(): void {
+    if (this.busy) return;
+    if (this.dirty && !this.leaving) this.leaving = true;
+    else this.shut();
+  }
+
+  /** Whether the person may go to another screen now; asks if not. */
+  mayLeave(): boolean {
+    if (!this.dirty) return true;
+    this.leaving = true;
+    return false;
+  }
+
+  shut(): void {
+    const id = this.id;
+    this.mode = null;
+    this.id = null;
+    this.errors = {};
+    this.failed = '';
+    this.leaving = false;
+    const opener = this.#opener;
+    this.#opener = null;
+    void tick().then(() => {
+      // The row may be gone, or be drawn anew after an edit.
+      const row = id && document.querySelector<HTMLElement>(`[data-row="${id}"]`);
+      const back = opener?.isConnected ? opener : row || null;
+      back?.focus();
+    });
+  }
+
+  /** For another screen: nothing open, and no message from the last one. */
+  close(): void {
+    this.#opener = null;
+    this.id = null;
+    this.mode = null;
+    this.leaving = false;
+    this.toast = null;
+  }
+
+  /* ------------------------------------------------ what it would change */
+
+  /** The change the open form describes, to preview; null while there is none. */
+  get change(): Change | null {
+    switch (this.mode) {
+      case 'new-tx':
+      case 'edit-tx': {
+        const { date } = this.tx;
+        if (!parseMoney(this.tx.amount, this.txCurrency) || !date) return null;
+        if (date < this.start || date > this.today() || !this.tx.account) return null;
+        if (this.txCurrency !== this.currency) return null;
+        const old = this.mode === 'edit-tx' ? (this.transaction ?? null) : null;
+        // The name changes no figure, and may not be there yet.
+        const draft = { ...this.tx, name: '—' };
+        const transaction = transactionBody(draft, this.txCurrency, this.items, old);
+        return old
+          ? { change: 'edit_transaction', id: old.id, transaction }
+          : { change: 'add_transaction', transaction };
+      }
+      case 'delete-tx': {
+        const tx = this.transaction;
+        if (!tx || tx.booked_on < this.start || tx.currency !== this.currency) return null;
+        return { change: 'delete_transaction', id: tx.id };
+      }
+      case 'new-item':
+      case 'edit-item': {
+        if (this.item.when === 'next' || !parseMoney(this.item.amount, this.currency)) return null;
+        const body = { ...itemBody(this.item, this.start, this.currency), name: '—' };
+        if (this.mode === 'new-item') return { change: 'add_plan_item', item: body };
+        const old = this.planItem;
+        if (!old) return null;
+        const versions = withVersion(old.versions, versionFrom(body));
+        return { change: 'set_plan_item_versions', id: old.id, versions };
+      }
+      case 'delete-item': {
+        const old = this.planItem;
+        if (!old || this.item.when === 'next') return null;
+        return { change: 'set_plan_item_versions', id: old.id, versions: this.#ended(old) };
+      }
+      default:
+        return null;
+    }
+  }
+
+  /** The versions of an item that ends with the month chosen in the form. */
+  #ended(item: PlanItem): PlanItemVersion[] {
+    const last = versionOf(item, this.start);
+    return withVersion(item.versions, {
+      applies_from: this.item.when === 'now' ? this.start : this.nextStart,
+      name: last?.name ?? '',
+      amount_minor: last?.amount_minor ?? 0,
+      due_day: last?.due_day ?? null,
+      active: false,
+    });
+  }
+
+  /* ------------------------------------------------------------- saving */
+
+  /**
+   * Runs one request at a time and loads the month again after it. What was
+   * typed stays when it fails.
+   */
+  async #run<T>(request: (api: Api) => Promise<T>): Promise<{ done: T } | null> {
+    if (this.busy) return null;
+    this.busy = true;
+    this.failed = '';
+    try {
+      const done = await request(this.api());
+      await this.#refresh();
+      return { done };
+    } catch (error) {
+      const lost = error instanceof ApiError && (error.status === undefined || error.status >= 500);
+      this.failed = lost ? t('entry.no_answer') : errorText(error);
+      // Signed out: asking for the month again leads to the sign-in.
+      if (error instanceof ApiError && error.status === 401) await this.#refresh();
+      return null;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  async #refresh(): Promise<void> {
+    await Promise.all([this.load(), this.month.load(this.api(), this.today(), null)]);
+  }
+
+  #say(text: string, undo: ((api: Api) => Promise<unknown>) | null, free = true): void {
+    const now = this.open;
+    const figure = now ? amount(now.cascade.free_now_minor, this.currency) : '';
+    this.toast = {
+      text: free && figure ? `${text} ${t('entry.free_now', { amount: figure })}` : text,
+      undo: undo && (() => this.#undo(undo)),
+    };
+  }
+
+  async #undo(undo: (api: Api) => Promise<unknown>): Promise<void> {
+    if (this.busy) return;
+    if (this.dirty) {
+      this.leaving = true;
+      return;
+    }
+    if (this.mode !== null) this.shut();
+    const said = this.toast;
+    this.toast = null;
+    if (await this.#run(undo)) return;
+    this.toast = said && { text: `${t('entry.not_undone')} ${this.failed}`, undo: said.undo };
+    this.failed = '';
+  }
+
+  #valid(errors: Errors): boolean {
+    this.leaving = false;
+    this.errors = errors;
+    if (Object.keys(errors).length === 0) return true;
+    this.focus = { on: 'error' };
+    return false;
+  }
+
+  /** `another`: opens an empty form again, on the same day and account. */
+  async saveTransaction(another = false): Promise<void> {
+    const currency = this.txCurrency;
+    if (!this.#valid(checkTransaction(this.tx, currency, this.today()))) return;
+    const { date, account } = this.tx;
+    const old = this.mode === 'edit-tx' ? this.transaction : undefined;
+    const body = transactionBody(this.tx, currency, this.items, old ?? null);
+    const saved = await this.#run((api) =>
+      old ? api.editTransaction(old.id, body) : api.addTransaction(body),
+    );
+    if (!saved) return;
+    const { id } = saved.done;
+    if (old) {
+      this.#say(t('entry.saved'), (api) => api.editTransaction(id, bodyOf(old)));
+      this.id = id;
+      this.#enter('tx', 'panel');
+      return;
+    }
+    this.#say(t('entry.added'), (api) => api.deleteTransaction(id));
+    if (another) {
+      this.tx = { ...emptyTransaction(date, account) };
+      this.#enter('new-tx', 'field');
+    } else {
+      this.shut();
+    }
+  }
+
+  async deleteTransaction(): Promise<void> {
+    const old = this.transaction;
+    if (!old || !(await this.#run((api) => api.deleteTransaction(old.id)))) return;
+    this.#say(t('entry.deleted'), (api) => api.restoreTransaction(old.id));
+    this.shut();
+  }
+
+  async restoreTransaction(): Promise<void> {
+    const old = this.transaction;
+    const saved = old && (await this.#run((api) => api.restoreTransaction(old.id)));
+    if (!saved) return;
+    const { id } = saved.done;
+    this.#say(t('entry.restored'), (api) => api.deleteTransaction(id));
+    this.id = id;
+    this.#enter('tx', 'panel');
+  }
+
+  /** Leaves one from the bank out of the month, or counts it again. */
+  async toggleIgnored(): Promise<void> {
+    const old = this.transaction;
+    if (!old) return;
+    const { id } = old;
+    const ignore = old.flow !== 'ignored';
+    const flow = ignore ? 'ignored' : old.amount_minor > 0 ? 'income' : 'expense';
+    if (!(await this.#run((api) => api.setFlow(id, flow)))) return;
+    const back = old.flow;
+    this.#say(t(ignore ? 'entry.ignored' : 'entry.counts_again'), (api) => api.setFlow(id, back));
+    this.focus = { on: 'panel' };
+  }
+
+  async saveItem(): Promise<void> {
+    const old = this.mode === 'edit-item' ? this.planItem : undefined;
+    const taken = this.planItems
+      .filter(({ id }) => id !== old?.id)
+      .map((item) => versionOf(item, this.start)?.name ?? '');
+    if (!this.#valid(checkItem(this.item, this.currency, taken))) return;
+    const later = this.item.when === 'next';
+    const body = itemBody(this.item, later ? this.nextStart : this.start, this.currency);
+    const said = (text: string) =>
+      later ? `${text} ${t('plan.applies', { month: this.nextName })}` : text;
+    if (old) {
+      const versions = withVersion(old.versions, versionFrom(body));
+      if (!(await this.#run((api) => api.setPlanItemVersions(old.id, versions)))) return;
+      this.#say(
+        said(t('plan.saved')),
+        (api) => api.setPlanItemVersions(old.id, old.versions),
+        !later,
+      );
+    } else {
+      const saved = await this.#run((api) => api.addPlanItem(body));
+      if (!saved) return;
+      const { id } = saved.done;
+      this.#say(said(t('plan.added')), (api) => api.deletePlanItem(id), !later);
+    }
+    this.shut();
+  }
+
+  async deleteItem(): Promise<void> {
+    const old = this.planItem;
+    if (!old) return;
+    const ends = this.item.when === 'next' && itemState(old, this.start)?.now != null;
+    const versions = this.#ended(old);
+    if (!(await this.#run((api) => api.setPlanItemVersions(old.id, versions)))) return;
+    this.#say(ends ? t('plan.it_ends', { month: this.monthName }) : t('plan.deleted'), (api) =>
+      api.setPlanItemVersions(old.id, old.versions),
+    );
+    this.shut();
+  }
+
+  /** Leaves a fixed item out of this month, or expects it again. */
+  async toggleSkip(): Promise<void> {
+    const now = this.monthItem;
+    if (!now) return;
+    const { id } = now;
+    const { start } = this;
+    const today = this.today();
+    const skip = (api: Api) => api.skipPlanItem(today, id, start);
+    const expect = (api: Api) => api.unskipPlanItem(today, id, start);
+    const skipped = now.status === 'skipped';
+    if (!(await this.#run(skipped ? expect : skip))) return;
+    this.#say(t(skipped ? 'plan.expected_again' : 'plan.skipped_now'), skipped ? skip : expect);
+    this.shut();
+  }
+
+  async saveAccount(): Promise<void> {
+    if (!this.#valid(checkAccount(this.account))) return;
+    const body = accountBody(this.account);
+    if (!(await this.#run((api) => api.addAccount(this.today(), body)))) return;
+    this.#say(t('accounts.added'), null, false);
+    this.shut();
+  }
+}
+
+function emptyTransaction(date: string, account: string): TransactionDraft {
+  return { direction: 'out', amount: '', name: '', what: 'none', date, account };
+}
+
+function emptyItem(): ItemDraft {
+  return { kind: 'fixed', name: '', amount: '', due: '', when: 'now' };
+}
+
+/** The currencies an account kept by hand can be in. */
+export const CURRENCIES = ['EUR', 'BRL', 'USD'] as const;
+
+function emptyAccount(currency = 'EUR'): AccountDraft {
+  const known = CURRENCIES.some((code) => code === currency);
+  return { name: '', kind: 'checking', currency: known ? currency : 'EUR', balance: '' };
+}
+
+function versionFrom(body: ReturnType<typeof itemBody>): PlanItemVersion {
+  const { applies_from, name, amount_minor, due_day } = body;
+  return { applies_from, name, amount_minor, due_day, active: true };
+}

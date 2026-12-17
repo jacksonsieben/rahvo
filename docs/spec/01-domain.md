@@ -48,6 +48,7 @@ A place where money sits.
 | `currency` | ISO 4217. One account, one currency: a multi-currency Wise profile is one account per currency balance |
 | `iban` | When the provider gives one; used by transfer matching |
 | `tracked` | Whether it counts in the month. Default true |
+| `by_hand` | Whether the user keeps it by hand. Only these accounts take transactions written by hand: what a synced one has comes from its bank |
 
 `kind` matters beyond display: **money moved into a `savings` or `investment`
 account is saving**, not spending (see [04](04-month.md)). A Wise Jar, a
@@ -72,6 +73,7 @@ One movement on one account, exactly as the provider reported it.
 | `description`, `counterparty_name`, `counterparty_iban` | As reported |
 | `raw` | The provider's full payload, as JSON |
 | `source` | `import` or `manual` |
+| `replaces_id` | Manual only: the voided transaction this one takes the place of |
 
 Invariants:
 
@@ -82,7 +84,12 @@ Invariants:
 - **Pending transactions** (not yet booked) are kept apart and replaced on each
   sync; only booked ones enter the record.
 - **Manual transactions** are the one exception to "never edited": the user
-  wrote them, so the user can void them (soft delete) and write a new one.
+  wrote them, so the user can edit, delete and bring them back. The rows
+  themselves still don't change: deleting voids one (soft delete); editing voids
+  it and writes another that replaces it, so an edited transaction has a new id;
+  bringing one back writes it again, with its flow and its plan item. Following
+  `replaces_id` back gives the history the app shows. A voided transaction counts
+  nowhere.
 
 ## Interpretation layer
 
@@ -158,7 +165,12 @@ Rahvo suggests them from recurring transactions ([ROADMAP](../ROADMAP.md)).
 | `due_day` | Optional, for fixed items: roughly when in the month |
 
 Plan items are **versioned by period**: a change applies from a given period
-onwards, so a past month is always shown with the plan it actually had.
+onwards, so a past month is always shown with the plan it actually had. The user
+chooses between this month and the next one; the change takes the place of any
+version that would begin later. Deleting an item is a version that ends it, so it
+stays in the months it had. Only an item that no transaction was ever linked to
+can be removed altogether, which is how adding one is undone. `type` never
+changes.
 
 ### Income source
 

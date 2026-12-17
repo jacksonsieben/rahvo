@@ -1,0 +1,476 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import App from '../../App.svelte';
+import {
+  Api,
+  type Account,
+  type Me,
+  type Month,
+  type NewPlanItem,
+  type NewTransaction,
+  type PlanItem,
+  type Transaction,
+} from '../../lib/api/client';
+import { setLocale } from '../../lib/i18n/index.svelte';
+import { setHideAmounts } from '../../lib/prefs.svelte';
+import { go } from '../../lib/router.svelte';
+import { december, TODAY } from '../month/fixture';
+
+const ALEX: Me = {
+  id: '00000000-0000-4000-8000-000000000001',
+  name: 'Alex Doe',
+  email: 'alex@example.com',
+  initials: 'AD',
+  is_admin: true,
+  signed_in_with: null,
+};
+
+const CASH: Account = {
+  id: 'cash',
+  name: 'Cash',
+  kind: 'checking',
+  currency: 'EUR',
+  by_hand: true,
+  balance_minor: 5000,
+  transactions: 1,
+  last_booked_on: '2026-12-16',
+};
+const BANK: Account = { ...CASH, id: 'bank', name: 'Everyday', by_hand: false };
+
+function tx(id: string, name: string, amount_minor: number, rest: Partial<Transaction> = {}) {
+  const made: Transaction = {
+    id,
+    account_id: 'cash',
+    manual: true,
+    deleted: false,
+    main_income: false,
+    booked_on: '2026-12-16',
+    amount_minor,
+    currency: 'EUR',
+    description: name,
+    counterparty_name: null,
+    flow: amount_minor > 0 ? 'income' : 'expense',
+    plan_item_id: null,
+    ...rest,
+  };
+  return made;
+}
+
+function planned(id: string, type: PlanItem['type'], amount_minor: number): PlanItem {
+  const due_day = type === 'fixed' ? 22 : null;
+  return {
+    id,
+    type,
+    versions: [{ applies_from: '2026-08-27', name: id, amount_minor, due_day, active: true }],
+  };
+}
+
+interface State {
+  accounts: Account[];
+  transactions: Transaction[];
+  items: PlanItem[];
+  month: Month | null;
+  /** The next write answers with this instead. */
+  refuse: { status: number; code: string } | null;
+}
+
+/** A server in memory that keeps what is written, as the API does. */
+function server(change: Partial<State> = {}) {
+  const state: State = {
+    accounts: [CASH, BANK],
+    transactions: [
+      tx('parking', 'Parking', -650),
+      tx('market', 'Supermarket', -4210, { account_id: 'bank', manual: false }),
+      tx('flowers', 'Flowers', -2200, { deleted: true, booked_on: '2026-12-15' }),
+    ],
+    items: [
+      planned('Phone', 'fixed', 20000),
+      planned('Groceries', 'variable', 60000),
+      planned('Emergency fund', 'saving', 30000),
+    ],
+    month: december(),
+    refuse: null,
+    ...change,
+  };
+  const writes: { method: string; path: string; body?: unknown }[] = [];
+  const error = (status: number, code: string) =>
+    Response.json({ error: { code, message: code } }, { status });
+  let made = 0;
+
+  const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const { pathname } = new URL(String(input), 'http://localhost');
+    const method = init?.method ?? 'GET';
+    const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
+    const view = { today: TODAY, currency: 'EUR', month: state.month };
+    const [, , place, id, action] = pathname.split('/');
+    if (place === 'month' && id === 'preview') return Response.json({ before: view, after: view });
+    if (method === 'GET') {
+      if (place === 'setup')
+        return Response.json({ needed: false, sign_up_open: false, providers: [] });
+      if (place === 'me') return Response.json(ALEX);
+      if (place === 'month') return Response.json(view);
+      if (place === 'accounts') return Response.json(state.accounts);
+      if (place === 'plan-items') return Response.json(state.items);
+      if (place === 'transactions' && action === 'history') return Response.json([]);
+      if (place === 'transactions') return Response.json(state.transactions);
+      return error(404, 'not_found');
+    }
+    if (state.refuse) {
+      const { status, code } = state.refuse;
+      state.refuse = null;
+      return error(status, code);
+    }
+    writes.push({ method, path: pathname, body });
+    if (place === 'accounts') {
+      const account = { ...CASH, ...(body as object), id: 'new', transactions: 0 };
+      state.accounts = [...state.accounts, { ...account, last_booked_on: null }];
+      return Response.json(account, { status: 201 });
+    }
+    if (place === 'transactions') {
+      const old = state.transactions.find((one) => one.id === id);
+      if (id && !old) return error(404, 'not_found');
+      const sent = (method === 'DELETE' ? {} : (body ?? {})) as Partial<NewTransaction>;
+      const now = {
+        ...(old ?? tx(`new-${++made}`, '', 0)),
+        ...sent,
+        deleted: method === 'DELETE',
+      } as Transaction;
+      state.transactions = [...state.transactions.filter((one) => one !== old), now];
+      return method === 'DELETE' ? new Response(null, { status: 204 }) : Response.json(now);
+    }
+    if (place === 'plan-items') {
+      if (method === 'POST' && !id) {
+        const { type, ...version } = body as NewPlanItem;
+        const now = { id: `new-${++made}`, type, versions: [{ ...version, active: true }] };
+        state.items = [...state.items, now];
+        return Response.json(now, { status: 201 });
+      }
+      if (method === 'DELETE' && !action) {
+        state.items = state.items.filter((one) => one.id !== id);
+      } else if (action === 'versions') {
+        const { versions } = body as Pick<PlanItem, 'versions'>;
+        state.items = state.items.map((one) => (one.id === id ? { ...one, versions } : one));
+        return Response.json(state.items.find((one) => one.id === id));
+      }
+      return new Response(null, { status: 204 });
+    }
+    return error(404, 'not_found');
+  });
+  return { api: new Api('', fetchFn), state, writes };
+}
+
+async function show(
+  path: '/transactions' | '/plan' | '/accounts',
+  change: Partial<State> = {},
+  heading: string | RegExp = /^(Transactions|Plan|Accounts)$/,
+) {
+  const made = server(change);
+  go(path, { replace: true });
+  render(App, { api: made.api, today: new Date(2026, 11, 18) });
+  await screen.findByRole('heading', { name: heading, level: 1 });
+  return made;
+}
+
+const button = (name: string | RegExp) => screen.findByRole('button', { name });
+const press = async (name: string | RegExp) => fireEvent.click(await button(name));
+const dialog = () => within(screen.getByRole('dialog'));
+/** A button in the open form, which may share its name with the top bar's. */
+const submit = (name: string) => fireEvent.click(dialog().getByRole('button', { name }));
+const type = (label: string | RegExp, value: string) =>
+  fireEvent.input(dialog().getByLabelText(label), { target: { value } });
+const choose = (label: string | RegExp, value: string) =>
+  fireEvent.change(dialog().getByLabelText(label), { target: { value } });
+const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+/** "New transaction" is there twice: "+" on a phone, words from 720 px. */
+const openNew = async (name: string) => {
+  const [first] = await screen.findAllByRole('button', { name });
+  await fireEvent.click(first as HTMLElement);
+};
+
+beforeEach(() => {
+  localStorage.clear();
+  setHideAmounts(false);
+  setLocale('en');
+});
+
+describe('transactions by hand', () => {
+  it('adds one, says what is free now, and undoes it', async () => {
+    const { writes } = await show('/transactions');
+    await openNew('New transaction');
+    expect(dialog().getByLabelText('Amount')).toHaveFocus();
+
+    await type('Amount', '12.50');
+    await type('Description', 'Lunch');
+    await choose('Envelope or plan item', 'Groceries');
+    await submit('Add transaction');
+
+    await closed();
+    expect(writes).toEqual([
+      {
+        method: 'POST',
+        path: '/api/transactions',
+        body: {
+          account_id: 'cash',
+          booked_on: TODAY,
+          amount_minor: -1250,
+          description: 'Lunch',
+          counterparty_name: null,
+          plan_item_id: 'Groceries',
+          flow: 'expense',
+        },
+      },
+    ]);
+    expect(screen.getByText('Added. Free now: €549.70.')).toBeInTheDocument();
+    expect(await button(/Lunch/)).toBeInTheDocument();
+
+    await press('Undo');
+    await waitFor(() => expect(writes.at(-1)?.method).toBe('DELETE'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Lunch/ })).toBeNull());
+  });
+
+  it('says what is missing and sends nothing', async () => {
+    const { writes } = await show('/transactions');
+    await openNew('New transaction');
+    await submit('Add transaction');
+    expect(dialog().getByText('Type an amount.')).toBeInTheDocument();
+    expect(dialog().getByText('Say in a word or two what it was.')).toBeInTheDocument();
+    expect(dialog().getByLabelText('Amount')).toHaveFocus();
+    expect(writes).toEqual([]);
+  });
+
+  it('keeps what was typed when the server fails, and saves on the next try', async () => {
+    const { state, writes } = await show('/transactions');
+    await openNew('New transaction');
+    await type('Amount', '3');
+    await type('Description', 'Coffee');
+    state.refuse = { status: 500, code: 'internal' };
+    await submit('Add transaction');
+
+    expect(await screen.findByText(/The server didn’t answer/)).toBeInTheDocument();
+    expect(dialog().getByLabelText('Description')).toHaveValue('Coffee');
+    await submit('Try again');
+    await closed();
+    expect(writes).toHaveLength(1);
+  });
+
+  it('edits one, and undo writes back what it was', async () => {
+    const { writes } = await show('/transactions');
+    await press(/Parking/);
+    await submit('Edit');
+    expect(dialog().getByLabelText('Amount')).toHaveValue('6.50');
+    await type('Amount', '8.50');
+    await submit('Save changes');
+
+    expect(await screen.findByText(/^Saved\./)).toBeInTheDocument();
+    expect(writes[0]).toMatchObject({
+      method: 'PUT',
+      path: '/api/transactions/parking',
+      body: { amount_minor: -850, description: 'Parking' },
+    });
+    await press('Undo');
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]).toMatchObject({ method: 'PUT', body: { amount_minor: -650 } });
+  });
+
+  it('deletes one after asking, and brings it back', async () => {
+    const { writes } = await show('/transactions');
+    await press(/Parking/);
+    await submit('Delete');
+    expect(dialog().getByText('Delete “Parking”?')).toBeInTheDocument();
+    expect(writes).toEqual([]);
+    await submit('Delete');
+    await closed();
+    expect(screen.queryByRole('button', { name: /Parking/ })).not.toBeInTheDocument();
+
+    await press('Undo');
+    expect(await button(/Parking/)).toBeInTheDocument();
+    expect(writes.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'DELETE /api/transactions/parking',
+      'POST /api/transactions/parking/restore',
+    ]);
+  });
+
+  it('one the bank reported can only be ignored', async () => {
+    await show('/transactions');
+    await press(/Supermarket/);
+    expect(dialog().getByText(/The bank reported this one/)).toBeInTheDocument();
+    expect(dialog().queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(dialog().queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(dialog().getByRole('button', { name: 'Ignore it' })).toBeInTheDocument();
+  });
+
+  it('finds by name, and shows the deleted ones when asked', async () => {
+    await show('/transactions');
+    expect(await button(/Parking/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Flowers/ })).not.toBeInTheDocument();
+    await press('Show deleted (1)');
+    expect(await button(/Flowers/)).toBeInTheDocument();
+
+    const search = screen.getByRole('searchbox');
+    await fireEvent.input(search, { target: { value: 'park' } });
+    expect(screen.queryByRole('button', { name: /Supermarket/ })).not.toBeInTheDocument();
+    await fireEvent.input(search, { target: { value: 'zzz' } });
+    expect(screen.getByText(/^Nothing matches/)).toBeInTheDocument();
+  });
+
+  it('asks before losing what was typed, also when going to another place', async () => {
+    await show('/transactions');
+    await openNew('New transaction');
+    await type('Description', 'Lunch');
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(dialog().getByText('Leave without saving what you typed?')).toBeInTheDocument();
+    await submit('Keep writing');
+    expect(dialog().getByLabelText('Description')).toHaveValue('Lunch');
+
+    go('/accounts');
+    expect(location.pathname).toBe('/transactions');
+    await waitFor(() =>
+      expect(dialog().getByText('Leave without saving what you typed?')).toBeInTheDocument(),
+    );
+    await submit('Discard');
+    await closed();
+    go('/accounts');
+    expect(location.pathname).toBe('/accounts');
+  });
+
+  it('with only synced accounts there is nothing to write in', async () => {
+    await show('/transactions', { accounts: [BANK] });
+    expect(await screen.findByRole('link', { name: 'Keep an account by hand' })).toHaveAttribute(
+      'href',
+      '/accounts',
+    );
+    expect(screen.queryByRole('button', { name: 'New transaction' })).not.toBeInTheDocument();
+  });
+
+  it('speaks Portuguese, with its decimal comma', async () => {
+    setLocale('pt-BR');
+    const { writes } = await show('/transactions', {}, 'Transações');
+    await openNew('Nova transação');
+    await type('Valor', '1.234,56');
+    await type('Descrição', 'Almoço');
+    await submit('Adicionar transação');
+    await closed();
+    expect(writes[0]).toMatchObject({ body: { amount_minor: -123456, description: 'Almoço' } });
+  });
+});
+
+describe('the plan', () => {
+  it('shows fixed items and envelopes, not the savings', async () => {
+    await show('/plan');
+    expect(await button(/^Phone/)).toHaveTextContent('€200.00');
+    expect(await button(/^Groceries/)).toHaveTextContent('Spent €410.00 · €190.00 left');
+    expect(screen.queryByRole('button', { name: /Emergency fund/ })).not.toBeInTheDocument();
+  });
+
+  it('adds an envelope from this month, and undo takes it out', async () => {
+    const { writes } = await show('/plan');
+    await press(/^Add an envelope/);
+    await type('Name', 'Pets');
+    await type(/^Amount a month/, '40');
+    await submit('Add to the plan');
+    await closed();
+    expect(writes[0]).toEqual({
+      method: 'POST',
+      path: '/api/plan-items',
+      body: {
+        type: 'variable',
+        applies_from: '2026-11-27',
+        name: 'Pets',
+        amount_minor: 4000,
+        due_day: null,
+      },
+    });
+    expect(await button(/^Pets/)).toBeInTheDocument();
+    await press('Undo');
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Pets/ })).toBeNull());
+    expect(writes.at(-1)?.method).toBe('DELETE');
+  });
+
+  it('a change from next month keeps this month as it is', async () => {
+    const { writes } = await show('/plan');
+    await press(/^Phone/);
+    await type(/^Amount a month/, '250');
+    await fireEvent.click(dialog().getByRole('radio', { name: /January/ }));
+    await submit('Save changes');
+    await closed();
+    expect(writes[0]).toMatchObject({
+      method: 'PUT',
+      path: '/api/plan-items/Phone/versions',
+      body: {
+        versions: [
+          { applies_from: '2026-08-27', amount_minor: 20000 },
+          { applies_from: '2026-12-27', amount_minor: 25000, active: true },
+        ],
+      },
+    });
+    expect(screen.getByText('Saved. It applies from January.')).toBeInTheDocument();
+    expect(await button(/^Phone/)).toHaveTextContent('€250.00 from January');
+  });
+
+  it('refuses a name that is taken', async () => {
+    const { writes } = await show('/plan');
+    await press(/^Add a fixed item/);
+    await type('Name', 'phone');
+    await type(/^Amount a month/, '10');
+    await submit('Add to the plan');
+    expect(dialog().getByText('The plan already has an item with this name.')).toBeInTheDocument();
+    expect(writes).toEqual([]);
+  });
+
+  it('deletes an item with nothing paid from this month, and brings it back', async () => {
+    const { writes } = await show('/plan');
+    await press(/^Phone/);
+    await submit('Delete');
+    expect(dialog().getByText('Delete “Phone” from the plan?')).toBeInTheDocument();
+    await submit('Delete');
+    await closed();
+    expect(writes[0]).toMatchObject({
+      body: { versions: [{ active: true }, { applies_from: '2026-11-27', active: false }] },
+    });
+    expect(screen.queryByRole('button', { name: /^Phone/ })).not.toBeInTheDocument();
+    await press('Undo');
+    expect(await button(/^Phone/)).toBeInTheDocument();
+    expect(writes[1]).toMatchObject({ body: { versions: [{ active: true }] } });
+  });
+
+  it('without a month yet, points to what starts one', async () => {
+    await show('/plan', { accounts: [], transactions: [], items: [], month: null });
+    expect(
+      await screen.findByRole('heading', { name: 'The plan starts with your first transaction' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('skipping a fixed item', () => {
+  it('leaves it out of this month only', async () => {
+    const { writes } = await show('/plan');
+    await press(/^Phone/);
+    await submit('Skip this month');
+    await closed();
+    expect(writes).toMatchObject([
+      { method: 'PUT', path: '/api/plan-items/Phone/skips/2026-11-27' },
+    ]);
+  });
+});
+
+describe('an account kept by hand', () => {
+  it('is added, and its first transaction starts in it', async () => {
+    const { writes } = await show('/accounts');
+    await openNew('Add account by hand');
+    await type('Name', 'Meal card');
+    await type('How much is in it today?', '80');
+    await submit('Add account');
+    await closed();
+    expect(writes[0]).toMatchObject({
+      method: 'POST',
+      path: '/api/accounts',
+      body: { name: 'Meal card', kind: 'checking', currency: 'EUR', balance_minor: 8000 },
+    });
+    expect(await screen.findByText('Meal card')).toBeInTheDocument();
+
+    await press('Write one');
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(location.pathname).toBe('/transactions');
+    expect(dialog().getByLabelText(/^Account/)).toHaveValue('new');
+  });
+});

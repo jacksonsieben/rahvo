@@ -249,7 +249,7 @@ const ICON_SHAPE: Record<DmIcon, Shape> = {
   review: 'diamond',
   accounts: 'square',
   settings: 'square',
-  plus: 'bar',
+  plus: 'square',
   chevron: 'square',
   info: 'square',
   check: 'square',
@@ -280,6 +280,7 @@ export const ART = {
     '00v0v0s0v0v00',
     '0bbbbbbbbbbb0',
   ],
+  plan: ['sssssssss0000', '0000000000000', 'tttttt0000000', '0000000000000', 'hhh0000000000'],
   list: [
     'c0bbbbbbbbb00',
     '0000000000000',

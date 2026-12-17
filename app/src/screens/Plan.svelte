@@ -1,0 +1,194 @@
+<!--
+  The plan: the fixed items and envelopes, with where each stands this month,
+  and what they leave to spend.
+-->
+<script lang="ts">
+  import { MediaQuery } from 'svelte/reactivity';
+  import type { Api, PlanItem } from '../lib/api/client';
+  import { capital } from '../lib/dates';
+  import { TINT } from '../lib/dm';
+  import type { Desk, Mode } from '../lib/entry/desk.svelte';
+  import { itemState, versionOf, type ItemDraft } from '../lib/entry/draft';
+  import { planMeta } from '../lib/entry/text';
+  import { locale, t } from '../lib/i18n/index.svelte';
+  import { money } from '../lib/money';
+  import { envelopeCells, mark } from '../lib/month/cascade';
+  import { amount, lineTitle, subtitle } from '../lib/month/text';
+  import { navigate } from '../lib/router.svelte';
+  import Amount from '../lib/ui/Amount.svelte';
+  import EmptyState from '../lib/ui/EmptyState.svelte';
+  import Icon from '../lib/ui/Icon.svelte';
+  import Svg from '../lib/ui/Svg.svelte';
+  import Failed from './entry/Failed.svelte';
+  import Panel from './entry/Panel.svelte';
+  import Sum from './month/Sum.svelte';
+
+  let { api, desk, error, onRetry }: { api: Api; desk: Desk; error: unknown; onRetry: () => void } =
+    $props();
+
+  const MODES: Mode[] = ['new-item', 'edit-item', 'delete-item'];
+
+  const wide = new MediaQuery('(min-width: 1100px)');
+  const month = $derived(desk.open);
+
+  const sections = $derived(
+    (['fixed', 'variable'] as const).map((kind) => {
+      const items = desk.planItems.filter((item) => item.type === kind);
+      const total = items.reduce(
+        (sum, item) => sum + (itemState(item, desk.start)?.now?.amount_minor ?? 0),
+        0,
+      );
+      return { kind, items, total };
+    }),
+  );
+
+  const TEXTS = {
+    fixed: { title: 'month.line_fixed', add: 'plan.add_fixed', why: 'plan.add_fixed_text' },
+    variable: {
+      title: 'month.line_variable',
+      add: 'plan.add_variable',
+      why: 'plan.add_variable_text',
+    },
+  } as const;
+
+  function shape(item: PlanItem, kind: ItemDraft['kind']): string {
+    const base = kind === 'fixed' ? 'square' : 'triangle';
+    const now = desk.itemInMonth(item.id);
+    if (!itemState(item, desk.start)?.now) return mark('ring', TINT[base]);
+    if (kind === 'variable') {
+      const over = (now?.over_minor ?? 0) > 0;
+      return over ? mark('diamond', TINT.diamond) : mark(base, TINT[base]);
+    }
+    if (now && now.payments > 0) return mark(base, TINT[base]);
+    return now?.status === 'skipped' ? mark('bar', TINT.bar) : mark('ring', TINT[base]);
+  }
+</script>
+
+{#snippet leaves()}
+  {#if month}
+    {@const { cascade } = month}
+    {@const figure = (minor: number, sign = false) => money(minor, desk.currency, { sign })}
+    <p class="overline">{t('plan.leaves')}</p>
+    <Sum
+      rows={[
+        { label: t('month.line_income'), value: figure(cascade.income_minor, true) },
+        cascade.carried_minor === null
+          ? { label: t('month.line_carried'), value: '—', plain: true }
+          : { label: lineTitle('carried', month), value: figure(cascade.carried_minor, true) },
+        { label: t('month.line_fixed'), value: figure(0 - cascade.fixed_minor) },
+        { label: t('month.line_saving'), value: figure(0 - cascade.saving_minor) },
+        { label: t('month.line_variable'), value: figure(0 - cascade.variable_minor) },
+        {
+          label: t('month.line_free_to_spend'),
+          value: figure(cascade.free_to_spend_minor),
+          total: true,
+        },
+      ]}
+    />
+    <p class="mo-detail__foot">{t('plan.foot')}</p>
+  {/if}
+{/snippet}
+
+{#if error}<Failed {error} {onRetry} />{/if}
+
+{#if desk.loaded && month}
+  <div class="mo stack-lg en-screen">
+    <p class="topbar__sub mo-sub">
+      {`${capital(desk.monthName)} · ${subtitle(month)}`.toLocaleUpperCase(locale())}
+    </p>
+
+    <div class="stack-lg">
+      {#if desk.planItems.length === 0}
+        <section class="card lattice">
+          <EmptyState
+            art="plan"
+            title={t('plan.empty_title', { month: desk.monthName })}
+            text={t('plan.empty_text')}
+          />
+        </section>
+      {/if}
+      {#each sections as { kind, items, total } (kind)}
+        {@const texts = TEXTS[kind]}
+        <section class="en-{kind}">
+          <div class="section-title">
+            <h2>{t(texts.title)}</h2>
+            <span class="amount">
+              {#if items.length > 0}<Amount value={money(total, desk.currency)} />{:else}—{/if}
+            </span>
+          </div>
+          <div class="card card--flush">
+            <ul class="list">
+              {#each items as item (item.id)}
+                {@const version = versionOf(item, desk.start)}
+                {@const now = desk.itemInMonth(item.id)}
+                <li>
+                  <button
+                    type="button"
+                    class="lrow en-row"
+                    class:en-off={now?.status === 'skipped'}
+                    data-row={item.id}
+                    aria-current={desk.id === item.id ? 'true' : undefined}
+                    onclick={() => desk.show('edit-item', item.id)}
+                  >
+                    <span class="lrow__lead"><Svg svg={shape(item, kind)} /></span>
+                    <span class="lrow__body">
+                      <span class="lrow__title d-block">{version?.name}</span>
+                      <span class="lrow__meta d-block">
+                        {planMeta(item, now, {
+                          start: desk.start,
+                          currency: desk.currency,
+                          month: desk.monthName,
+                          next: desk.nextName,
+                        })}
+                      </span>
+                      {#if kind === 'variable' && now}<Svg svg={envelopeCells(now)} />{/if}
+                    </span>
+                    <span class="lrow__trail">
+                      <span class="amount">
+                        {amount(version?.amount_minor ?? 0, desk.currency)}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              {/each}
+              <li>
+                <button
+                  type="button"
+                  class="lrow en-row"
+                  onclick={() => desk.show('new-item', null, kind)}
+                >
+                  <span class="lrow__lead"><Icon name="plus" /></span>
+                  <span class="lrow__body">
+                    <span class="lrow__title d-block">{t(texts.add)}</span>
+                    <span class="lrow__meta d-block">{t(texts.why)}</span>
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </section>
+      {/each}
+      {#if !wide.current}<section class="card">{@render leaves()}</section>{/if}
+    </div>
+
+    <Panel {api} {desk} modes={MODES} idle={leaves} />
+  </div>
+{:else if desk.loaded && desk.ready && !error}
+  <section class="card lattice">
+    <EmptyState art="plan" title={t('plan.no_month')} text={t('plan.no_month_text')}>
+      {#snippet actions()}
+        {#if desk.handAccounts.length > 0}
+          <a class="btn" href="/transactions" onclick={(e) => navigate(e, '/transactions')}>
+            {t('nav.transactions')}
+          </a>
+        {:else}
+          <a class="btn" href="/accounts" onclick={(e) => navigate(e, '/accounts')}>
+            {t('nav.accounts')}
+          </a>
+        {/if}
+      {/snippet}
+    </EmptyState>
+  </section>
+{:else if !error}
+  <p class="sr-only" role="status">{t('app.loading')}</p>
+{/if}

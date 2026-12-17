@@ -79,7 +79,7 @@ BEGIN
         (id, user_id, account_id, currency, source, provider_tx_id, booked_on, amount_minor,
          description, counterparty_name)
     SELECT tx, who, a.id, a.currency, 'import', tx::text, booked, amount, payer, payer
-    FROM accounts a WHERE a.user_id = who AND a.kind = 'checking';
+    FROM accounts a WHERE a.user_id = who AND NOT a.by_hand;
     IF what IS NOT NULL THEN
         INSERT INTO transaction_flows (transaction_id, user_id, flow, source)
         VALUES (tx, who, what, 'rule');
@@ -132,8 +132,8 @@ DECLARE
     month date;
     bill record;
 BEGIN
-    INSERT INTO accounts (user_id, name, kind, currency)
-    VALUES (who, 'Main account', 'checking', 'EUR');
+    INSERT INTO accounts (user_id, name, kind, currency, by_hand)
+    VALUES (who, 'Main account', 'checking', 'EUR', false);
 
     FOR bill IN SELECT * FROM pg_temp.fake_plan() LOOP
         WITH item AS (
@@ -218,7 +218,43 @@ RETURNS void LANGUAGE sql AS $$
     SELECT pg_temp.fake_tx(who, start + 10, -2400, 'Bookshop');
     SELECT pg_temp.fake_tx(who, start + 12, 4500, 'Marketplace sale');
     SELECT pg_temp.fake_tx(who, start + 15, -3900, 'Birthday gift');
-    SELECT pg_temp.fake_tx(who, start + 19, -650, 'Parking');
+    -- Alex wrote this one by hand: see fake_cash.
+    SELECT pg_temp.fake_tx(who, start + 19, -650, 'Parking')
+    WHERE who <> '00000000-0000-4000-8000-000000000001';
+$$;
+
+-- An account kept by hand: €50.00 declared, €60.00 withdrawn into it, a parking
+-- ticket written and then edited, and flowers that were deleted. It leaves
+-- €103.50, and the month as fake_extras leaves everyone else's.
+CREATE OR REPLACE FUNCTION pg_temp.fake_cash(who uuid) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    cash uuid := gen_random_uuid();
+    withdrawal uuid := gen_random_uuid();
+    parking uuid := gen_random_uuid();
+    noon timestamptz := current_date + interval '12 hours';
+BEGIN
+    INSERT INTO accounts (id, user_id, name, kind, currency, created_at)
+    VALUES (cash, who, 'Cash', 'checking', 'EUR', clock_timestamp());
+    INSERT INTO balance_snapshots
+        (user_id, account_id, source, amount_minor, currency, reference_date, created_at)
+    VALUES (who, cash, 'manual', 5000, 'EUR', current_date - 5, noon - interval '5 days');
+
+    PERFORM pg_temp.fake_tx(who, current_date - 4, -6000, 'Cash withdrawal', NULL, 'transfer');
+    INSERT INTO transactions
+        (id, user_id, account_id, currency, source, booked_on, amount_minor, description,
+         created_at, voided_at, replaces_id)
+    VALUES
+        (withdrawal, who, cash, 'EUR', 'manual', current_date - 4, 6000, 'Cash withdrawal',
+         noon - interval '4 days', NULL, NULL),
+        (gen_random_uuid(), who, cash, 'EUR', 'manual', current_date - 3, -2200, 'Flowers',
+         noon - interval '3 days', noon - interval '2 days', NULL),
+        (parking, who, cash, 'EUR', 'manual', current_date - 2, -850, 'Parking',
+         noon - interval '2 days', noon - interval '1 day', NULL),
+        (gen_random_uuid(), who, cash, 'EUR', 'manual', current_date - 2, -650, 'Parking',
+         noon - interval '1 day', NULL, parking);
+    INSERT INTO transaction_flows (transaction_id, user_id, flow, source)
+    VALUES (withdrawal, who, 'transfer', 'user');
+END;
 $$;
 
 DO $$
@@ -239,6 +275,7 @@ BEGIN
     PERFORM pg_temp.fake_spending(alex, start + 1, 26830, 11, 'Groceries', 'Corner Market');
     PERFORM pg_temp.fake_spending(alex, start + 6, 2200, 3, 'Transport', 'City Transport');
     PERFORM pg_temp.fake_spending(alex, start + 9, 3500, 2, 'Personal', 'Example Shop');
+    PERFORM pg_temp.fake_cash(alex);
 
     start := current_date - 25;
     PERFORM pg_temp.fake_history(olive, start, start, 6);

@@ -5,6 +5,7 @@ import { applyTheme } from './lib/prefs.svelte';
 import './styles/base.css';
 import './styles/piste.css';
 import './styles/month.css';
+import './styles/entry.css';
 
 document.documentElement.lang = locale();
 applyTheme();

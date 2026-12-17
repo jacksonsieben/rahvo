@@ -87,6 +87,13 @@ For every plan item in the period, Rahvo compares **planned** with **actual**
 - **Free now** can be negative. That is the point: it says the month is over
   budget, by how much.
 
+### What a change would do
+
+Before saving a transaction or a plan change, the app shows what it does to the
+open month. `POST /api/month/preview` makes the change in a database transaction,
+works the month out again, and rolls it back: the figures are the ones saving
+gives, by the same rules, and nothing is stored.
+
 ### Saving is committed, not spent
 
 Saving items behave like fixed items in the cascade (they come off the top),

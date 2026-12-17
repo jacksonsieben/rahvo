@@ -298,7 +298,8 @@ expense ([01](01-domain.md)).
 
 - It has no balance unless the user gives one. A declared balance is stored
   like a reported one (`balance_snapshot` with source `manual`, and a date),
-  so the same derivation applies.
+  so the same derivation applies: the latest balance given, plus what was booked
+  after its date, or written by hand on that same day after it was given.
 - If that bank is connected later, the user can **merge** the manual account
   into the synced one: annotations (transfer pairs pointing at it) move to
   the synced account; manual transactions on it stay, marked as from before
@@ -308,9 +309,10 @@ expense ([01](01-domain.md)).
 
 - Allowed on accounts kept by hand: date, amount, currency (the account's),
   description, optional counterparty.
-- `source: manual`, `provider_tx_id` = a random id (`m:` + UUID).
-- Not editable: the user can **void** one (soft delete, kept and shown as
-  voided in its history) and write a new one ([01](01-domain.md)).
+- `source: manual`, with no `provider_tx_id`.
+- The user can edit one, delete it and bring it back. Nothing is overwritten:
+  each of these voids a row or writes a new one, and its history shows them all
+  ([01](01-domain.md)).
 - They go through the same rules, transfer matching and month as imported
   ones.
 

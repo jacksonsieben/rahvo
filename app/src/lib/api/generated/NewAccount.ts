@@ -8,4 +8,8 @@ export type NewAccount = { name: string, kind: AccountKind,
 /**
  * Three letters (`EUR`).
  */
-currency: string, };
+currency: string, 
+/**
+ * What is in it today; without it the account shows no balance.
+ */
+balance_minor: number | null, };

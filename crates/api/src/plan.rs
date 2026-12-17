@@ -5,6 +5,8 @@
 //! | `GET /api/plan-items` | every item with its versions |
 //! | `POST /api/plan-items` | adds one |
 //! | `POST /api/plan-items/{id}/versions` | changes one from a period on |
+//! | `PUT /api/plan-items/{id}/versions` | puts these versions in place of the ones it has |
+//! | `DELETE /api/plan-items/{id}` | takes back one no transaction is linked to |
 //! | `PUT /api/plan-items/{id}/skips/{day}` | "skip it this month", for the period holding that day |
 //! | `DELETE /api/plan-items/{id}/skips/{day}` | expects it again |
 
@@ -13,7 +15,7 @@ use axum::{
     Json, Router,
     extract::State,
     http::StatusCode,
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use chrono::NaiveDate;
 use rahvo_domain::{
@@ -23,7 +25,7 @@ use rahvo_domain::{
     },
     record,
 };
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
@@ -36,7 +38,11 @@ use crate::{
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/plan-items", get(list).post(add))
-        .route("/api/plan-items/{id}/versions", post(add_version))
+        .route("/api/plan-items/{id}", delete(remove))
+        .route(
+            "/api/plan-items/{id}/versions",
+            post(add_version).put(put_versions),
+        )
         .route("/api/plan-items/{id}/skips/{day}", put(skip).delete(unskip))
 }
 
@@ -52,7 +58,7 @@ struct Row {
 }
 
 /// The user's plan, in the order it was written.
-pub(crate) async fn load(pool: &PgPool, user_id: Uuid) -> Result<Vec<PlanItem>, ApiError> {
+pub(crate) async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<PlanItem>, ApiError> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT i.id, i.type, v.applies_from, v.name, v.amount_minor, v.due_day, v.active
          FROM plan_items i
@@ -61,7 +67,7 @@ pub(crate) async fn load(pool: &PgPool, user_id: Uuid) -> Result<Vec<PlanItem>, 
          ORDER BY i.created_at, i.id, v.applies_from",
     )
     .bind(user_id)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
 
     let mut plan: Vec<PlanItem> = Vec::new();
@@ -126,7 +132,8 @@ async fn list(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> Result<Json<Vec<api::PlanItem>>, ApiError> {
-    let plan = load(&state.pool, user.id).await?;
+    let mut db = state.pool.acquire().await?;
+    let plan = load(&mut db, user.id).await?;
     Ok(Json(plan.into_iter().map(to_api).collect()))
 }
 
@@ -135,30 +142,100 @@ async fn add(
     user: CurrentUser,
     JsonBody(body): JsonBody<api::NewPlanItem>,
 ) -> Result<(StatusCode, Json<api::PlanItem>), ApiError> {
-    let kind = kind_from_api(body.kind);
+    let mut tx = state.pool.begin().await?;
+    let item = write(&mut tx, user.id, body).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(to_api(item))))
+}
+
+/// Adds an item with its first version.
+pub(crate) async fn write(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    new: api::NewPlanItem,
+) -> Result<PlanItem, ApiError> {
+    let kind = kind_from_api(new.kind);
     let version = checked(api::PlanItemVersion {
-        applies_from: body.applies_from,
-        name: body.name,
-        amount_minor: body.amount_minor,
-        due_day: body.due_day,
+        applies_from: new.applies_from,
+        name: new.name,
+        amount_minor: new.amount_minor,
+        due_day: new.due_day,
         active: true,
     })?;
-
-    let mut tx = state.pool.begin().await?;
     let id: Uuid =
         sqlx::query_scalar("INSERT INTO plan_items (user_id, type) VALUES ($1, $2) RETURNING id")
-            .bind(user.id)
+            .bind(user_id)
             .bind(kind.as_str())
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut *db)
             .await?;
-    save_version(&mut tx, user.id, id, &version).await?;
-    tx.commit().await?;
-    let item = PlanItem {
+    save_version(db, user_id, id, &version).await?;
+    Ok(PlanItem {
         id,
         kind,
         versions: vec![version],
-    };
-    Ok((StatusCode::CREATED, Json(to_api(item))))
+    })
+}
+
+/// Takes back an item that was just added. One with a transaction linked to it
+/// is ended instead (a version that is not active), so past months keep it.
+async fn remove(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    PathParam(id): PathParam<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let mut db = state.pool.acquire().await?;
+    must_exist(&mut db, user.id, id).await?;
+    let removed = sqlx::query(
+        "DELETE FROM plan_items i WHERE i.id = $1 AND i.user_id = $2
+           AND NOT EXISTS (SELECT 1 FROM transaction_plan_items l
+                           WHERE l.plan_item_id = i.id AND l.user_id = i.user_id)",
+    )
+    .bind(id)
+    .bind(user.id)
+    .execute(&mut *db)
+    .await?
+    .rows_affected();
+    if removed == 0 {
+        return Err(ApiError::conflict(
+            "plan_item_in_use",
+            "Transactions are linked to this plan item: end it instead",
+        ));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn put_versions(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    PathParam(id): PathParam<Uuid>,
+    JsonBody(body): JsonBody<api::PlanItemVersions>,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = state.pool.begin().await?;
+    set_versions(&mut tx, user.id, id, body.versions).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Makes `versions` the only ones the item has.
+pub(crate) async fn set_versions(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+    versions: Vec<api::PlanItemVersion>,
+) -> Result<(), ApiError> {
+    if versions.is_empty() {
+        return Err(ApiError::bad_request("A plan item needs a version"));
+    }
+    must_exist(db, user_id, id).await?;
+    sqlx::query("DELETE FROM plan_item_versions WHERE plan_item_id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(user_id)
+        .execute(&mut *db)
+        .await?;
+    for version in versions {
+        save_version(db, user_id, id, &checked(version)?).await?;
+    }
+    Ok(())
 }
 
 /// A version of a day that has one already takes its place.
@@ -169,9 +246,9 @@ async fn add_version(
     JsonBody(body): JsonBody<api::PlanItemVersion>,
 ) -> Result<StatusCode, ApiError> {
     let version = checked(body)?;
-    must_exist(&state.pool, user.id, id).await?;
-    let mut connection = state.pool.acquire().await?;
-    save_version(&mut connection, user.id, id, &version).await?;
+    let mut db = state.pool.acquire().await?;
+    must_exist(&mut db, user.id, id).await?;
+    save_version(&mut db, user.id, id, &version).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -211,13 +288,13 @@ async fn save_version(
     Ok(())
 }
 
-async fn must_exist(pool: &PgPool, user_id: Uuid, id: Uuid) -> Result<(), ApiError> {
+async fn must_exist(db: &mut PgConnection, user_id: Uuid, id: Uuid) -> Result<(), ApiError> {
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM plan_items WHERE id = $1 AND user_id = $2)",
     )
     .bind(id)
     .bind(user_id)
-    .fetch_one(pool)
+    .fetch_one(db)
     .await?;
     if exists {
         Ok(())
@@ -232,9 +309,9 @@ async fn skip(
     PathParam((id, day)): PathParam<(Uuid, NaiveDate)>,
     QueryParams(query): QueryParams<Today>,
 ) -> Result<StatusCode, ApiError> {
-    must_exist(&state.pool, user.id, id).await?;
-    let period = month::period_holding(&state.pool, user.id, query.day()?, day).await?;
     let mut tx = state.pool.begin().await?;
+    must_exist(&mut tx, user.id, id).await?;
+    let period = month::period_holding(&mut tx, user.id, query.day()?, day).await?;
     expect_again(&mut tx, user.id, id, &period).await?;
     sqlx::query("INSERT INTO plan_item_skips (plan_item_id, user_id, day) VALUES ($1, $2, $3)")
         .bind(id)
@@ -252,10 +329,10 @@ async fn unskip(
     PathParam((id, day)): PathParam<(Uuid, NaiveDate)>,
     QueryParams(query): QueryParams<Today>,
 ) -> Result<StatusCode, ApiError> {
-    must_exist(&state.pool, user.id, id).await?;
-    let period = month::period_holding(&state.pool, user.id, query.day()?, day).await?;
-    let mut connection = state.pool.acquire().await?;
-    expect_again(&mut connection, user.id, id, &period).await?;
+    let mut db = state.pool.acquire().await?;
+    must_exist(&mut db, user.id, id).await?;
+    let period = month::period_holding(&mut db, user.id, query.day()?, day).await?;
+    expect_again(&mut db, user.id, id, &period).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

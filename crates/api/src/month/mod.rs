@@ -4,6 +4,7 @@
 //! | Route | What |
 //! |---|---|
 //! | `GET /api/month?period=` | the open month, or the one holding that day |
+//! | `POST /api/month/preview` | the open month without a change and with it; nothing is saved |
 //! | `PUT /api/main-income` | "yes, it is my salary": months follow that payer |
 //! | `DELETE /api/main-income` | back to calendar months |
 //! | `POST /api/main-income/declined` | "no": that payer is not suggested again |
@@ -15,6 +16,7 @@
 //! where the user is; without it, it is the server's (UTC).
 
 pub(crate) mod load;
+mod preview;
 mod view;
 
 use api_types::month as api;
@@ -34,7 +36,7 @@ use rahvo_domain::{
     record,
 };
 use serde::Deserialize;
-use sqlx::PgPool;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
@@ -47,6 +49,7 @@ use load::{Loaded, load};
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/month", get(month))
+        .route("/api/month/preview", post(preview::preview))
         .route(
             "/api/main-income",
             put(confirm_income).delete(forget_income),
@@ -86,18 +89,19 @@ async fn month(
     QueryParams(query): QueryParams<MonthQuery>,
 ) -> Result<Json<api::MonthView>, ApiError> {
     let today = Today { today: query.today }.day()?;
-    let loaded = load(&state.pool, user.id, today, None).await?;
+    let mut db = state.pool.acquire().await?;
+    let loaded = load(&mut db, user.id, today, None).await?;
     Ok(Json(view::view(&loaded, query.period)?))
 }
 
 /// The period of `user_id` that holds `day`.
 pub(crate) async fn period_holding(
-    pool: &PgPool,
+    db: &mut PgConnection,
     user_id: Uuid,
     today: NaiveDate,
     day: NaiveDate,
 ) -> Result<Period, ApiError> {
-    let loaded = load(pool, user_id, today, None).await?;
+    let loaded = load(db, user_id, today, None).await?;
     loaded
         .ledger
         .periods()
@@ -112,7 +116,7 @@ fn no_period() -> ApiError {
 
 /// The credit the user points at, in a ledger of its currency.
 async fn pointed_at(
-    pool: &PgPool,
+    db: &mut PgConnection,
     user_id: Uuid,
     today: NaiveDate,
     id: Uuid,
@@ -122,10 +126,10 @@ async fn pointed_at(
         sqlx::query_scalar("SELECT currency FROM transactions WHERE id = $1 AND user_id = $2")
             .bind(id)
             .bind(user_id)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *db)
             .await?
             .ok_or_else(no_transaction)?;
-    let loaded = load(pool, user_id, today, Some(currency)).await?;
+    let loaded = load(db, user_id, today, Some(currency)).await?;
     let tx = loaded
         .ledger
         .txs
@@ -154,10 +158,10 @@ async fn confirm_income(
     JsonBody(body): JsonBody<api::MainIncomeRequest>,
 ) -> Result<StatusCode, ApiError> {
     let today = query.day()?;
-    let (loaded, tx) = pointed_at(&state.pool, user.id, today, body.transaction_id).await?;
+    let mut db = state.pool.begin().await?;
+    let (loaded, tx) = pointed_at(&mut db, user.id, today, body.transaction_id).await?;
     let source = MainIncome::confirm(&tx, &loaded.ledger.txs).map_err(not_a_salary)?;
 
-    let mut db = state.pool.begin().await?;
     sqlx::query("DELETE FROM income_sources WHERE user_id = $1 AND is_main")
         .bind(user.id)
         .execute(&mut *db)
@@ -210,7 +214,8 @@ async fn decline_income(
     JsonBody(body): JsonBody<api::MainIncomeRequest>,
 ) -> Result<StatusCode, ApiError> {
     let today = query.day()?;
-    let (_, tx) = pointed_at(&state.pool, user.id, today, body.transaction_id).await?;
+    let mut db = state.pool.acquire().await?;
+    let (_, tx) = pointed_at(&mut db, user.id, today, body.transaction_id).await?;
     let payer = tx
         .payer
         .key()
@@ -220,7 +225,7 @@ async fn decline_income(
     )
     .bind(user.id)
     .bind(payer)
-    .execute(&state.pool)
+    .execute(&mut *db)
     .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -298,7 +303,8 @@ async fn set_carry(
         api::Carry::Nothing => ("nothing", None),
         api::Carry::Part { amount_minor } => ("part", Some(record::planned(amount_minor)?)),
     };
-    let period = period_holding(&state.pool, user.id, query.day()?, day).await?;
+    let mut db = state.pool.begin().await?;
+    let period = period_holding(&mut db, user.id, query.day()?, day).await?;
     if !period.is_closed() {
         return Err(ApiError::conflict(
             "period_open",
@@ -306,7 +312,6 @@ async fn set_carry(
         ));
     }
 
-    let mut db = state.pool.begin().await?;
     sqlx::query("DELETE FROM period_carries WHERE user_id = $1 AND day BETWEEN $2 AND $3")
         .bind(user.id)
         .bind(period.start)

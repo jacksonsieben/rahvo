@@ -2,7 +2,7 @@
 //! transactions and plan items. Amounts are integers in minor units (cents) and
 //! dates are `YYYY-MM-DD`.
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -336,6 +336,15 @@ pub struct Account {
     pub name: String,
     pub kind: AccountKind,
     pub currency: String,
+    /// Kept by hand: transactions can be written on it.
+    pub by_hand: bool,
+    /// What it holds now; null while no balance was ever given.
+    #[ts(type = "number | null")]
+    pub balance_minor: Option<i64>,
+    /// How many transactions it has, without the deleted ones.
+    pub transactions: u32,
+    #[ts(type = "string | null")]
+    pub last_booked_on: Option<NaiveDate>,
 }
 
 /// Body of `POST /api/accounts`: an account kept by hand.
@@ -346,6 +355,9 @@ pub struct NewAccount {
     pub kind: AccountKind,
     /// Three letters (`EUR`).
     pub currency: String,
+    /// What is in it today; without it the account shows no balance.
+    #[ts(type = "number | null")]
+    pub balance_minor: Option<i64>,
 }
 
 /// What a transaction is.
@@ -368,8 +380,12 @@ pub enum Flow {
 pub struct Transaction {
     pub id: Uuid,
     pub account_id: Uuid,
-    /// Written by hand, so it can be voided.
+    /// Written by hand, so it can be edited and deleted.
     pub manual: bool,
+    /// Deleted by the user: it doesn't count, and can be brought back.
+    pub deleted: bool,
+    /// An arrival of the main income.
+    pub main_income: bool,
     #[ts(type = "string")]
     pub booked_on: NaiveDate,
     #[ts(type = "number")]
@@ -381,7 +397,8 @@ pub struct Transaction {
     pub plan_item_id: Option<Uuid>,
 }
 
-/// Body of `POST /api/transactions`, in the account's currency.
+/// Body of `POST /api/transactions` and `PUT /api/transactions/{id}`, in the
+/// account's currency.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct NewTransaction {
@@ -394,6 +411,32 @@ pub struct NewTransaction {
     pub description: String,
     pub counterparty_name: Option<String>,
     pub plan_item_id: Option<Uuid>,
+    /// What it is, when it is not the default (out: expense, in: income);
+    /// `saving` is refused.
+    pub flow: Option<Flow>,
+}
+
+/// What happened to a transaction written by hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum TransactionEventKind {
+    Written,
+    Edited,
+    Deleted,
+    Restored,
+}
+
+/// An item of `GET /api/transactions/{id}/history`, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct TransactionEvent {
+    pub kind: TransactionEventKind,
+    /// When, in RFC 3339.
+    #[ts(type = "string")]
+    pub at: DateTime<Utc>,
+    /// The transaction as it was from then on.
+    pub transaction: Transaction,
 }
 
 /// Body of `PUT /api/transactions/{id}/flow`; `saving` is refused.
@@ -438,6 +481,13 @@ pub struct PlanItemVersion {
     pub active: bool,
 }
 
+/// Body of `PUT /api/plan-items/{id}/versions`: all of them, at least one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct PlanItemVersions {
+    pub versions: Vec<PlanItemVersion>,
+}
+
 /// Body of `POST /api/plan-items`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
@@ -450,4 +500,36 @@ pub struct NewPlanItem {
     #[ts(type = "number")]
     pub amount_minor: i64,
     pub due_day: Option<u32>,
+}
+
+/// Body of `POST /api/month/preview`: a change that is tried, never saved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "change", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum Change {
+    AddTransaction {
+        transaction: NewTransaction,
+    },
+    EditTransaction {
+        id: Uuid,
+        transaction: NewTransaction,
+    },
+    DeleteTransaction {
+        id: Uuid,
+    },
+    AddPlanItem {
+        item: NewPlanItem,
+    },
+    SetPlanItemVersions {
+        id: Uuid,
+        versions: Vec<PlanItemVersion>,
+    },
+}
+
+/// The open month without a change and with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct MonthPreview {
+    pub before: MonthView,
+    pub after: MonthView,
 }

@@ -118,6 +118,15 @@ pub fn planned(amount_minor: i64) -> Result<i64, Invalid> {
     }
 }
 
+/// What an account holds: below zero when it is overdrawn.
+pub fn balance(amount_minor: i64) -> Result<i64, Invalid> {
+    if amount_minor == 0 {
+        Ok(0)
+    } else {
+        moved(amount_minor)
+    }
+}
+
 pub fn date(value: NaiveDate) -> Result<NaiveDate, Invalid> {
     if (1970..2200).contains(&value.year()) {
         Ok(value)
@@ -152,6 +161,9 @@ mod tests {
         assert_eq!(moved(-1), Ok(-1));
         assert_eq!(moved(0), Err(Invalid::AmountInvalid));
         assert_eq!(moved(i64::MIN), Err(Invalid::AmountInvalid));
+        assert_eq!(balance(0), Ok(0));
+        assert_eq!(balance(-5), Ok(-5));
+        assert_eq!(balance(i64::MAX), Err(Invalid::AmountInvalid));
         assert_eq!(planned(0), Ok(0));
         assert_eq!(planned(-1), Err(Invalid::AmountInvalid));
         assert_eq!(planned(i64::MAX), Err(Invalid::AmountInvalid));
