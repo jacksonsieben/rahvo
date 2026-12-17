@@ -249,7 +249,7 @@ const ICON_SHAPE: Record<DmIcon, Shape> = {
   review: 'diamond',
   accounts: 'square',
   settings: 'square',
-  plus: 'bar',
+  plus: 'square',
   chevron: 'square',
   info: 'square',
   check: 'square',
