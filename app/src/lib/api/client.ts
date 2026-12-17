@@ -1,3 +1,18 @@
+import type { Account } from './generated/Account';
+import type { AccountKind } from './generated/AccountKind';
+import type { Change } from './generated/Change';
+import type { Flow } from './generated/Flow';
+import type { FlowRequest } from './generated/FlowRequest';
+import type { MonthPreview } from './generated/MonthPreview';
+import type { NewAccount } from './generated/NewAccount';
+import type { NewPlanItem } from './generated/NewPlanItem';
+import type { NewTransaction } from './generated/NewTransaction';
+import type { PlanItem } from './generated/PlanItem';
+import type { PlanItemType } from './generated/PlanItemType';
+import type { PlanItemVersion } from './generated/PlanItemVersion';
+import type { PlanItemVersions } from './generated/PlanItemVersions';
+import type { Transaction } from './generated/Transaction';
+import type { TransactionEvent } from './generated/TransactionEvent';
 import type { Carry } from './generated/Carry';
 import type { Cascade } from './generated/Cascade';
 import type { ClosedPeriod } from './generated/ClosedPeriod';
@@ -34,6 +49,21 @@ export type {
   SignUpRequest,
 };
 export type { Carry, Cascade, ClosedPeriod, Month, MonthItem, MonthTransaction, MonthView };
+export type {
+  Account,
+  AccountKind,
+  Change,
+  Flow,
+  MonthPreview,
+  NewAccount,
+  NewPlanItem,
+  NewTransaction,
+  PlanItem,
+  PlanItemType,
+  PlanItemVersion,
+  Transaction,
+  TransactionEvent,
+};
 
 /** Base URL of the API. Empty means the page's own origin (the dev proxy). */
 export const apiBaseUrl: string = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
@@ -196,6 +226,76 @@ export class Api {
   async linkPlanItem(transactionId: string, planItemId: string): Promise<void> {
     const body: PlanItemLinkRequest = { plan_item_id: planItemId };
     await this.send('PUT', `/api/transactions/${transactionId}/plan-item`, body);
+  }
+
+  /** The month before and after a change that isn't saved. */
+  previewMonth(today: string, change: Change): Promise<MonthPreview> {
+    return this.json('POST', `/api/month/preview?today=${today}`, change);
+  }
+
+  /*
+   * What the person writes by hand: accounts, transactions, the plan.
+   */
+
+  accounts(): Promise<Account[]> {
+    return this.json('GET', '/api/accounts');
+  }
+
+  addAccount(today: string, body: NewAccount): Promise<Account> {
+    return this.json('POST', `/api/accounts?today=${today}`, body);
+  }
+
+  /** The newest transactions of every account, the deleted ones too. */
+  transactions(): Promise<Transaction[]> {
+    return this.json('GET', '/api/transactions?deleted=true');
+  }
+
+  addTransaction(body: NewTransaction): Promise<Transaction> {
+    return this.json('POST', '/api/transactions', body);
+  }
+
+  /** The answer has a new id: an edit writes a new version. */
+  editTransaction(id: string, body: NewTransaction): Promise<Transaction> {
+    return this.json('PUT', `/api/transactions/${id}`, body);
+  }
+
+  async deleteTransaction(id: string): Promise<void> {
+    await this.send('DELETE', `/api/transactions/${id}`);
+  }
+
+  /** The answer has a new id, as after an edit. */
+  restoreTransaction(id: string): Promise<Transaction> {
+    return this.json('POST', `/api/transactions/${id}/restore`);
+  }
+
+  /** What happened to a transaction, oldest first. */
+  transactionHistory(id: string): Promise<TransactionEvent[]> {
+    return this.json('GET', `/api/transactions/${id}/history`);
+  }
+
+  /** What kind of money it is; 'ignored' leaves it out of the month. */
+  async setFlow(id: string, flow: Flow): Promise<void> {
+    const body: FlowRequest = { flow };
+    await this.send('PUT', `/api/transactions/${id}/flow`, body);
+  }
+
+  planItems(): Promise<PlanItem[]> {
+    return this.json('GET', '/api/plan-items');
+  }
+
+  addPlanItem(body: NewPlanItem): Promise<PlanItem> {
+    return this.json('POST', '/api/plan-items', body);
+  }
+
+  /** All the versions of a plan item, in place of the ones it has. */
+  async setPlanItemVersions(id: string, versions: PlanItemVersion[]): Promise<void> {
+    const body: PlanItemVersions = { versions };
+    await this.send('PUT', `/api/plan-items/${id}/versions`, body);
+  }
+
+  /** Only for an item nothing was paid with. */
+  async deletePlanItem(id: string): Promise<void> {
+    await this.send('DELETE', `/api/plan-items/${id}`);
   }
 
   /** Whether this server can connect banks. */

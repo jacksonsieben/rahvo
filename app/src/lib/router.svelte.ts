@@ -5,6 +5,7 @@
 export const ROUTES = {
   '/': 'month',
   '/transactions': 'transactions',
+  '/plan': 'plan',
   '/review': 'review',
   '/accounts': 'accounts',
   '/settings': 'settings',
@@ -22,6 +23,7 @@ export type Place = (typeof ROUTES)[Path];
 export const PRIVATE: readonly Place[] = [
   'month',
   'transactions',
+  'plan',
   'review',
   'accounts',
   'settings',
@@ -40,7 +42,18 @@ export function pathOf(place: Place): Path {
 
 const state = $state<{ path: string }>({ path: location.pathname });
 
+let mayLeave: () => boolean = () => true;
+
+/** `ask` says whether the place may be left now: a form may hold what was typed. */
+export function guard(ask: () => boolean): void {
+  mayLeave = ask;
+}
+
 addEventListener('popstate', () => {
+  if (location.pathname !== state.path && !mayLeave()) {
+    history.pushState(null, '', state.path);
+    return;
+  }
   state.path = location.pathname;
 });
 
@@ -51,6 +64,7 @@ export function current(): Place {
 
 /** Goes to `path`; `replace` keeps the history entry (redirects). */
 export function go(path: Path, { replace = false } = {}): void {
+  if (!replace && path !== state.path && !mayLeave()) return;
   if (location.pathname !== path) {
     if (replace) history.replaceState(null, '', path);
     else history.pushState(null, '', path);

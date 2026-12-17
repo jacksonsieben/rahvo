@@ -55,6 +55,10 @@ function server(
         return me
           ? Response.json({ today: '2026-12-14', currency: 'EUR', month: null })
           : error(401, 'unauthorized');
+      case 'GET /api/accounts':
+      case 'GET /api/transactions':
+      case 'GET /api/plan-items':
+        return me ? Response.json([]) : error(401, 'unauthorized');
       case 'GET /api/open-banking':
         return me
           ? Response.json({ configured: state.openBanking ?? false })
@@ -320,7 +324,7 @@ describe('signed in', () => {
       'aria-current',
       'page',
     );
-    expect(screen.getByRole('heading', { name: 'No bank connected' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'No bank connected' })).toBeInTheDocument();
 
     await fireEvent.click(within(nav).getByRole('link', { name: 'Review' }));
     expect(await screen.findByRole('heading', { name: 'Nothing to review' })).toBeInTheDocument();
@@ -443,7 +447,7 @@ describe('hide amounts', () => {
 
     expect(await screen.findByRole('heading', { name: 'Transactions' })).toBeInTheDocument();
     expect(screen.queryByText(/2,150/)).not.toBeInTheDocument();
-    const hidden = screen.getAllByRole('button', {
+    const hidden = await screen.findAllByRole('button', {
       name: 'Amount hidden. Tap to show it.',
       hidden: true,
     });

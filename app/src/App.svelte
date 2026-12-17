@@ -8,10 +8,11 @@
   import { untrack } from 'svelte';
   import { Api, ApiError, apiBaseUrl, type Me, type SetupStatus } from './lib/api/client';
   import { capital, isoDay, monthName } from './lib/dates';
+  import { Desk } from './lib/entry/desk.svelte';
   import { providerErrorText } from './lib/errors';
   import { t, type MessageKey } from './lib/i18n/index.svelte';
   import { MonthData } from './lib/month/data.svelte';
-  import { current, go, pathOf, PRIVATE, type Place } from './lib/router.svelte';
+  import { current, go, guard, pathOf, PRIVATE, type Place } from './lib/router.svelte';
   import { hostOf, isApp, savedServer, savedToken, saveServer } from './lib/server';
   import ErrorBanner from './lib/ui/ErrorBanner.svelte';
   import Icon from './lib/ui/Icon.svelte';
@@ -19,7 +20,10 @@
   import Shell from './lib/ui/Shell.svelte';
   import Account from './screens/Account.svelte';
   import Accounts from './screens/Accounts.svelte';
+  import AddButton from './screens/entry/AddButton.svelte';
+  import Toast from './screens/entry/Toast.svelte';
   import Month from './screens/Month.svelte';
+  import Plan from './screens/Plan.svelte';
   import Review from './screens/Review.svelte';
   import Server from './screens/Server.svelte';
   import Settings from './screens/Settings.svelte';
@@ -125,6 +129,7 @@
     if (chosenServer !== server) {
       me = null;
       month.clear();
+      desk.clear();
     }
     saveServer(chosenServer);
     server = chosenServer;
@@ -157,6 +162,7 @@
     }
     me = null;
     month.clear();
+    desk.clear();
     go('/sign-in', { replace: true });
   }
 
@@ -170,9 +176,43 @@
     return month.load(api, day, period);
   }
 
-  // Coming to the month shows the open one.
+  const desk = new Desk(
+    () => api,
+    month,
+    () => day,
+  );
+  guard(() => desk.mayLeave());
+
+  /** The places that show or change what is written by hand. */
+  const BY_HAND: readonly (Place | null)[] = ['transactions', 'plan', 'accounts'];
+
+  /** Loads what the place on screen shows, in the open month. */
+  function load() {
+    const byHand = BY_HAND.includes(place);
+    if (place === 'month' || byHand) void openMonth(null);
+    if (byHand) void desk.load();
+  }
+
+  /** The account to write a transaction in once the transactions are on screen. */
+  let writeIn: string | null = null;
+
+  function write(account: string) {
+    writeIn = account;
+    go('/transactions');
+  }
+
+  // Coming to a place shows it as it is now, without what was open in the last one.
   $effect(() => {
-    if (me && place === 'month') void untrack(() => openMonth(null));
+    if (!me || !place) return;
+    untrack(() => {
+      desk.close();
+      load();
+      if (writeIn) {
+        desk.show('new-tx');
+        desk.startIn(writeIn);
+      }
+      writeIn = null;
+    });
   });
 
   // The session ended: ask again who is signed in, which leads to the sign-in.
@@ -180,14 +220,15 @@
     if (!(month.error instanceof ApiError) || month.error.status !== 401) return;
     untrack(() => {
       month.clear();
+      desk.clear();
       void boot();
     });
   });
 
   /** An app left open overnight comes back to a new day. */
   function visible() {
-    if (document.hidden || !me || place !== 'month' || day === dayItIs()) return;
-    void openMonth(null);
+    if (document.hidden || !me || day === dayItIs()) return;
+    load();
   }
 
   const shown = $derived(month.view?.month ?? null);
@@ -196,6 +237,7 @@
   const TITLES: Record<Place, MessageKey> = {
     month: 'nav.month',
     transactions: 'nav.transactions',
+    plan: 'nav.plan',
     review: 'nav.review',
     accounts: 'nav.accounts',
     settings: 'nav.settings',
@@ -238,6 +280,14 @@
   {/if}
 {/snippet}
 
+{#snippet writeActions()}
+  {#if place === 'accounts'}
+    <AddButton label={t('accounts.add_by_hand')} onclick={() => desk.show('new-account')} />
+  {:else if place === 'transactions' && desk.handAccounts.length > 0}
+    <AddButton label={t('transactions.new')} onclick={() => desk.show('new-tx')} />
+  {/if}
+{/snippet}
+
 {#if phase === 'server' || place === 'server'}
   <Server initial={server ?? apiBaseUrl} {fetchFn} onChosen={chosen} />
 {:else if phase === 'loading'}
@@ -270,17 +320,19 @@
     {me}
     {place}
     title={place === 'month' ? monthTitle : t(TITLES[place])}
-    actions={place === 'month' ? monthActions : undefined}
+    actions={place === 'month' ? monthActions : writeActions}
     onSignOut={signOut}
   >
     {#if place === 'month'}
       <Month {api} data={month} today={day} onOpen={openMonth} />
     {:else if place === 'transactions'}
-      <Transactions />
+      <Transactions {api} {desk} onRetry={load} />
+    {:else if place === 'plan'}
+      <Plan {api} {desk} error={desk.error ?? month.error} onRetry={load} />
     {:else if place === 'review'}
       <Review />
     {:else if place === 'accounts'}
-      <Accounts {api} {me} />
+      <Accounts {api} {me} {desk} onRetry={load} onWrite={write} />
     {:else if place === 'account'}
       <Account {api} {me} onChanged={(next) => (me = next)} onSignOut={signOut} />
     {:else}
@@ -293,6 +345,7 @@
       />
     {/if}
   </Shell>
+  <Toast {desk} />
 {:else if place === 'setup'}
   <Setup {api} onSignedIn={signedIn} />
 {:else if place === 'sign-up'}

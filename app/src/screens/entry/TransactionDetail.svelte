@@ -1,0 +1,124 @@
+<!-- One transaction: what it is, what happened to it, and what can be done. -->
+<script lang="ts">
+  import {
+    ApiError,
+    type Api,
+    type Transaction,
+    type TransactionEvent,
+  } from '../../lib/api/client';
+  import { weekDay } from '../../lib/dates';
+  import type { Desk } from '../../lib/entry/desk.svelte';
+  import { nameOf } from '../../lib/entry/draft';
+  import { historyLines, whatFor } from '../../lib/entry/text';
+  import { t } from '../../lib/i18n/index.svelte';
+  import Icon from '../../lib/ui/Icon.svelte';
+  import Actions from './Actions.svelte';
+  import Figure from './Figure.svelte';
+  import Head from './Head.svelte';
+
+  let { api, desk, tx }: { api: Api; desk: Desk; tx: Transaction } = $props();
+
+  let events = $state.raw<TransactionEvent[]>([]);
+
+  $effect(() => {
+    if (!tx.manual) return;
+    const { id } = tx;
+    let current = true;
+    api.transactionHistory(id).then(
+      (found) => {
+        if (current) events = found;
+      },
+      (error: unknown) => {
+        // The rest of the panel needs nothing from it.
+        if (!(error instanceof ApiError)) throw error;
+      },
+    );
+    return () => (current = false);
+  });
+
+  const history = $derived(
+    historyLines(events, {
+      items: desk.items,
+      accounts: desk.accounts,
+      start: desk.start,
+      today: desk.today(),
+    }),
+  );
+  const over = $derived(
+    t(tx.deleted ? 'entry.deleted_title' : tx.manual ? 'transactions.by_hand' : 'entry.from_bank'),
+  );
+  const fields = $derived([
+    [t('entry.date'), weekDay(tx.booked_on)],
+    [t('entry.account'), desk.accountOf(tx.account_id)?.name ?? ''],
+    [t('entry.plan'), whatFor(tx, desk.items, desk.start)],
+  ]);
+</script>
+
+<div class="en-form">
+  <Head {desk} {over} title={nameOf(tx) || '—'} />
+  <Figure {tx} />
+  <dl class="en-fields">
+    {#each fields as [label, value] (label)}
+      <div>
+        <dt>{label}</dt>
+        <dd>{value}</dd>
+      </div>
+    {/each}
+  </dl>
+  {#if tx.manual}
+    <section>
+      <p class="overline">{t('entry.history')}</p>
+      <ol class="en-hist">
+        {#each history as line, i (i)}
+          <li
+            class:is-now={i === 0 && line.kind !== 'deleted'}
+            class:is-void={line.kind === 'deleted'}
+          >
+            {#each line.what as what, k (k)}
+              {#if k > 0}<br />{/if}{what}
+            {/each}
+            <span>{line.at}</span>
+          </li>
+        {/each}
+      </ol>
+    </section>
+    <Actions {desk}>
+      {#if tx.deleted}
+        <button class="btn btn--secondary" type="button" onclick={() => desk.restoreTransaction()}>
+          {t('entry.restore')}
+        </button>
+      {:else}
+        <div class="en-acts__row">
+          <button
+            class="btn btn--secondary"
+            type="button"
+            onclick={() => desk.show('edit-tx', tx.id)}
+          >
+            {t('entry.edit')}
+          </button>
+          <button
+            class="btn btn--danger"
+            type="button"
+            onclick={() => desk.show('delete-tx', tx.id)}
+          >
+            {t('entry.delete')}
+          </button>
+        </div>
+      {/if}
+    </Actions>
+  {:else}
+    <div class="banner">
+      <Icon name="lock" />
+      <span>{t('entry.bank_reported')}</span>
+    </div>
+    {#if tx.main_income || tx.flow === 'saving'}
+      <div class="en-pad"></div>
+    {:else}
+      <Actions {desk}>
+        <button class="btn btn--secondary" type="button" onclick={() => desk.toggleIgnored()}>
+          {t(tx.flow === 'ignored' ? 'entry.count_again' : 'entry.ignore')}
+        </button>
+      </Actions>
+    {/if}
+  {/if}
+</div>

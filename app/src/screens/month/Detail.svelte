@@ -22,6 +22,7 @@
     overItems,
     title,
   } from '../../lib/month/text';
+  import { navigate } from '../../lib/router.svelte';
   import Amount from '../../lib/ui/Amount.svelte';
   import Svg from '../../lib/ui/Svg.svelte';
   import ItemList from './ItemList.svelte';
@@ -196,6 +197,13 @@
       <div class="mo-strip">
         <Svg svg={strip} />
         <p class="cz__key">{t('month.strip_key')}</p>
+      </div>
+    {/if}
+    {#if !closed && line !== 'saving'}
+      <div class="mo-detail__acts">
+        <a class="btn btn--secondary btn--block" href="/plan" onclick={(e) => navigate(e, '/plan')}>
+          {t('plan.edit')}
+        </a>
       </div>
     {/if}
   {:else if line === 'free_to_spend'}

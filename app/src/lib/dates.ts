@@ -48,6 +48,12 @@ export function shortDay(day: string): string {
   return `${dayOfMonth(day)} ${shortMonth(day)}`;
 }
 
+/** "Wednesday, 16 Dec" */
+export function weekDay(day: string): string {
+  const name = new Intl.DateTimeFormat(locale(), { weekday: 'long', timeZone: 'UTC' });
+  return `${capital(name.format(utc(day)))}, ${shortDay(day)}`;
+}
+
 /** "26–28 Dec", or "27 Nov – 26 Dec" across months. */
 export function dayRange(from: string, to: string): string {
   if (from === to) return shortDay(to);

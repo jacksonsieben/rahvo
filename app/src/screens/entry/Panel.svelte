@@ -1,0 +1,101 @@
+<!--
+  Where the forms and details of a screen go: the panel beside the list from
+  1100 px, a dialog from 720 px and a bottom sheet on a phone. `modal` is for a
+  form that floats over the list at every size.
+-->
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import type { Api } from '../../lib/api/client';
+  import type { Desk, Mode } from '../../lib/entry/desk.svelte';
+  import { t } from '../../lib/i18n/index.svelte';
+  import AccountForm from './AccountForm.svelte';
+  import ItemDelete from './ItemDelete.svelte';
+  import ItemForm from './ItemForm.svelte';
+  import TransactionDelete from './TransactionDelete.svelte';
+  import TransactionDetail from './TransactionDetail.svelte';
+  import TransactionForm from './TransactionForm.svelte';
+
+  let {
+    api,
+    desk,
+    modes,
+    modal = false,
+    idle,
+  }: {
+    api: Api;
+    desk: Desk;
+    /** The panels this screen opens. */
+    modes: readonly Mode[];
+    modal?: boolean;
+    /** Beside the list while nothing is open. */
+    idle?: Snippet;
+  } = $props();
+
+  const wide = new MediaQuery('(min-width: 1100px)');
+  const beside = $derived(wide.current && !modal);
+  const mode = $derived(desk.mode && modes.includes(desk.mode) ? desk.mode : null);
+
+  let box = $state<HTMLElement>();
+
+  const TARGETS = {
+    field: 'input:not([type="radio"])',
+    error: '[aria-invalid="true"]',
+    panel: '[data-close]',
+  };
+
+  $effect(() => {
+    const focus = desk.focus;
+    if (focus && mode) box?.querySelector<HTMLElement>(TARGETS[focus.on])?.focus();
+  });
+
+  function keydown(event: KeyboardEvent) {
+    if (mode && !beside && event.key === 'Escape') desk.leave();
+  }
+</script>
+
+<svelte:window onkeydown={keydown} />
+
+{#snippet body()}
+  {#if mode === 'new-tx' || mode === 'edit-tx'}
+    <TransactionForm {api} {desk} />
+  {:else if mode === 'tx' && desk.transaction}
+    <TransactionDetail {api} {desk} tx={desk.transaction} />
+  {:else if mode === 'delete-tx' && desk.transaction}
+    <TransactionDelete {api} {desk} tx={desk.transaction} />
+  {:else if mode === 'new-item' || mode === 'edit-item'}
+    <ItemForm {api} {desk} />
+  {:else if mode === 'delete-item' && desk.planItem}
+    <ItemDelete {api} {desk} item={desk.planItem} />
+  {:else if mode === 'new-account'}
+    <AccountForm {desk} />
+  {/if}
+{/snippet}
+
+{#if !modal}
+  <aside class="mo-aside en-aside" aria-label={t('entry.panel')}>
+    {#if beside}
+      {#if mode}
+        <div bind:this={box}>{@render body()}</div>
+      {:else}
+        <div class="en-pad">{@render idle?.()}</div>
+      {/if}
+    {/if}
+  </aside>
+{/if}
+
+{#if mode && !beside}
+  <div
+    class="sheet is-open en-sheet"
+    class:en-modal={modal}
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="entry-title"
+  >
+    <div class="sheet__scrim" aria-hidden="true" onclick={() => desk.leave()}></div>
+    <div class="sheet__panel" bind:this={box}>
+      <div class="sheet__grip"></div>
+      {@render body()}
+    </div>
+  </div>
+{/if}
