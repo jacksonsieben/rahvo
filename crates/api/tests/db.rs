@@ -33,7 +33,8 @@ async fn users_get_an_id_by_default(pool: PgPool) {
 }
 
 /// VISION principle 8: every row belongs to a user. Any table a migration adds
-/// must have a non-null `user_id` that references `users`.
+/// must have a non-null `user_id` that references `users`. The one exception is
+/// `data_key` (migration 0005): the server's own key, nothing of anybody's.
 #[sqlx::test(migrations = "../../migrations")]
 async fn every_table_belongs_to_a_user(pool: PgPool) {
     let offenders: Vec<String> = sqlx::query_scalar(
@@ -42,7 +43,7 @@ async fn every_table_belongs_to_a_user(pool: PgPool) {
         FROM information_schema.tables t
         WHERE t.table_schema = 'public'
           AND t.table_type = 'BASE TABLE'
-          AND t.table_name NOT IN ('users', '_sqlx_migrations')
+          AND t.table_name NOT IN ('users', '_sqlx_migrations', 'data_key')
           AND NOT (
             EXISTS (
               SELECT 1

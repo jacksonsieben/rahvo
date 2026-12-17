@@ -8,7 +8,9 @@ use std::{net::SocketAddr, path::PathBuf};
 
 use crate::{
     auth::oauth::{Kind, ProviderConfig, Secret},
+    enable_banking::Application,
     https,
+    vault::MasterKey,
 };
 
 /// Where the API listens when `RAHVO_LISTEN` is not set.
@@ -55,6 +57,18 @@ pub struct Config {
     /// `RAHVO_PUBLIC_URL`: the address people open Rahvo at, for the providers.
     /// Without it, the address each request came to.
     pub public_url: Option<String>,
+    /// What connecting banks needs: `RAHVO_ENABLEBANKING_APP_ID`,
+    /// `RAHVO_ENABLEBANKING_KEY_FILE` and `RAHVO_SECRET_KEY_FILE`. Without them
+    /// Rahvo works, with accounts kept by hand.
+    pub open_banking: Option<OpenBankingConfig>,
+}
+
+#[derive(Debug, Clone)]
+pub struct OpenBankingConfig {
+    /// This server's own application at Enable Banking.
+    pub application: Application,
+    /// Encrypts, through the data key, what opens the bank connections.
+    pub master_key: MasterKey,
 }
 
 impl Config {
@@ -92,6 +106,7 @@ impl Config {
             ));
         }
         let providers = providers(var, &read)?;
+        let open_banking = open_banking(var, &read)?;
         Ok(Self {
             database_url,
             listen,
@@ -99,7 +114,40 @@ impl Config {
             sign_up,
             providers,
             public_url,
+            open_banking,
         })
+    }
+}
+
+/// The credentials for connecting banks: all of them, or none. The keys only
+/// come from files: an environment variable shows up in `docker inspect`.
+fn open_banking(
+    var: impl Fn(&str) -> Option<String>,
+    read: impl Fn(&str) -> Result<String, String>,
+) -> Result<Option<OpenBankingConfig>, String> {
+    let key_file = |name: &str| {
+        if var(name).is_some() {
+            return Err(format!("{name} is only read from a file: use {name}_FILE"));
+        }
+        secret(&var, &read, name)
+    };
+    match (
+        var("RAHVO_ENABLEBANKING_APP_ID"),
+        key_file("RAHVO_ENABLEBANKING_KEY")?,
+        key_file("RAHVO_SECRET_KEY")?,
+    ) {
+        (Some(id), Some(pem), Some(master_key)) => Ok(Some(OpenBankingConfig {
+            application: Application::new(id, &pem)
+                .map_err(|error| format!("RAHVO_ENABLEBANKING_KEY_FILE: {error}"))?,
+            master_key: MasterKey::parse(&master_key)
+                .map_err(|error| format!("RAHVO_SECRET_KEY_FILE: {error}"))?,
+        })),
+        (None, None, None) => Ok(None),
+        _ => Err(
+            "RAHVO_ENABLEBANKING_APP_ID, RAHVO_ENABLEBANKING_KEY_FILE and \
+             RAHVO_SECRET_KEY_FILE go together; set all three"
+                .to_owned(),
+        ),
     }
 }
 
@@ -371,5 +419,99 @@ mod tests {
         assert!(with(&[("RAHVO_PUBLIC_URL", "https://rahvo.example.com")]).is_ok());
         let error = with(&[("RAHVO_PUBLIC_URL", "rahvo.example.com")]).unwrap_err();
         assert!(error.contains("RAHVO_PUBLIC_URL"), "{error}");
+    }
+
+    /// `config` with a database, these variables and these files.
+    fn with_files(pairs: &[(&str, &str)], files: &[(&str, &str)]) -> Result<Config, String> {
+        Config::from_sources(
+            vars(&[&[("DATABASE_URL", "postgres://x")][..], pairs].concat()),
+            |path| vars(files)(path).ok_or_else(|| "No such file or directory".to_owned()),
+        )
+    }
+
+    const OPEN_BANKING: [(&str, &str); 3] = [
+        ("RAHVO_ENABLEBANKING_APP_ID", "app-1"),
+        ("RAHVO_ENABLEBANKING_KEY_FILE", "/run/secrets/app.pem"),
+        ("RAHVO_SECRET_KEY_FILE", "/run/secrets/master"),
+    ];
+
+    /// A private key, made now: none is ever written down here.
+    fn pem() -> String {
+        use aws_lc_rs::{
+            encoding::{AsDer, Pkcs8V1Der},
+            rsa::{KeyPair, KeySize},
+        };
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let key = KeyPair::generate(KeySize::Rsa2048).unwrap();
+        let der: Pkcs8V1Der<'_> = key.as_der().unwrap();
+        let text = STANDARD.encode(der.as_ref());
+        format!("-----BEGIN PRIVATE KEY-----\n{text}\n-----END PRIVATE KEY-----\n")
+    }
+
+    fn master() -> String {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        format!("{}\n", STANDARD.encode([7; 32]))
+    }
+
+    #[test]
+    fn there_is_no_open_banking_unless_configured() {
+        assert!(with(&[]).unwrap().open_banking.is_none());
+        let empty = OPEN_BANKING.map(|(name, _)| (name, ""));
+        assert!(with(&empty).unwrap().open_banking.is_none());
+    }
+
+    #[test]
+    fn open_banking_comes_with_its_keys_from_files() {
+        let (pem, master) = (pem(), master());
+        let files = [
+            ("/run/secrets/app.pem", pem.as_str()),
+            ("/run/secrets/master", &master),
+        ];
+        let config = with_files(&OPEN_BANKING, &files).unwrap();
+        assert!(config.open_banking.is_some());
+        let shown = format!("{config:?}");
+        assert!(shown.contains("app-1"), "{shown}");
+        assert!(!shown.contains(master.trim()), "{shown}");
+        assert!(!shown.contains(&pem[40..80]), "{shown}");
+
+        // Each key in the other's place.
+        let swapped = [
+            ("/run/secrets/app.pem", master.as_str()),
+            ("/run/secrets/master", &master),
+        ];
+        let error = with_files(&OPEN_BANKING, &swapped).unwrap_err();
+        assert!(error.contains("RAHVO_ENABLEBANKING_KEY_FILE"), "{error}");
+        assert!(!error.contains(master.trim()), "{error}");
+        let swapped = [
+            ("/run/secrets/app.pem", pem.as_str()),
+            ("/run/secrets/master", &pem),
+        ];
+        let error = with_files(&OPEN_BANKING, &swapped).unwrap_err();
+        assert!(error.contains("RAHVO_SECRET_KEY_FILE"), "{error}");
+        assert!(!error.contains(&pem[40..80]), "{error}");
+    }
+
+    #[test]
+    fn half_of_open_banking_is_an_error() {
+        let (pem, master) = (pem(), master());
+        let files = [
+            ("/run/secrets/app.pem", pem.as_str()),
+            ("/run/secrets/master", &master),
+        ];
+        for missing in 0..OPEN_BANKING.len() {
+            let mut pairs = OPEN_BANKING.to_vec();
+            pairs.remove(missing);
+            let error = with_files(&pairs, &files).unwrap_err();
+            assert!(error.contains("go together"), "{error}");
+        }
+    }
+
+    #[test]
+    fn keys_do_not_come_from_the_environment() {
+        for name in ["RAHVO_ENABLEBANKING_KEY", "RAHVO_SECRET_KEY"] {
+            let error = with(&[(name, "hush")]).unwrap_err();
+            assert!(error.contains(&format!("{name}_FILE")), "{error}");
+            assert!(!error.contains("hush"), "{error}");
+        }
     }
 }

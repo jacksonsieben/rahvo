@@ -1,0 +1,1 @@
+{ "message": "Too many requests", "code": 429, "error": "ASPSP_RATE_LIMIT_EXCEEDED", "detail": null }

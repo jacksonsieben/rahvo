@@ -1,0 +1,39 @@
+{
+  "session_id": "33333333-3333-4333-8333-333333333333",
+  "accounts": [
+    {
+      "account_id": { "iban": "FI2112345600000785", "other": null },
+      "all_account_ids": [{ "identification": "FI2112345600000785", "scheme_name": "IBAN" }],
+      "account_servicer": { "bic_fi": "EXAMFIHH", "clearing_system_member_id": null, "name": "Example Bank" },
+      "name": "Alex Doe",
+      "details": "Daily",
+      "usage": "PRIV",
+      "cash_account_type": "CACC",
+      "product": "Current account",
+      "currency": "EUR",
+      "psu_status": "Account Holder",
+      "credit_limit": null,
+      "legal_age": true,
+      "postal_address": null,
+      "uid": "44444444-4444-4444-8444-444444444444",
+      "identification_hash": "aW52ZW50ZWQtaGFzaC0x",
+      "identification_hashes": ["aW52ZW50ZWQtaGFzaC0x"]
+    },
+    {
+      "account_id": { "other": { "identification": "000123", "scheme_name": "BBAN" } },
+      "cash_account_type": "XXXX",
+      "currency": "SEK",
+      "uid": null,
+      "identification_hash": "aW52ZW50ZWQtaGFzaC0y",
+      "identification_hashes": ["aW52ZW50ZWQtaGFzaC0y"]
+    }
+  ],
+  "aspsp": { "name": "Example Bank", "country": "FI" },
+  "psu_type": "personal",
+  "access": {
+    "accounts": null,
+    "balances": true,
+    "transactions": true,
+    "valid_until": "2027-06-15T10:00:00.000000+00:00"
+  }
+}

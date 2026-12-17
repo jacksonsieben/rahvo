@@ -1,0 +1,17 @@
+{
+  "balances": [
+    {
+      "name": "Booked balance",
+      "balance_amount": { "currency": "EUR", "amount": "1234.56" },
+      "balance_type": "CLBD",
+      "last_change_date_time": "2026-12-16T21:00:00+02:00",
+      "reference_date": "2026-12-16",
+      "last_committed_transaction": "5561990681"
+    },
+    {
+      "name": "Available",
+      "balance_amount": { "currency": "EUR", "amount": "-20.00" },
+      "balance_type": "ITAV"
+    }
+  ]
+}

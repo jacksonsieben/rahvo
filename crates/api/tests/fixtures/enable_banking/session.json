@@ -1,0 +1,16 @@
+{
+  "access": { "valid_until": "2027-06-15T12:00:00+02:00", "balances": true, "transactions": true },
+  "accounts": ["44444444-4444-4444-8444-444444444444"],
+  "accounts_data": [
+    {
+      "uid": "44444444-4444-4444-8444-444444444444",
+      "identification_hash": "aW52ZW50ZWQtaGFzaC0x",
+      "identification_hashes": ["aW52ZW50ZWQtaGFzaC0x"]
+    }
+  ],
+  "aspsp": { "name": "Example Bank", "country": "FI" },
+  "authorized": "2026-12-17T10:00:00.000000+00:00",
+  "created": "2026-12-17T09:58:00.000000+00:00",
+  "psu_type": "personal",
+  "status": "AUTHORIZED"
+}

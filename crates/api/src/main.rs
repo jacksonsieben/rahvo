@@ -1,17 +1,23 @@
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use rahvo_api::{
     AppState, MIGRATOR, app,
     auth::{self, oauth::Providers},
+    cli::{self, Command},
     config::{Config, SignUp},
+    enable_banking::EnableBanking,
+    open_banking::{self, OpenBanking},
+    vault::{self, SEALED_COLUMNS, Vault},
     web,
 };
-use sqlx::postgres::PgPoolOptions;
+use sqlx::{PgPool, Postgres, pool::PoolConnection, postgres::PgPoolOptions};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() {
+    // Logs go to the terminal, so a command's output can be a file.
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
@@ -24,6 +30,91 @@ async fn main() {
 }
 
 async fn run() -> Result<(), String> {
+    match Command::parse(std::env::args().skip(1))? {
+        Command::Serve => serve().await,
+        Command::Help => {
+            print!("{}", cli::USAGE);
+            Ok(())
+        }
+        Command::BackupKeygen => cli::backup_keygen(),
+        Command::BackupEncrypt(public_key) => cli::backup_encrypt(&public_key),
+        Command::BackupDecrypt(key_file) => cli::backup_decrypt(&key_file),
+        Command::RotateMasterKey(new_key_file) => rotate_master_key(&new_key_file).await,
+        Command::RotateDataKey => rotate_data_key().await,
+        Command::ForgetDataKey => forget_data_key().await,
+    }
+}
+
+/// The database with every migration applied.
+async fn connect(config: &Config) -> Result<PgPool, String> {
+    let pool = PgPoolOptions::new()
+        .max_connections(10)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect(&config.database_url)
+        .await
+        .map_err(|error| format!("cannot connect to the database: {error}"))?;
+    MIGRATOR
+        .run(&pool)
+        .await
+        .map_err(|error| format!("migrations failed: {error}"))?;
+    Ok(pool)
+}
+
+async fn connection(pool: &PgPool) -> Result<PoolConnection<Postgres>, String> {
+    pool.acquire()
+        .await
+        .map_err(|error| format!("cannot connect to the database: {error}"))
+}
+
+/// The vault of a server that has its credentials, and the database.
+async fn vault() -> Result<(Vault, PoolConnection<Postgres>), String> {
+    let config = Config::from_env()?;
+    let pool = connect(&config).await?;
+    let open_banking = config
+        .open_banking
+        .ok_or("RAHVO_SECRET_KEY_FILE is not set")?;
+    let db = connection(&pool).await?;
+    Ok((Vault::new(open_banking.master_key), db))
+}
+
+async fn rotate_master_key(new_key_file: &PathBuf) -> Result<(), String> {
+    let new = cli::read_master_key(new_key_file)?;
+    let (vault, mut db) = vault().await?;
+    vault
+        .rotate_master_key(&mut db, &new)
+        .await
+        .map_err(|error| error.to_string())?;
+    tracing::info!(
+        "done: put the new key in RAHVO_SECRET_KEY_FILE and start Rahvo again; \
+         the old key opens nothing now"
+    );
+    Ok(())
+}
+
+async fn rotate_data_key() -> Result<(), String> {
+    let (vault, mut db) = vault().await?;
+    let count = vault
+        .rotate_data_key(&mut db, SEALED_COLUMNS)
+        .await
+        .map_err(|error| error.to_string())?;
+    tracing::info!("done: {count} values encrypted again with a new data key");
+    Ok(())
+}
+
+async fn forget_data_key() -> Result<(), String> {
+    let pool = connect(&Config::from_env()?).await?;
+    let forgotten = vault::forget_data_key(&mut *connection(&pool).await?)
+        .await
+        .map_err(|error| error.to_string())?;
+    if forgotten {
+        tracing::info!("done: Rahvo makes a new data key when it starts; connect every bank again");
+    } else {
+        tracing::info!("there was no data key");
+    }
+    Ok(())
+}
+
+async fn serve() -> Result<(), String> {
     let config = Config::from_env()?;
     if let Some(dir) = &config.web_dir {
         if !web::is_app_dir(dir) {
@@ -35,16 +126,25 @@ async fn run() -> Result<(), String> {
         tracing::info!("serving the app from {}", dir.display());
     }
 
-    let pool = PgPoolOptions::new()
-        .max_connections(10)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect(&config.database_url)
-        .await
-        .map_err(|error| format!("cannot connect to the database: {error}"))?;
-    MIGRATOR
-        .run(&pool)
-        .await
-        .map_err(|error| format!("migrations failed: {error}"))?;
+    let pool = connect(&config).await?;
+    let open_banking = match config.open_banking {
+        Some(open_banking) => {
+            let vault = Vault::new(open_banking.master_key);
+            vault
+                .prepare(&mut *connection(&pool).await?)
+                .await
+                .map_err(|error| error.to_string())?;
+            let api = EnableBanking::new(open_banking.application);
+            tokio::spawn(open_banking::check(api.clone()));
+            Some(OpenBanking { api, vault })
+        }
+        None => {
+            tracing::info!(
+                "no Enable Banking credentials: banks can't be connected, everything else works"
+            );
+            None
+        }
+    };
 
     for provider in &config.providers {
         tracing::info!("people can sign in with {}", provider.name);
@@ -52,7 +152,8 @@ async fn run() -> Result<(), String> {
     let state = AppState::new(pool)
         .with_web_dir(config.web_dir)
         .with_sign_up(config.sign_up)
-        .with_providers(Providers::new(config.providers, config.public_url));
+        .with_providers(Providers::new(config.providers, config.public_url))
+        .with_open_banking(open_banking);
     if state.sign_up == SignUp::Open {
         tracing::info!("sign-up is open: anyone who reaches this server can create an account");
     }

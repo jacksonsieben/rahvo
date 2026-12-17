@@ -51,6 +51,7 @@ async fn private_routes_need_a_session() {
         (Method::DELETE, "/api/session"),
         (Method::POST, "/api/users"),
         (Method::GET, "/api/month"),
+        (Method::GET, "/api/open-banking"),
         (Method::GET, "/api/accounts"),
         (Method::GET, "/api/transactions"),
         (Method::GET, "/api/plan-items"),

@@ -5,14 +5,19 @@
 //! `RAHVO_WEB_DIR` is set (see [`web`]).
 
 pub mod auth;
+pub mod backup;
+pub mod cli;
 pub mod config;
+pub mod enable_banking;
 pub mod error;
 mod health;
 pub mod https;
 mod json;
 mod month;
+pub mod open_banking;
 mod plan;
 mod record;
+pub mod vault;
 pub mod web;
 
 use axum::{
@@ -21,7 +26,7 @@ use axum::{
     middleware,
     routing::get,
 };
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use sqlx::{PgPool, migrate::Migrator};
 use tower_http::{
@@ -48,6 +53,9 @@ pub struct AppState {
     pub sign_up: config::SignUp,
     /// The providers people may sign in with, besides their password.
     pub providers: auth::oauth::Providers,
+    /// What connecting banks needs. `None` without credentials: then Rahvo only
+    /// has accounts kept by hand.
+    pub open_banking: Option<Arc<open_banking::OpenBanking>>,
 }
 
 impl AppState {
@@ -60,6 +68,7 @@ impl AppState {
             throttle: auth::throttle::Throttle::default(),
             sign_up: config::SignUp::Closed,
             providers: auth::oauth::Providers::default(),
+            open_banking: None,
         }
     }
 
@@ -72,6 +81,12 @@ impl AppState {
     /// Lets people sign in with these providers (none by default).
     pub fn with_providers(mut self, providers: auth::oauth::Providers) -> Self {
         self.providers = providers;
+        self
+    }
+
+    /// Lets people connect banks (off by default).
+    pub fn with_open_banking(mut self, open_banking: Option<open_banking::OpenBanking>) -> Self {
+        self.open_banking = open_banking.map(Arc::new);
         self
     }
 
@@ -101,13 +116,14 @@ pub fn app(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// The user's money: the month, the record and the plan. All of it needs a
-/// session, and every query filters on the signed-in user.
+/// The user's money: the month, the record, the plan and the banks. All of it
+/// needs a session, and every query filters on the signed-in user.
 fn money(state: AppState) -> Router<AppState> {
     Router::new()
         .merge(month::routes())
         .merge(record::routes())
         .merge(plan::routes())
+        .merge(open_banking::routes())
         .route_layer(middleware::from_fn_with_state(
             state,
             auth::session::require_session,
