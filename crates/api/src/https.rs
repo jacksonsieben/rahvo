@@ -1,14 +1,19 @@
-//! The few HTTPS calls Rahvo makes itself: JSON from a sign-in provider.
+//! The few HTTPS calls Rahvo makes itself: JSON from a sign-in provider or from
+//! Enable Banking ([`crate::enable_banking`]).
 //!
 //! One connection per call, no redirects, a time limit and a size limit.
 //! Certificates are checked against Mozilla's list of authorities. Plain HTTP
 //! is refused, except to this machine itself (tests and the preview).
+//!
+//! The key exchange is hybrid, X25519MLKEM768, when the other side has it, so
+//! traffic recorded today stays closed to a quantum computer (spec 02,
+//! "Post-quantum protection").
 
-use std::{sync::Arc, time::Duration};
+use std::{fmt, sync::Arc, time::Duration};
 
 use axum::{
     body::Bytes,
-    http::{Method, Request, StatusCode, Uri, header},
+    http::{HeaderMap, Method, Request, StatusCode, Uri, header},
 };
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::client::conn::http1;
@@ -20,7 +25,14 @@ use tokio::{
 };
 use tokio_rustls::{
     TlsConnector,
-    rustls::{ClientConfig, RootCertStore, crypto::ring, pki_types::ServerName},
+    rustls::{
+        ClientConfig, RootCertStore,
+        crypto::{
+            CryptoProvider,
+            aws_lc_rs::{self, kx_group},
+        },
+        pki_types::ServerName,
+    },
 };
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -39,13 +51,9 @@ pub struct Client {
 impl Default for Client {
     fn default() -> Self {
         let roots: RootCertStore = webpki_roots::TLS_SERVER_ROOTS.iter().cloned().collect();
-        // Deprecated only for having no post-quantum key exchange. sqlx brings
-        // ring already; aws-lc-rs, which has it, would add a C library to the build.
-        #[allow(deprecated)]
-        let provider = ring::default_provider();
-        let config = ClientConfig::builder_with_provider(Arc::new(provider))
+        let config = ClientConfig::builder_with_provider(Arc::new(crypto()))
             .with_safe_default_protocol_versions()
-            .expect("ring supports the default TLS versions")
+            .expect("aws-lc-rs supports the default TLS versions")
             .with_root_certificates(roots)
             .with_no_client_auth();
         Self {
@@ -54,7 +62,80 @@ impl Default for Client {
     }
 }
 
+/// The cryptography of a connection: the hybrid key exchange first, then the
+/// classical ones for a server without it.
+fn crypto() -> CryptoProvider {
+    CryptoProvider {
+        kx_groups: vec![
+            kx_group::X25519MLKEM768,
+            kx_group::X25519,
+            kx_group::SECP256R1,
+            kx_group::SECP384R1,
+        ],
+        ..aws_lc_rs::default_provider()
+    }
+}
+
+/// One call, for [`Client::call`].
+pub struct Call<'a> {
+    pub method: Method,
+    pub url: &'a str,
+    /// `Host`, `User-Agent` and `Accept` are added.
+    pub headers: HeaderMap,
+    pub body: Bytes,
+    pub timeout: Duration,
+    pub max_body: usize,
+}
+
+/// Why [`Client::call`] got no answer. Never has the URL, which may carry
+/// something secret: the caller says which call it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallError {
+    /// The call itself is wrong: trying again won't help.
+    Invalid(String),
+    /// The other side was not reached, or did not answer in time.
+    Failed(String),
+}
+
+impl fmt::Display for CallError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(why) | Self::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
 impl Client {
+    /// Makes one call and answers its status and body, whatever the status is.
+    pub async fn call(&self, call: Call<'_>) -> Result<(StatusCode, Bytes), CallError> {
+        let target = Target::parse(call.url)
+            .map_err(|_| CallError::Invalid("not an address Rahvo calls".to_owned()))?;
+        let mut request = Request::builder()
+            .method(call.method)
+            .uri(target.path.as_str())
+            .body(Full::new(call.body))
+            .map_err(|error| CallError::Invalid(error.to_string()))?;
+        let headers = request.headers_mut();
+        *headers = call.headers;
+        let host = target
+            .authority
+            .parse()
+            .map_err(|_| CallError::Invalid("not a host".to_owned()))?;
+        headers.insert(header::HOST, host);
+        headers.insert(
+            header::USER_AGENT,
+            header::HeaderValue::from_static(USER_AGENT),
+        );
+        headers.insert(
+            header::ACCEPT,
+            header::HeaderValue::from_static("application/json"),
+        );
+        tokio::time::timeout(call.timeout, self.exchange(&target, request, call.max_body))
+            .await
+            .map_err(|_| CallError::Failed(format!("no answer in {} s", call.timeout.as_secs())))?
+            .map_err(CallError::Failed)
+    }
+
     /// `GET url`, with `Authorization: {authorization}` if any.
     pub async fn get(&self, url: &str, authorization: Option<&str>) -> Result<Value, Error> {
         self.send(Method::GET, url, authorization, None).await
@@ -78,26 +159,30 @@ impl Client {
         authorization: Option<&str>,
         form: Option<String>,
     ) -> Result<Value, Error> {
-        let target = Target::parse(url)?;
-        let mut request = Request::builder()
-            .method(method)
-            .uri(target.path.as_str())
-            .header(header::HOST, target.authority.as_str())
-            .header(header::USER_AGENT, USER_AGENT)
-            .header(header::ACCEPT, "application/json");
+        check_url(url)?;
+        let mut headers = HeaderMap::new();
         if let Some(authorization) = authorization {
-            request = request.header(header::AUTHORIZATION, authorization);
+            let value = authorization
+                .parse()
+                .map_err(|error| format!("{url}: {error}"))?;
+            headers.insert(header::AUTHORIZATION, value);
         }
         if form.is_some() {
-            request = request.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+            headers.insert(
+                header::CONTENT_TYPE,
+                header::HeaderValue::from_static("application/x-www-form-urlencoded"),
+            );
         }
-        let request = request
-            .body(Full::new(Bytes::from(form.unwrap_or_default())))
-            .map_err(|error| format!("{url}: {error}"))?;
-
-        let (status, body) = tokio::time::timeout(TIMEOUT, self.exchange(&target, request))
+        let (status, body) = self
+            .call(Call {
+                method,
+                url,
+                headers,
+                body: Bytes::from(form.unwrap_or_default()),
+                timeout: TIMEOUT,
+                max_body: MAX_BODY,
+            })
             .await
-            .map_err(|_| format!("{url}: no answer in {} s", TIMEOUT.as_secs()))?
             .map_err(|error| format!("{url}: {error}"))?;
         let body: Option<Value> = serde_json::from_slice(&body).ok();
         if !status.is_success() {
@@ -114,12 +199,13 @@ impl Client {
         &self,
         target: &Target,
         request: Request<Full<Bytes>>,
+        max_body: usize,
     ) -> Result<(StatusCode, Bytes), Error> {
         let stream = TcpStream::connect((target.host.as_str(), target.port))
             .await
             .map_err(|error| format!("cannot connect: {error}"))?;
         if !target.tls {
-            return over(stream, request).await;
+            return over(stream, request, max_body).await;
         }
         let name = ServerName::try_from(target.host.clone())
             .map_err(|error| format!("not a server name: {error}"))?;
@@ -128,12 +214,16 @@ impl Client {
             .connect(name, stream)
             .await
             .map_err(|error| format!("no TLS connection: {error}"))?;
-        over(stream, request).await
+        over(stream, request, max_body).await
     }
 }
 
 /// Sends one request over an open connection and reads the whole answer.
-async fn over<S>(stream: S, request: Request<Full<Bytes>>) -> Result<(StatusCode, Bytes), Error>
+async fn over<S>(
+    stream: S,
+    request: Request<Full<Bytes>>,
+    max_body: usize,
+) -> Result<(StatusCode, Bytes), Error>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -151,7 +241,7 @@ where
         .await
         .map_err(|error| error.to_string())?;
     let status = response.status();
-    let body = Limited::new(response.into_body(), MAX_BODY)
+    let body = Limited::new(response.into_body(), max_body)
         .collect()
         .await
         .map_err(|error| error.to_string())?
@@ -217,6 +307,8 @@ pub fn encode_form(pairs: &[(&str, &str)]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use tokio_rustls::rustls::NamedGroup;
+
     use super::*;
 
     #[test]
@@ -259,6 +351,20 @@ mod tests {
         assert_eq!(
             encode_form(&[("a", "x y&z"), ("b", "https://é")]),
             "a=x+y%26z&b=https%3A%2F%2F%C3%A9"
+        );
+    }
+
+    #[test]
+    fn the_hybrid_key_exchange_is_preferred() {
+        let names: Vec<_> = crypto()
+            .kx_groups
+            .iter()
+            .map(|group| group.name())
+            .collect();
+        assert_eq!(
+            names[..2],
+            [NamedGroup::X25519MLKEM768, NamedGroup::X25519],
+            "{names:?}"
         );
     }
 

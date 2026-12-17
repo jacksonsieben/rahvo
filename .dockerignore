@@ -1,4 +1,5 @@
 target
+.cargo-home
 .git
 .env
 docs
