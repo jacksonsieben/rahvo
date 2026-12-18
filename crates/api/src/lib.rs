@@ -8,6 +8,7 @@ pub mod auth;
 pub mod backup;
 pub mod cli;
 pub mod config;
+mod connections;
 pub mod enable_banking;
 pub mod error;
 mod health;
@@ -56,6 +57,8 @@ pub struct AppState {
     /// What connecting banks needs. `None` without credentials: then Rahvo only
     /// has accounts kept by hand.
     pub open_banking: Option<Arc<open_banking::OpenBanking>>,
+    /// The country whose banks the app lists first.
+    pub country: String,
 }
 
 impl AppState {
@@ -69,7 +72,14 @@ impl AppState {
             sign_up: config::SignUp::Closed,
             providers: auth::oauth::Providers::default(),
             open_banking: None,
+            country: config::DEFAULT_COUNTRY.to_owned(),
         }
+    }
+
+    /// Lists the banks of `country` first (Portugal's by default).
+    pub fn with_country(mut self, country: impl Into<String>) -> Self {
+        self.country = country.into();
+        self
     }
 
     /// Lets people create their own account, or not (the default).
@@ -100,13 +110,15 @@ impl AppState {
 /// The API's routes, then the app's files when `state.web_dir` is set (see
 /// [`web`]). Anything else answers a JSON error (see [`ApiError`]).
 ///
-/// Only `/health`, `/api/setup`, signing in (`/api/session`, `/api/oauth/…`) and
-/// signing up are public; every other route needs a session (see [`auth`]).
+/// Only `/health`, `/api/setup`, signing in (`/api/session`, `/api/oauth/…`),
+/// signing up and the way back from a bank (`/api/connections/callback`) are
+/// public; every other route needs a session (see [`auth`]).
 /// Rahvo's own apps may call it from their origins (see [`cors`]).
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health::health))
         .merge(auth::public())
+        .merge(connections::public())
         .merge(auth::private(state.clone()))
         .merge(money(state.clone()))
         .fallback(web::fallback)
@@ -124,6 +136,7 @@ fn money(state: AppState) -> Router<AppState> {
         .merge(record::routes())
         .merge(plan::routes())
         .merge(open_banking::routes())
+        .merge(connections::routes())
         .route_layer(middleware::from_fn_with_state(
             state,
             auth::session::require_session,

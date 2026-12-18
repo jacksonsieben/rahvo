@@ -17,6 +17,8 @@ use crate::{
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
 /// What the OpenID Connect provider is called when `RAHVO_OIDC_NAME` is not set.
 pub const DEFAULT_OIDC_NAME: &str = "OpenID Connect";
+/// Whose banks the app lists first when `RAHVO_COUNTRY` is not set.
+pub const DEFAULT_COUNTRY: &str = "PT";
 
 /// `RAHVO_SIGN_UP`: whether people may create their own account
 /// (`POST /api/sign-up`). Closed unless the server says otherwise: then only
@@ -61,12 +63,18 @@ pub struct Config {
     /// `RAHVO_ENABLEBANKING_KEY_FILE` and `RAHVO_SECRET_KEY_FILE`. Without them
     /// Rahvo works, with accounts kept by hand.
     pub open_banking: Option<OpenBankingConfig>,
+    /// `RAHVO_COUNTRY`: the country whose banks the app lists first, two letters
+    /// (`PT`). Each person can choose another.
+    pub country: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct OpenBankingConfig {
     /// This server's own application at Enable Banking.
     pub application: Application,
+    /// `RAHVO_ENABLEBANKING_URL`: the API's address, for a stand-in of it (the
+    /// preview's). Enable Banking's own when not set.
+    pub url: Option<String>,
     /// Encrypts, through the data key, what opens the bank connections.
     pub master_key: MasterKey,
 }
@@ -107,6 +115,12 @@ impl Config {
         }
         let providers = providers(var, &read)?;
         let open_banking = open_banking(var, &read)?;
+        let country = match var("RAHVO_COUNTRY") {
+            Some(value) => rahvo_domain::bank::country(&value).ok_or_else(|| {
+                format!("RAHVO_COUNTRY is a country's two letters, like PT: {value}")
+            })?,
+            None => DEFAULT_COUNTRY.to_owned(),
+        };
         Ok(Self {
             database_url,
             listen,
@@ -115,6 +129,7 @@ impl Config {
             providers,
             public_url,
             open_banking,
+            country,
         })
     }
 }
@@ -131,6 +146,10 @@ fn open_banking(
         }
         secret(&var, &read, name)
     };
+    let url = var("RAHVO_ENABLEBANKING_URL");
+    if let Some(url) = &url {
+        https::check_url(url).map_err(|error| format!("RAHVO_ENABLEBANKING_URL: {error}"))?;
+    }
     match (
         var("RAHVO_ENABLEBANKING_APP_ID"),
         key_file("RAHVO_ENABLEBANKING_KEY")?,
@@ -139,6 +158,7 @@ fn open_banking(
         (Some(id), Some(pem), Some(master_key)) => Ok(Some(OpenBankingConfig {
             application: Application::new(id, &pem)
                 .map_err(|error| format!("RAHVO_ENABLEBANKING_KEY_FILE: {error}"))?,
+            url,
             master_key: MasterKey::parse(&master_key)
                 .map_err(|error| format!("RAHVO_SECRET_KEY_FILE: {error}"))?,
         })),
@@ -354,6 +374,14 @@ mod tests {
     /// `config` with a database and these variables.
     fn with(pairs: &[(&str, &str)]) -> Result<Config, String> {
         config(&[&[("DATABASE_URL", "postgres://x")][..], pairs].concat())
+    }
+
+    #[test]
+    fn the_country_is_two_letters_portugal_by_default() {
+        assert_eq!(with(&[]).unwrap().country, "PT");
+        assert_eq!(with(&[("RAHVO_COUNTRY", "fi")]).unwrap().country, "FI");
+        let error = with(&[("RAHVO_COUNTRY", "Finland")]).unwrap_err();
+        assert!(error.contains("RAHVO_COUNTRY"), "{error}");
     }
 
     #[test]

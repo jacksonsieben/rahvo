@@ -8,4 +8,8 @@ export type OpenBankingStatus = {
 /**
  * The server has its Enable Banking credentials.
  */
-configured: boolean, };
+configured: boolean, 
+/**
+ * The country whose banks the app lists first (`PT`).
+ */
+country: string, };
