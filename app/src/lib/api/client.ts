@@ -1,5 +1,12 @@
 import type { Account } from './generated/Account';
 import type { AccountKind } from './generated/AccountKind';
+import type { AccountMerge } from './generated/AccountMerge';
+import type { AccountUpdate } from './generated/AccountUpdate';
+import type { Bank } from './generated/Bank';
+import type { Connection } from './generated/Connection';
+import type { ConnectionStarted } from './generated/ConnectionStarted';
+import type { ConnectionStatus } from './generated/ConnectionStatus';
+import type { NewConnection } from './generated/NewConnection';
 import type { Change } from './generated/Change';
 import type { Flow } from './generated/Flow';
 import type { FlowRequest } from './generated/FlowRequest';
@@ -49,9 +56,11 @@ export type {
   SignUpRequest,
 };
 export type { Carry, Cascade, ClosedPeriod, Month, MonthItem, MonthTransaction, MonthView };
+export type { Bank, Connection, ConnectionStatus };
 export type {
   Account,
   AccountKind,
+  AccountUpdate,
   Change,
   Flow,
   MonthPreview,
@@ -298,9 +307,42 @@ export class Api {
     await this.send('DELETE', `/api/plan-items/${id}`);
   }
 
-  /** Whether this server can connect banks. */
+  /** Whether this server can connect banks, and the country it lists first. */
   openBanking(): Promise<OpenBankingStatus> {
     return this.json('GET', '/api/open-banking');
+  }
+
+  /*
+   * Connecting a bank (spec 02).
+   */
+
+  /** The banks of a country ("PT"), by name. */
+  banks(country: string): Promise<Bank[]> {
+    return this.json('GET', `/api/banks?country=${encodeURIComponent(country)}`);
+  }
+
+  /**
+   * Starts signing in at a bank: the answer is the bank's page to open. The bank
+   * sends the person back to `/accounts?connected=<id>`, or to
+   * `/accounts?bank_error=<code>`.
+   */
+  connect(body: NewConnection): Promise<ConnectionStarted> {
+    return this.json('POST', '/api/connections', body);
+  }
+
+  connections(): Promise<Connection[]> {
+    return this.json('GET', '/api/connections');
+  }
+
+  /** Renames an account, changes its kind, tracks it or not. */
+  updateAccount(id: string, body: AccountUpdate): Promise<Account> {
+    return this.json('PATCH', `/api/accounts/${id}`, body);
+  }
+
+  /** The account kept by hand takes the place of the connected one `id`. */
+  mergeAccount(id: string, manualAccountId: string): Promise<Account> {
+    const body: AccountMerge = { manual_account_id: manualAccountId };
+    return this.json('POST', `/api/accounts/${id}/merge`, body);
   }
 
   updateProfile(body: ProfileUpdate): Promise<Me> {

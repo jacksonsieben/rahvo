@@ -31,11 +31,20 @@ const CASH: Account = {
   kind: 'checking',
   currency: 'EUR',
   by_hand: true,
+  connection_id: null,
+  tracked: true,
+  iban: null,
   balance_minor: 5000,
   transactions: 1,
   last_booked_on: '2026-12-16',
 };
-const BANK: Account = { ...CASH, id: 'bank', name: 'Everyday', by_hand: false };
+const BANK: Account = {
+  ...CASH,
+  id: 'bank',
+  name: 'Everyday',
+  by_hand: false,
+  connection_id: 'connection',
+};
 
 function tx(id: string, name: string, amount_minor: number, rest: Partial<Transaction> = {}) {
   const made: Transaction = {

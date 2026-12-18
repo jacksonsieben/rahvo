@@ -380,6 +380,62 @@ export const ptBR: Messages = {
   'accounts.active': 'Ativa',
   'accounts.expiring': 'Vencendo',
   'accounts.expired': 'Vencida',
+  'accounts.revoked': 'Revogada',
+  'accounts.error': 'Com erro',
+
+  'banks.title': 'Escolha seu banco',
+  'banks.connect_another': 'Conectar outro banco',
+  'banks.country': 'País',
+  'banks.search': 'Buscar bancos em {country}',
+  'banks.search_label': 'Buscar bancos',
+  'banks.none': 'Nenhum banco deste país pode ser conectado ainda.',
+  'banks.no_match': 'Nenhum banco com esse nome. Tente menos letras.',
+  'banks.opening': 'Abrindo seu banco…',
+  'banks.beta': 'Beta',
+  'banks.own_site': 'Você continua no site do próprio banco. O Rahvo nunca vê a senha do banco.',
+  'banks.connected': '{bank} está conectado',
+  'banks.accounts_at': 'Contas em {bank}',
+  'banks.connected_text':
+    'Estas são as contas que você deixou o Rahvo ler. Diga o que cada uma é; dá para mudar depois.',
+  'banks.tracked': 'Conta no mês',
+  'banks.tracked_text':
+    'Desligada, ainda é lida: dinheiro enviado a ela continua sendo transferência.',
+  'banks.merge': 'Mantida à mão até agora como',
+  'banks.merge_none': 'Nenhuma',
+  'banks.merge_do': 'Juntar',
+  'banks.merge_hint':
+    'Aquela conta passa a ser esta. O que você escreveu nela fica, marcado como de antes da conexão.',
+  'banks.no_accounts_here': 'Esta conexão não tem nenhuma conta aqui.',
+  'banks.sync_later': 'Ler transações e saldos do banco vem numa próxima versão do Rahvo.',
+  'banks.accounts_one': '{count} conta',
+  'banks.accounts_other': '{count} contas',
+  'banks.until': 'acesso até {day}',
+  'banks.stopped': 'parou em {day}',
+  'banks.try_again': 'Tentar de novo',
+  'banks.reason': 'O banco disse: {reason}',
+  'banks.failed_expired': 'A conexão demorou demais e foi interrompida. Nada foi conectado.',
+  'banks.failed_cancelled': 'Você não terminou no banco, então nada foi conectado.',
+  'banks.failed_other_user':
+    'Outra pessoa começou isto no banco, não você. Nada foi conectado às suas contas.',
+  'banks.failed_refused': 'O banco não permitiu a conexão. Nada foi conectado.',
+  'banks.failed_unavailable':
+    'O banco não está respondendo agora. Nada foi conectado: tente mais tarde.',
+  'banks.failed_no_accounts':
+    'O banco não deu acesso a nenhuma conta, então nada foi conectado. No banco, escolha pelo menos uma.',
+  'banks.failed_open_banking_off':
+    'Este servidor não pode conectar bancos agora: não tem credenciais de open banking.',
+  'banks.failed_server': 'Algo deu errado no servidor. Nada foi conectado.',
+  'error.open_banking_off':
+    'Este servidor não pode conectar bancos: não tem credenciais de open banking.',
+  'error.country_invalid': 'Escolha um país da lista.',
+  'error.bank_unavailable': 'A lista de bancos não está respondendo agora. Tente mais tarde.',
+  'error.bank_unknown': 'Este banco não pode mais ser conectado. Escolha-o de novo na lista.',
+  'error.bank_refused': 'O banco não iniciou o login. Tente mais tarde.',
+  'error.account_not_connected': 'Esta conta não vem de uma conexão com banco.',
+  'error.account_not_by_hand': 'Só uma conta mantida à mão pode ser juntada.',
+  'error.currency_differs': 'As duas contas precisam ter a mesma moeda.',
+  'error.account_has_history':
+    'O banco já trouxe transações para esta conta, então ela não pode ser juntada.',
 
   'open_banking.why':
     'Para ler contas de banco, o Rahvo precisa de uma aplicação sua no Enable Banking. As credenciais ficam no servidor: nunca as digite no app.',
