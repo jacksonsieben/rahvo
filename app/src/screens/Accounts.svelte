@@ -1,16 +1,18 @@
 <!--
-  Where the money is: the accounts a bank fills in and the ones kept by hand.
-  Connecting a bank comes with its own issue: its button shows the way but does
-  nothing yet. On a server without open banking credentials, it says that this
-  is why.
+  Where the money is: the banks connected, with their accounts, and the
+  accounts kept by hand. Connecting a bank starts here and comes back here: the
+  bank's return opens the new connection's accounts, or says why it failed. On
+  a server without open banking credentials, the button says that this is why
+  it does nothing.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { Account, Api, Me } from '../lib/api/client';
+  import type { Account, Api, Connection, Me, OpenBankingStatus } from '../lib/api/client';
+  import { bankReturn, chip, initials } from '../lib/banks';
   import { shortDay } from '../lib/dates';
   import { TINT } from '../lib/dm';
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
-  import { locale, t, tn } from '../lib/i18n/index.svelte';
+  import { locale, t, tn, type MessageKey } from '../lib/i18n/index.svelte';
   import { money } from '../lib/money';
   import { mark } from '../lib/month/cascade';
   import Amount from '../lib/ui/Amount.svelte';
@@ -18,6 +20,8 @@
   import EmptyState from '../lib/ui/EmptyState.svelte';
   import Icon from '../lib/ui/Icon.svelte';
   import Svg from '../lib/ui/Svg.svelte';
+  import ChooseBank from './accounts/ChooseBank.svelte';
+  import ConnectionSheet from './accounts/ConnectionSheet.svelte';
   import Failed from './entry/Failed.svelte';
   import Panel from './entry/Panel.svelte';
 
@@ -45,16 +49,77 @@
       ? tn('accounts.transactions', transactions, { day: shortDay(last_booked_on) })
       : t('accounts.no_transactions');
 
-  /** Whether the server can connect banks; unknown until it answers. */
-  let configured = $state<boolean>();
+  /** Whether the server can connect banks, and where; unknown until it answers. */
+  let status = $state<OpenBankingStatus>();
+  const configured = $derived(status?.configured);
+
+  let connections = $state.raw<Connection[]>([]);
+  let choosing = $state(false);
+  let shown = $state<Connection | null>(null);
+  let showing = $state(false);
+  let fresh = $state(false);
+  /** Why the last try at a bank failed, from the bank's return. */
+  let failure = $state<{ failed: string; reason: string | null } | null>(null);
+
+  const STATUS = {
+    active: 'accounts.active',
+    expiring: 'accounts.expiring',
+    expired: 'accounts.expired',
+    revoked: 'accounts.revoked',
+    error: 'accounts.error',
+  } as const;
+
+  const accountsOf = (connection: Connection) =>
+    synced.filter((account) => account.connection_id === connection.id);
+  /** Synced accounts whose connection isn't listed. */
+  const loose = $derived(
+    synced.filter((account) => !connections.some((c) => c.id === account.connection_id)),
+  );
+
+  function aboutConnection(connection: Connection): string {
+    const count = tn('banks.accounts', accountsOf(connection).length);
+    const day = shortDay(connection.consent_expires_at.slice(0, 10));
+    const ended = ['expired', 'revoked'].includes(connection.status);
+    return `${count} · ${t(ended ? 'banks.stopped' : 'banks.until', { day })}`;
+  }
+
+  async function loadConnections() {
+    try {
+      connections = await api.connections();
+    } catch {
+      // The accounts still show; their connections come with the next load.
+    }
+  }
+
+  function open(connection: Connection, isNew = false) {
+    shown = connection;
+    fresh = isNew;
+    showing = true;
+  }
+
+  function choose() {
+    failure = null;
+    choosing = true;
+  }
 
   onMount(async () => {
-    try {
-      configured = (await api.openBanking()).configured;
-    } catch {
-      // Unknown: the screen says nothing about it.
+    const back = bankReturn(location.search);
+    if (back) history.replaceState(history.state, '', location.pathname);
+    if (back && 'failed' in back) failure = back;
+    const [answer] = await Promise.allSettled([api.openBanking(), loadConnections()]);
+    if (answer.status === 'fulfilled') status = answer.value;
+    if (back && 'connected' in back) {
+      const made = connections.find((connection) => connection.id === back.connected);
+      if (made) open(made, true);
     }
   });
+
+  /** Back from the bank's tab: another connection may be there. */
+  function visible() {
+    if (document.hidden) return;
+    void loadConnections();
+    void desk.load();
+  }
 </script>
 
 {#snippet row(account: Account)}
@@ -79,6 +144,8 @@
   </li>
 {/snippet}
 
+<svelte:document onvisibilitychange={visible} />
+
 {#if desk.error}<Failed error={desk.error} {onRetry} />{/if}
 
 {#if desk.loaded}
@@ -97,10 +164,56 @@
 
       <section>
         <div class="section-title"><h2>{t('accounts.connections')}</h2></div>
-        {#if synced.length > 0}
+        {#if failure}
+          <div class="banner banner--bad" role="alert">
+            <Icon name="info" />
+            <div class="stack-sm">
+              <div>{t(`banks.failed_${failure.failed}` as MessageKey)}</div>
+              {#if failure.reason}
+                <div class="small">{t('banks.reason', { reason: failure.reason })}</div>
+              {/if}
+              {#if configured}
+                <button class="mo-act" type="button" onclick={choose}>
+                  {t('banks.try_again')}
+                </button>
+              {/if}
+            </div>
+          </div>
+        {/if}
+        {#if connections.length > 0 || synced.length > 0}
           <div class="card card--flush">
             <ul class="list">
-              {#each synced as account (account.id)}{@render row(account)}{/each}
+              {#each connections as connection (connection.id)}
+                <li>
+                  <button class="lrow" type="button" onclick={() => open(connection)}>
+                    <span class="lrow__lead" aria-hidden="true">
+                      {initials(connection.institution)}
+                    </span>
+                    <span class="lrow__body">
+                      <span class="lrow__title d-block">{connection.institution}</span>
+                      <span class="lrow__meta d-block">{aboutConnection(connection)}</span>
+                    </span>
+                    <span class="lrow__trail">
+                      <span class="chip chip--{chip(connection.status)}">
+                        {t(STATUS[connection.status])}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+                {#each accountsOf(connection) as account (account.id)}{@render row(account)}{/each}
+              {/each}
+              {#each loose as account (account.id)}{@render row(account)}{/each}
+              {#if configured}
+                <li>
+                  <button class="lrow" type="button" onclick={choose}>
+                    <span class="lrow__lead"><Icon name="plus" /></span>
+                    <span class="lrow__body">
+                      <span class="lrow__title d-block">{t('banks.connect_another')}</span>
+                    </span>
+                    <Icon name="chevron" class="lrow__chev" />
+                  </button>
+                </li>
+              {/if}
             </ul>
           </div>
         {:else}
@@ -114,9 +227,9 @@
                 <button
                   class="btn"
                   type="button"
-                  aria-disabled="true"
+                  aria-disabled={configured ? undefined : 'true'}
                   aria-describedby={configured === false ? 'no-credentials' : undefined}
-                  title={configured === false ? undefined : t('settings.later')}
+                  onclick={() => configured && choose()}
                 >
                   <Icon name="plus" />{t('month.connect')}
                 </button>
@@ -192,6 +305,10 @@
     </div>
   </div>
   <Panel {api} {desk} modes={MODES} modal />
+  {#if status?.configured}
+    <ChooseBank bind:open={choosing} {api} country={status.country} />
+  {/if}
+  <ConnectionSheet bind:open={showing} {api} {desk} connection={shown} {fresh} />
 {:else if !desk.error}
   <p class="sr-only" role="status">{t('app.loading')}</p>
 {/if}

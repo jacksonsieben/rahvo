@@ -10,6 +10,7 @@ services:
       RAHVO_ENABLEBANKING_APP_ID: ${RAHVO_ENABLEBANKING_APP_ID:?set RAHVO_ENABLEBANKING_APP_ID in .env}
       RAHVO_ENABLEBANKING_KEY_FILE: /run/secrets/enablebanking.pem
       RAHVO_SECRET_KEY_FILE: /run/secrets/master.key
+      RAHVO_COUNTRY: ${RAHVO_COUNTRY:-}
     secrets:
       - enablebanking.pem
       - master.key

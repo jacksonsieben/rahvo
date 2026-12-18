@@ -1,7 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
-import { Api, type Me, type SignInProvider } from './lib/api/client';
+import {
+  Api,
+  type Account,
+  type Bank,
+  type Connection,
+  type Me,
+  type SignInProvider,
+} from './lib/api/client';
 import { setLocale } from './lib/i18n/index.svelte';
 import { setHideAmounts } from './lib/prefs.svelte';
 import { go } from './lib/router.svelte';
@@ -31,9 +38,13 @@ function server(
     version?: string;
     /** Whether the server can connect banks. */
     openBanking?: boolean;
+    banks?: Bank[];
+    connections?: Connection[];
+    accounts?: Account[];
   } = {},
 ) {
   let me = state.me ?? null;
+  let accounts = state.accounts ?? [];
   const needed = state.needed ?? false;
   const calls: { method: string; path: string; body?: unknown }[] = [];
   /** The apps get a token in a header, as the API gives them one. */
@@ -44,6 +55,23 @@ function server(
     const method = init?.method ?? 'GET';
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, string>) : undefined;
     calls.push({ method, path, body });
+    const account = /^\/api\/accounts\/([^/]+)(\/merge)?$/.exec(path);
+    if (me && account && method === 'PATCH') {
+      accounts = accounts.map((a) => (a.id === account[1] ? { ...a, ...body } : a));
+      return Response.json(accounts.find((a) => a.id === account[1]));
+    }
+    if (me && account && method === 'POST' && account[2]) {
+      const synced = accounts.find((a) => a.id === account[1]);
+      const hand = body?.['manual_account_id'];
+      accounts = accounts
+        .filter((a) => a.id !== synced?.id)
+        .map((a) =>
+          a.id === hand
+            ? { ...a, by_hand: false, connection_id: synced?.connection_id ?? null }
+            : a,
+        );
+      return Response.json(accounts.find((a) => a.id === hand));
+    }
     switch (
       `${method} ${path.replace(/^https:\/\/rahvo\.example\.com/, '').replace(/\?.*$/, '')}`
     ) {
@@ -56,12 +84,21 @@ function server(
           ? Response.json({ today: '2026-12-14', currency: 'EUR', month: null })
           : error(401, 'unauthorized');
       case 'GET /api/accounts':
+        return me ? Response.json(accounts) : error(401, 'unauthorized');
+      case 'GET /api/banks': {
+        const country = new URL(path, 'https://rahvo.example.com').searchParams.get('country');
+        return Response.json((state.banks ?? []).filter((bank) => bank.country === country));
+      }
+      case 'POST /api/connections':
+        return Response.json({ url: 'https://bank.example.com/authorize?id=1' }, { status: 201 });
+      case 'GET /api/connections':
+        return me ? Response.json(state.connections ?? []) : error(401, 'unauthorized');
       case 'GET /api/transactions':
       case 'GET /api/plan-items':
         return me ? Response.json([]) : error(401, 'unauthorized');
       case 'GET /api/open-banking':
         return me
-          ? Response.json({ configured: state.openBanking ?? false })
+          ? Response.json({ configured: state.openBanking ?? false, country: 'PT' })
           : error(401, 'unauthorized');
       case 'PATCH /api/me':
         if (!body?.['name']?.trim()) return error(422, 'name_missing');
@@ -421,6 +458,175 @@ describe('signed in', () => {
     render(App, { api, today: TODAY });
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'This server' })).not.toBeInTheDocument();
+  });
+});
+
+describe('connecting a bank', () => {
+  const BANKS: Bank[] = [
+    { name: 'Banco Exemplo', country: 'PT', consent_days: 180, beta: false },
+    { name: 'Crédito Agrícola', country: 'PT', consent_days: 90, beta: true },
+    { name: 'Banco Ejemplo', country: 'ES', consent_days: 180, beta: false },
+  ];
+  const CONNECTION: Connection = {
+    id: 'c1',
+    institution: 'Banco Exemplo',
+    country: 'PT',
+    status: 'active',
+    consent_expires_at: '2027-06-12T10:00:00Z',
+    created_at: '2026-12-14T10:00:00Z',
+  };
+  const SYNCED: Account = {
+    id: 'a1',
+    name: 'Daily',
+    kind: 'checking',
+    currency: 'EUR',
+    by_hand: false,
+    connection_id: 'c1',
+    tracked: true,
+    iban: 'PT50000000000000000000154',
+    balance_minor: null,
+    transactions: 0,
+    last_booked_on: null,
+  };
+  const DOLLARS: Account = { ...SYNCED, id: 'a2', name: 'Travel', currency: 'USD', iban: null };
+  const HAND: Account = {
+    ...SYNCED,
+    id: 'h1',
+    name: 'Old checking',
+    by_hand: true,
+    connection_id: null,
+    iban: null,
+  };
+
+  /** Comes back from the bank to the accounts screen, with what it says. */
+  function back(search: string) {
+    history.replaceState(null, '', `/accounts${search}`);
+    open('/accounts');
+  }
+
+  it('lists the banks of the server’s country, and opens the chosen one in a new tab', async () => {
+    const tab = { opener: {} as unknown, location: { href: '' }, close: vi.fn() };
+    vi.stubGlobal(
+      'open',
+      vi.fn(() => tab),
+    );
+    const { api, calls } = server({ me: ALEX, openBanking: true, banks: BANKS });
+    open('/accounts');
+    render(App, { api, today: TODAY });
+
+    const connect = await screen.findByRole('button', { name: 'Connect a bank' });
+    await waitFor(() => expect(connect).not.toHaveAttribute('aria-disabled'));
+    await fireEvent.click(connect);
+    const sheet = screen.getByRole('dialog', { name: 'Choose your bank' });
+    expect(await within(sheet).findByRole('button', { name: /Banco Exemplo/ })).toBeVisible();
+    expect(within(sheet).getByRole('button', { name: /Crédito Agrícola/ })).toHaveTextContent(
+      'Beta',
+    );
+    expect(within(sheet).queryByText('Banco Ejemplo')).not.toBeInTheDocument();
+    expect(within(sheet).getByPlaceholderText('Search banks in Portugal')).toBeVisible();
+    expect(sheet).toHaveTextContent('Rahvo never sees your bank password.');
+
+    await type('Search banks', 'agricola');
+    expect(within(sheet).queryByText('Banco Exemplo')).not.toBeInTheDocument();
+    await type('Search banks', '');
+
+    await fireEvent.click(within(sheet).getByRole('button', { name: /Banco Exemplo/ }));
+    await waitFor(() => expect(tab.location.href).toBe('https://bank.example.com/authorize?id=1'));
+    expect(tab.opener).toBeNull();
+    expect(calls).toContainEqual({
+      method: 'POST',
+      path: '/api/connections',
+      body: { bank: 'Banco Exemplo', country: 'PT' },
+    });
+    expect(screen.queryByRole('dialog', { name: 'Choose your bank' })).not.toBeInTheDocument();
+  });
+
+  it('lists another country’s banks', async () => {
+    const { api } = server({ me: ALEX, openBanking: true, banks: BANKS });
+    open('/accounts');
+    render(App, { api, today: TODAY });
+    const connect = await screen.findByRole('button', { name: 'Connect a bank' });
+    await waitFor(() => expect(connect).not.toHaveAttribute('aria-disabled'));
+    await fireEvent.click(connect);
+
+    await fireEvent.change(screen.getByLabelText('Country'), { target: { value: 'ES' } });
+    const sheet = screen.getByRole('dialog', { name: 'Choose your bank' });
+    expect(await within(sheet).findByRole('button', { name: /Banco Ejemplo/ })).toBeVisible();
+    expect(within(sheet).queryByText('Banco Exemplo')).not.toBeInTheDocument();
+  });
+
+  it('back from the bank, shows the new accounts to untrack, retype or merge', async () => {
+    const { api, calls } = server({
+      me: ALEX,
+      openBanking: true,
+      connections: [CONNECTION],
+      accounts: [SYNCED, DOLLARS, HAND],
+    });
+    back('?connected=c1');
+    render(App, { api, today: TODAY });
+
+    const sheet = await screen.findByRole('dialog', { name: 'Banco Exemplo is connected' });
+    expect(location.search).toBe('');
+    expect(sheet).toHaveTextContent('PT50000000000000000000154 · EUR');
+    expect(sheet).toHaveTextContent('Travel');
+
+    const daily = within(sheet).getAllByRole('checkbox', { name: /Counts in the month/ })[0];
+    if (!daily) throw new Error('no tracked switch');
+    await fireEvent.click(daily);
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'PATCH',
+        path: '/api/accounts/a1',
+        body: { tracked: false },
+      }),
+    );
+
+    const kind = within(sheet).getAllByLabelText('Type')[0];
+    if (!kind) throw new Error('no kind');
+    await fireEvent.change(kind, { target: { value: 'savings' } });
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'PATCH',
+        path: '/api/accounts/a1',
+        body: { kind: 'savings' },
+      }),
+    );
+
+    // Only the account in euros can be the one kept by hand in euros.
+    await fireEvent.change(within(sheet).getByLabelText('Kept by hand until now as'), {
+      target: { value: 'h1' },
+    });
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Merge' }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'POST',
+        path: '/api/accounts/a1/merge',
+        body: { manual_account_id: 'h1' },
+      }),
+    );
+    await waitFor(() => expect(sheet).not.toHaveTextContent('Daily'));
+    expect(within(sheet).getByText('Old checking')).toBeVisible();
+    expect(within(sheet).queryByLabelText('Kept by hand until now as')).not.toBeInTheDocument();
+
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
+    const row = screen.getByRole('button', { name: /^Banco Exemplo/ });
+    expect(row).toHaveTextContent(/2 accounts · access until/);
+    expect(row).toHaveTextContent('Active');
+  });
+
+  it('back from the bank without a connection, says why and tries again', async () => {
+    const { api } = server({ me: ALEX, openBanking: true, banks: BANKS });
+    back('?bank_error=refused&reason=WRONG_AUTH_CODE');
+    render(App, { api, today: TODAY });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The bank didn’t allow the connection.');
+    expect(alert).toHaveTextContent('The bank said: WRONG_AUTH_CODE');
+    expect(location.search).toBe('');
+
+    await fireEvent.click(await within(alert).findByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('dialog', { name: 'Choose your bank' })).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

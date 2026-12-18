@@ -134,9 +134,15 @@ async fn serve() -> Result<(), String> {
                 .prepare(&mut *connection(&pool).await?)
                 .await
                 .map_err(|error| error.to_string())?;
-            let api = EnableBanking::new(open_banking.application);
+            let api = match open_banking.url {
+                Some(url) => {
+                    tracing::warn!("Enable Banking stands in at {url}: banks are pretend");
+                    EnableBanking::at(url, open_banking.application)
+                }
+                None => EnableBanking::new(open_banking.application),
+            };
             tokio::spawn(open_banking::check(api.clone()));
-            Some(OpenBanking { api, vault })
+            Some(OpenBanking::new(api, vault).with_public_url(config.public_url.clone()))
         }
         None => {
             tracing::info!(
@@ -153,7 +159,8 @@ async fn serve() -> Result<(), String> {
         .with_web_dir(config.web_dir)
         .with_sign_up(config.sign_up)
         .with_providers(Providers::new(config.providers, config.public_url))
-        .with_open_banking(open_banking);
+        .with_open_banking(open_banking)
+        .with_country(config.country);
     if state.sign_up == SignUp::Open {
         tracing::info!("sign-up is open: anyone who reaches this server can create an account");
     }

@@ -58,6 +58,9 @@ struct AccountRow {
     kind: String,
     currency: String,
     by_hand: bool,
+    connection_id: Option<Uuid>,
+    tracked: bool,
+    iban: Option<String>,
     balance_minor: Option<i64>,
     transactions: i64,
     last_booked_on: Option<NaiveDate>,
@@ -67,10 +70,20 @@ async fn accounts(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> Result<Json<Vec<api::Account>>, ApiError> {
+    let mut db = state.pool.acquire().await?;
+    Ok(Json(list_accounts(&mut db, user.id, None).await?))
+}
+
+/// The user's accounts, oldest first, or only the one `only`.
+pub(crate) async fn list_accounts(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    only: Option<Uuid>,
+) -> Result<Vec<api::Account>, ApiError> {
     // The balance is the latest one given, and what was booked after its day, or
     // written on that same day after it was given.
     let rows: Vec<AccountRow> = sqlx::query_as(
-        "SELECT a.id, a.name, a.kind, a.currency, a.by_hand,
+        "SELECT a.id, a.name, a.kind, a.currency, a.by_hand, a.connection_id, a.tracked, a.iban,
                 (b.amount_minor + COALESCE(
                     sum(t.amount_minor) FILTER (
                         WHERE t.booked_on > b.reference_date
@@ -84,35 +97,50 @@ async fn accounts(
              ORDER BY s.reference_date DESC, s.created_at DESC LIMIT 1) b ON true
          LEFT JOIN transactions t
              ON t.account_id = a.id AND t.user_id = a.user_id AND t.voided_at IS NULL
-         WHERE a.user_id = $1
+         WHERE a.user_id = $1 AND ($2::uuid IS NULL OR a.id = $2)
          GROUP BY a.id, b.amount_minor, b.reference_date, b.created_at
          ORDER BY a.created_at, a.id",
     )
-    .bind(user.id)
-    .fetch_all(&state.pool)
+    .bind(user_id)
+    .bind(only)
+    .fetch_all(db)
     .await?;
-    let accounts = rows
-        .into_iter()
+    rows.into_iter()
         .map(|row| {
             Ok(api::Account {
                 id: row.id,
                 name: row.name,
-                kind: match AccountKind::parse(&row.kind)
-                    .ok_or_else(|| unexpected("account kind", &row.kind))?
-                {
-                    AccountKind::Checking => api::AccountKind::Checking,
-                    AccountKind::Savings => api::AccountKind::Savings,
-                    AccountKind::Investment => api::AccountKind::Investment,
-                },
+                kind: api_kind(
+                    AccountKind::parse(&row.kind)
+                        .ok_or_else(|| unexpected("account kind", &row.kind))?,
+                ),
                 currency: row.currency,
                 by_hand: row.by_hand,
+                connection_id: row.connection_id,
+                tracked: row.tracked,
+                iban: row.iban,
                 balance_minor: row.balance_minor,
                 transactions: u32::try_from(row.transactions).unwrap_or(u32::MAX),
                 last_booked_on: row.last_booked_on,
             })
         })
-        .collect::<Result<_, ApiError>>()?;
-    Ok(Json(accounts))
+        .collect()
+}
+
+pub(crate) fn api_kind(kind: AccountKind) -> api::AccountKind {
+    match kind {
+        AccountKind::Checking => api::AccountKind::Checking,
+        AccountKind::Savings => api::AccountKind::Savings,
+        AccountKind::Investment => api::AccountKind::Investment,
+    }
+}
+
+pub(crate) fn domain_kind(kind: api::AccountKind) -> AccountKind {
+    match kind {
+        api::AccountKind::Checking => AccountKind::Checking,
+        api::AccountKind::Savings => AccountKind::Savings,
+        api::AccountKind::Investment => AccountKind::Investment,
+    }
 }
 
 async fn add_account(
@@ -124,11 +152,7 @@ async fn add_account(
     let name = record::name(&body.name)?;
     let currency = record::currency(&body.currency)?;
     let balance_minor = body.balance_minor.map(record::balance).transpose()?;
-    let kind = match body.kind {
-        api::AccountKind::Checking => AccountKind::Checking,
-        api::AccountKind::Savings => AccountKind::Savings,
-        api::AccountKind::Investment => AccountKind::Investment,
-    };
+    let kind = domain_kind(body.kind);
     let mut tx = state.pool.begin().await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO accounts (user_id, name, kind, currency, by_hand)
@@ -163,6 +187,9 @@ async fn add_account(
             kind: body.kind,
             currency,
             by_hand: true,
+            connection_id: None,
+            tracked: true,
+            iban: None,
             balance_minor,
             transactions: 0,
             last_booked_on: None,
