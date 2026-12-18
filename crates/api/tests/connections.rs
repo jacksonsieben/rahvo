@@ -184,9 +184,14 @@ async fn server(pool: PgPool) -> (Router, Shared) {
     let key = KeyPair::generate(KeySize::Rsa2048).unwrap();
     let application = Application::new("11111111-2222-4333-8444-555555555555", &pem(&key)).unwrap();
     let master = MasterKey::parse(&STANDARD.encode([7u8; 32])).unwrap();
-    let open_banking =
-        OpenBanking::new(EnableBanking::at(address, application), Vault::new(master))
-            .with_public_url(Some("https://rahvo.example.com".to_owned()));
+    // As the server does when it starts: the data key the values are sealed with.
+    let vault = Vault::new(master);
+    vault
+        .prepare(&mut pool.acquire().await.unwrap())
+        .await
+        .unwrap();
+    let open_banking = OpenBanking::new(EnableBanking::at(address, application), vault)
+        .with_public_url(Some("https://rahvo.example.com".to_owned()));
     let state = AppState::new(pool).with_open_banking(Some(open_banking));
     state.setup.set("K7QM-4TPA");
     (app(state), shared)
@@ -316,7 +321,7 @@ async fn banks_are_listed_by_name_and_asked_for_once_a_day(pool: PgPool) {
     assert_eq!(alex.get("/api/banks?country=pt").await, expected);
     assert_eq!(
         shared.lock().unwrap().calls,
-        [r#"GET /aspsps [("country", "PT")]"#]
+        [r#"GET /aspsps [("country", "PT"), ("psu_type", "personal"), ("service", "AIS")]"#]
     );
     let status = alex
         .refused(
