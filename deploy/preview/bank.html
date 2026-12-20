@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Pretend bank (preview)</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+      main {
+        max-width: 400px;
+        margin: 0 auto;
+        padding: 48px 16px;
+      }
+      button {
+        display: block;
+        width: 100%;
+        margin: 0 0 12px;
+        padding: 12px 16px;
+        border: 1px solid #8888;
+        border-radius: 12px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      small {
+        display: block;
+        opacity: 0.75;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- The sign-in page of the preview's pretend bank: see
+         crates/api/examples/preview_bank.rs. Only in the preview image. -->
+    <main>
+      <h1 id="bank">Pretend bank</h1>
+      <p>
+        A pretend bank, only in Rahvo’s preview: no password, no real account. Which accounts
+        may Rahvo read?
+      </p>
+      <div id="answers"></div>
+      <noscript>This page needs JavaScript.</noscript>
+    </main>
+    <script>
+      const query = new URLSearchParams(location.search);
+      const bank = query.get('bank');
+      if (bank) document.getElementById('bank').textContent = bank + ' (pretend)';
+
+      const ANSWERS = [
+        {
+          title: 'Allow my three accounts',
+          text: 'A current account, a savings account and a wallet in euros and dollars',
+          answer: { code: 'preview-allow' },
+        },
+        {
+          title: 'Allow no account',
+          text: 'The bank lets you through without choosing one',
+          answer: { code: 'preview-allow-none' },
+        },
+        {
+          title: 'Send a wrong code',
+          text: 'As a bank that refuses: Enable Banking answers WRONG_AUTH_CODE',
+          answer: { code: 'preview-wrong' },
+        },
+        {
+          title: 'Cancel',
+          text: 'Go back without allowing anything',
+          answer: { error: 'access_denied' },
+        },
+      ];
+
+      /** Always this Rahvo, as Enable Banking sends back to the address it knows. */
+      function back(answer) {
+        const url = new URL('/api/connections/callback', location.origin);
+        url.search = new URLSearchParams({ ...answer, state: query.get('state') ?? '' });
+        location.assign(url);
+      }
+
+      for (const { title, text, answer } of ANSWERS) {
+        const button = document.createElement('button');
+        const small = document.createElement('small');
+        small.textContent = text;
+        button.append(title, small);
+        button.addEventListener('click', () => back(answer));
+        document.getElementById('answers').append(button);
+      }
+    </script>
+  </body>
+</html>

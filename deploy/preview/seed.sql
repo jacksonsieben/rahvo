@@ -7,7 +7,7 @@
 -- `crates/api/tests/month.rs` loads this file and checks every state.
 --
 -- It grows with the schema: each feature that adds tables adds its fake rows
--- here, and the import adds a fake Enable Banking once it exists.
+-- here. Enable Banking is pretend too (`crates/api/examples/preview_bank.rs`).
 
 -- The preview user. A fixed id, so links and tests can name it.
 INSERT INTO users (id, created_at)
@@ -60,8 +60,8 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 
 BEGIN;
 
-TRUNCATE accounts, plan_items, income_sources, declined_payers, period_starts, period_carries
-    CASCADE;
+TRUNCATE connections, connection_starts, accounts, plan_items, income_sources, declined_payers,
+    period_starts, period_carries CASCADE;
 
 -- One booked transaction, unless its day hasn't come. `item` is the plan item it
 -- is linked to, by name.
@@ -132,8 +132,20 @@ DECLARE
     month date;
     bill record;
 BEGIN
-    INSERT INTO accounts (user_id, name, kind, currency, by_hand)
-    VALUES (who, 'Main account', 'checking', 'EUR', false);
+    -- Connected two months ago, at a bank of the preview's pretend Enable
+    -- Banking. It has no session: nothing reads this bank (syncing comes later).
+    WITH connection AS (
+        INSERT INTO connections (user_id, provider, institution, country, consent_expires_at,
+                                 created_at)
+        VALUES (who, 'enablebanking', 'Banco Exemplo', 'PT', now() + interval '120 days',
+                now() - interval '60 days')
+        RETURNING id
+    )
+    INSERT INTO accounts (user_id, name, kind, currency, by_hand, connection_id,
+                          provider_account_id, iban)
+    SELECT who, 'Main account', 'checking', 'EUR', false, id, 'preview-main-' || who,
+           'PT50000000000000000000099'
+    FROM connection;
 
     FOR bill IN SELECT * FROM pg_temp.fake_plan() LOOP
         WITH item AS (

@@ -338,6 +338,12 @@ pub struct Account {
     pub currency: String,
     /// Kept by hand: transactions can be written on it.
     pub by_hand: bool,
+    /// The bank connection it is synced from; null when kept by hand.
+    pub connection_id: Option<Uuid>,
+    /// Whether it counts in the month. An untracked account is still synced.
+    pub tracked: bool,
+    /// As the bank gives it, or null.
+    pub iban: Option<String>,
     /// What it holds now; null while no balance was ever given.
     #[ts(type = "number | null")]
     pub balance_minor: Option<i64>,

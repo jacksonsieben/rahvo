@@ -2,7 +2,8 @@
 # The preview container (Dockerfile target `preview`): Postgres, then the API,
 # which applies the migrations and serves the app, then the fake data of
 # seed.sql. Next to them, a pretend OpenID Connect provider ("Example ID"), to
-# try signing in with one. SIGTERM stops them all. Never for real data.
+# try signing in with one, and a pretend Enable Banking, to try connecting a
+# bank. SIGTERM stops them all. Never for real data.
 set -eu
 
 # The postgres image's own entrypoint creates the database on the first start.
@@ -10,11 +11,13 @@ docker-entrypoint.sh postgres -c listen_addresses=127.0.0.1 &
 pg=$!
 api=
 provider=
+bank=
 
 stop() {
   trap - TERM INT
   if [ -n "$api" ]; then kill -TERM "$api" 2>/dev/null || true; fi
   if [ -n "$provider" ]; then kill -TERM "$provider" 2>/dev/null || true; fi
+  if [ -n "$bank" ]; then kill -TERM "$bank" 2>/dev/null || true; fi
   kill -TERM "$pg" 2>/dev/null || true
   wait
   exit "${1:-0}"
@@ -30,11 +33,25 @@ done
 preview-provider &
 provider=$!
 
-# As in crates/api/examples/preview_provider.rs; nothing here is a secret.
+# The pretend bank writes a throwaway key and master key here, then listens.
+keys=$(mktemp -d)
+preview-bank "$keys" &
+bank=$!
+until [ -s "$keys/master.key" ]; do
+  kill -0 "$bank" 2>/dev/null || { echo "rahvo-preview: the pretend bank stopped" >&2; stop 1; }
+  sleep 1
+done
+
+# As in crates/api/examples/preview_provider.rs and preview_bank.rs; nothing
+# here is a secret.
 RAHVO_OIDC_ISSUER=http://127.0.0.1:8081 \
 RAHVO_OIDC_NAME='Example ID' \
 RAHVO_OIDC_CLIENT_ID=rahvo-preview \
 RAHVO_OIDC_CLIENT_SECRET='rahvo preview only' \
+RAHVO_ENABLEBANKING_URL=http://127.0.0.1:8082 \
+RAHVO_ENABLEBANKING_APP_ID=00000000-0000-4000-8000-0000000000eb \
+RAHVO_ENABLEBANKING_KEY_FILE="$keys/key.pem" \
+RAHVO_SECRET_KEY_FILE="$keys/master.key" \
   rahvo-api &
 api=$!
 

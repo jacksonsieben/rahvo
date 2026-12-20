@@ -202,5 +202,5 @@ async fn a_server_without_credentials_says_so(pool: PgPool) {
     let path = "/api/open-banking";
     let answer = call(&app, Method::GET, path, Some(&cookie), None).await;
     assert_eq!(answer.status, StatusCode::OK);
-    assert_eq!(answer.body, json!({ "configured": false }));
+    assert_eq!(answer.body, json!({ "configured": false, "country": "PT" }));
 }

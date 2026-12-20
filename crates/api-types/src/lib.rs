@@ -4,6 +4,7 @@
 //! `app/src/lib/api/generated/` by `cargo test -p api-types` (the `export`
 //! tests ts-rs adds). CI fails if the committed files differ from that output.
 
+pub mod bank;
 pub mod month;
 
 use serde::{Deserialize, Serialize};
@@ -45,6 +46,8 @@ impl Health {
 pub struct OpenBankingStatus {
     /// The server has its Enable Banking credentials.
     pub configured: bool,
+    /// The country whose banks the app lists first (`PT`).
+    pub country: String,
 }
 
 /// Body of `GET /api/setup`: whether this server still needs its first account,

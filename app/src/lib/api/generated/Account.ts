@@ -10,6 +10,18 @@ export type Account = { id: string, name: string, kind: AccountKind, currency: s
  */
 by_hand: boolean, 
 /**
+ * The bank connection it is synced from; null when kept by hand.
+ */
+connection_id: string | null, 
+/**
+ * Whether it counts in the month. An untracked account is still synced.
+ */
+tracked: boolean, 
+/**
+ * As the bank gives it, or null.
+ */
+iban: string | null, 
+/**
  * What it holds now; null while no balance was ever given.
  */
 balance_minor: number | null, 

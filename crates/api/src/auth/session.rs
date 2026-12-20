@@ -79,6 +79,17 @@ pub(crate) async fn require_session(
     Ok(next.run(request).await)
 }
 
+/// Who is signed in on a public route, if anyone.
+pub(crate) async fn signed_in(
+    pool: &PgPool,
+    headers: &HeaderMap,
+) -> Result<Option<CurrentUser>, sqlx::Error> {
+    match token_in(headers) {
+        Some(token) => find(pool, token).await,
+        None => Ok(None),
+    }
+}
+
 async fn find(pool: &PgPool, token: &str) -> Result<Option<CurrentUser>, sqlx::Error> {
     let row: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
         "SELECT s.id, s.user_id, u.is_admin
@@ -225,7 +236,7 @@ pub(super) fn cookie(start: &str, path: &str, headers: &HeaderMap) -> HeaderValu
 }
 
 /// Whether the request reached the proxy in front of Rahvo over HTTPS.
-pub(super) fn is_https(headers: &HeaderMap) -> bool {
+pub(crate) fn is_https(headers: &HeaderMap) -> bool {
     let forwarded_proto = headers
         .get("x-forwarded-proto")
         .and_then(|value| value.to_str().ok())

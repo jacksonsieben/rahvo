@@ -3,19 +3,67 @@
 //! A server without Enable Banking credentials works, with accounts kept by
 //! hand; [`AppState::open_banking`] is `None` then.
 
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
 use api_types::OpenBankingStatus;
 use axum::{Json, Router, extract::State, routing::get};
 
 use crate::{
     AppState,
-    enable_banking::{EnableBanking, Environment},
+    enable_banking::{self, Bank, EnableBanking, Environment},
     vault::Vault,
 };
+
+/// Each country's banks, and when they were asked for.
+type BankLists = HashMap<String, (Instant, Arc<Vec<Bank>>)>;
+
+/// How long a country's list of banks is kept (spec 02: a day).
+const BANKS_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub struct OpenBanking {
     pub api: EnableBanking,
     /// Encrypts the session ids and account ids.
     pub vault: Vault,
+    /// `RAHVO_PUBLIC_URL`, for the address the banks send people back to.
+    pub public_url: Option<String>,
+    banks: Mutex<BankLists>,
+}
+
+impl OpenBanking {
+    pub fn new(api: EnableBanking, vault: Vault) -> Self {
+        Self {
+            api,
+            vault,
+            public_url: None,
+            banks: Mutex::default(),
+        }
+    }
+
+    /// Banks send people back to this address and not to the one each request
+    /// came to.
+    pub fn with_public_url(mut self, public_url: Option<String>) -> Self {
+        self.public_url = public_url;
+        self
+    }
+
+    /// The banks of `country`, asked for at most once a day.
+    pub async fn banks(&self, country: &str) -> Result<Arc<Vec<Bank>>, enable_banking::Error> {
+        if let Some((at, banks)) = self.banks.lock().expect("not poisoned").get(country)
+            && at.elapsed() < BANKS_FOR
+        {
+            return Ok(banks.clone());
+        }
+        let banks = Arc::new(self.api.banks(country).await?);
+        self.banks
+            .lock()
+            .expect("not poisoned")
+            .insert(country.to_owned(), (Instant::now(), banks.clone()));
+        Ok(banks)
+    }
 }
 
 pub fn routes() -> Router<AppState> {
@@ -25,6 +73,7 @@ pub fn routes() -> Router<AppState> {
 async fn status(State(state): State<AppState>) -> Json<OpenBankingStatus> {
     Json(OpenBankingStatus {
         configured: state.open_banking.is_some(),
+        country: state.country.clone(),
     })
 }
 
