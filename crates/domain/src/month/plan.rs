@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::median;
 use super::period::Period;
 use super::salary::{RECENT, on_day};
+use crate::category::CategoryId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -65,6 +66,8 @@ pub struct PlanVersion {
     pub due_day: Option<u32>,
     /// False from the period the item ends in.
     pub active: bool,
+    /// The categories whose transactions count against it (spec 05).
+    pub categories: Vec<CategoryId>,
 }
 
 /// "Skip it this month": the item is not expected in the period holding `day`.
@@ -145,6 +148,7 @@ mod tests {
             amount_minor,
             due_day: Some(31),
             active,
+            categories: Vec::new(),
         }
     }
 
