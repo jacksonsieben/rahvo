@@ -30,10 +30,10 @@ pub(crate) struct Loaded {
     /// The currency of everything in the ledger: the main income's, else the one
     /// most transactions are in.
     pub currency: String,
-    /// How to show each of the ledger's transactions.
+    /// How to show each transaction.
     pub labels: HashMap<Uuid, Label>,
-    /// The days of the transactions in other currencies, which are not in it.
-    pub other_currencies: Vec<NaiveDate>,
+    /// The transactions in other currencies, which are not in it.
+    pub other_currencies: Vec<(String, Tx)>,
     /// The payers the user said are not a salary.
     pub declined: Vec<String>,
     /// The plan item of each transaction that has one because of its category.
@@ -42,7 +42,10 @@ pub(crate) struct Loaded {
 
 pub(crate) struct Label {
     pub name: String,
+    pub account_id: Uuid,
     pub account: String,
+    /// The account a transfer that counts went to.
+    pub to: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -54,11 +57,13 @@ struct TxRow {
     description: String,
     counterparty_name: Option<String>,
     counterparty_iban: Option<String>,
+    account_id: Uuid,
     account: String,
     kind: String,
     flow: Option<String>,
     plan_item_id: Option<Uuid>,
     transfer_into: Option<String>,
+    transfer_to: Option<String>,
     saves: bool,
     outside_plan: bool,
     category_id: Option<Uuid>,
@@ -117,8 +122,8 @@ pub(crate) async fn load(
     .await?;
     let rows: Vec<TxRow> = sqlx::query_as(
         "SELECT t.id, t.booked_on, t.amount_minor, t.currency, t.description,
-                t.counterparty_name, t.counterparty_iban, a.name AS account, a.kind,
-                f.flow, l.plan_item_id, x.kind AS transfer_into,
+                t.counterparty_name, t.counterparty_iban, t.account_id, a.name AS account,
+                a.kind, f.flow, l.plan_item_id, x.kind AS transfer_into, x.name AS transfer_to,
                 COALESCE(i.type = 'saving', false) AS saves,
                 (l.transaction_id IS NOT NULL AND l.plan_item_id IS NULL) AS outside_plan,
                 c.category_id, c.category_key
@@ -156,16 +161,14 @@ pub(crate) async fn load(
     let mut txs = Vec::new();
     let mut other_currencies = Vec::new();
     for row in rows {
-        if row.currency != currency {
-            other_currencies.push(row.booked_on);
-            continue;
-        }
         let name = row.counterparty_name.clone().unwrap_or(row.description);
         labels.insert(
             row.id,
             Label {
                 name,
+                account_id: row.account_id,
                 account: row.account,
+                to: row.transfer_to,
             },
         );
         let flow = flow_of(
@@ -179,7 +182,7 @@ pub(crate) async fn load(
         if row.outside_plan {
             outside_plan.insert(row.id);
         }
-        txs.push(Tx {
+        let tx = Tx {
             id: row.id,
             booked_on: row.booked_on,
             amount_minor: row.amount_minor,
@@ -193,7 +196,12 @@ pub(crate) async fn load(
                 name: row.counterparty_name,
                 iban: row.counterparty_iban,
             },
-        });
+        };
+        if row.currency == currency {
+            txs.push(tx);
+        } else {
+            other_currencies.push((row.currency, tx));
+        }
     }
 
     let mut ledger = Ledger::new(today);
