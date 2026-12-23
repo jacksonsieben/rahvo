@@ -1,18 +1,17 @@
 # 06 — Analytics
 
-Four questions the month screen does not answer on its own:
+Three questions the month screen does not answer on its own:
 
 1. **Where did the money go?** In one period, or in several, by category.
 2. **Is it changing?** This period against the ones before, overall and per
    category.
 3. **Where will it land?** At the end of this period, and at the end of the
    year.
-4. **How much do I have, and how will it grow?** Net worth across your accounts,
-   how it moved, and where it gets in months or years for a given monthly
-   contribution.
 
 Analytics is one of the app's places, next to the month, not hidden inside it
-([Where it lives](#where-it-lives)).
+([Where it lives](#where-it-lives)). Net worth (how much you have, how it grew,
+where it gets with a contribution) is a spec of its own,
+[09 — Net worth](#net-worth-spec-09).
 
 Terms come from [01 — Domain](01-domain.md). Periods are the ones of
 [04 — The month](04-month.md) (from one main-income arrival to the day before
@@ -237,78 +236,27 @@ nor in the usual. A yearly bill (insurance, a tax) paid in one period is in no
 median of 6, so it is not projected unless it is a plan item. Plan items are
 per period today; see decision 13.
 
-## Net worth and growth
+## Net worth: spec 09
 
-### Net worth now and over time
+Net worth, its growth over time and the growth projection are specified in
+**spec 09** (issue #74), and everything about them is decided there. This spec
+only records what the operator already answered on this PR, for spec 09 to
+start from:
 
-**Net worth** is the sum of the balances of your accounts, at a date. Balances
-are the derived ones of [02](02-import.md) (*Balances*): the latest reported
-balance plus what was booked after it, and backwards from there for any
-earlier date. Nothing new is stored.
-
-- **Which accounts** (decision 16). By default, every account with a known
-  balance, tracked or not: `tracked` decides what counts in the month, not what
-  you own. The user can **exclude** any account from net worth (a per-account
-  switch, *counts in net worth*, on by default; an interpretation the user sets,
-  stored on the account, so the change needs a migration). An excluded account
-  is listed apart ("Not counted: Joint account"). A declared external own account
-  with no balance is left out and listed ("Caixa BR: no balance known").
-- **Investment accounts** (decision 17). Their analytics (value, what was put
-  in, how it counts here) is specified **with the investment accounts, in M6**
-  (spec 08), and added to this screen then. Until M6, an investment account
-  counts what its provider reports as its balance; otherwise, the money moved
-  into it (the sum of its saving transfers), labelled *at cost*. Investment
-  performance (returns per asset, dividends, cost basis) stays out of this spec
-  (VISION, *Not in scope*).
-- **Credit cards** (M5) will be liabilities and subtract.
-
-Shown:
-
-- **Now**: net worth, and by account kind (checking, savings, investment).
-- **Over time**: a line of net worth at the end of each period of the history,
-  the open period at today; the same 12 periods as [Trends](#trends), or the
-  whole history.
-- **Growth per period**: the change from one period's end to the next. Until
-  M6, the change is what came in minus what was spent (transfers between your
-  accounts change nothing). With M6 it splits into *what you put in* and *what
-  the value did*.
-
-### Growth projection
-
-A calculator on top of today's net worth: given a monthly contribution, how much
-you have in months or years, as a chart and as values.
-
-Inputs, each with a default the user can change:
-
-| Input | Default |
-|---|---|
-| Starting amount | Net worth now (or only the accounts the user picks) |
-| Contribution per month | The usual of *Kept + Left* (median of the last 6 closed periods): what you actually put aside. The user can change it on the spot to simulate ("and if I put 900 a month?"); the change is not saved, and the next visit starts again from the usual. Decision 18 |
-| Annual return | 0 %, so nothing is promised; the user enters a rate. Decision 19 |
-| Horizon | 10 years; from 6 months to 40 years. Decision 21 |
-| Inflation | Off; a switch shows values in today's money at a rate the user enters. Decision 20 |
-
-Computed month by month, the contribution at the end of each month:
-
-```
-balance(m+1) = balance(m) × (1 + annual_return)^(1/12) + contribution
-```
-
-Months here are periods: a contribution per period is a contribution per month.
-
-Shown:
-
-- a **chart** of the projected balance over the horizon, split into *what you
-  put in* (start + contributions) and *what it earned* (the rest);
-- **values** at 1, 5 and 10 years and at the horizon, each with its split;
-- optionally a **target**: an amount, answered with the month it is reached
-  ("200 000.00 in 11 years 4 months"), or "not within 40 years".
-
-It is an estimate, labelled as one, computed on request and never stored as a
-fact. The return, horizon, inflation and target the user changed are kept as a
-user setting so the next visit starts from them (decision 22); the contribution
-is not, since it is a simulation over what the user actually puts aside
-(decision 18).
+- **Net worth belongs in the product** (answer to decision 11): how much is in
+  the accounts, how it grew, and, given a monthly contribution, a projection
+  over months or years, as a chart and as values.
+- **Accounts included** (16): by default every account with a known balance,
+  tracked or not, with the option to exclude any account.
+- **Investment accounts** (17): their analytics is added when the investment
+  accounts are created (M6, [08](08-investments.md)).
+- **Monthly contribution** (18): defaults to the usual *Kept + Left* (median of
+  the last 6 closed periods), and can be edited on the spot just to simulate.
+- **Accepted as proposed** (19 to 22): one annual return for the projection,
+  0 % by default and typed by the user; inflation off, with a switch for
+  today's money; a 10-year horizon by default (6 months to 40 years) with an
+  optional target; the inputs the user changed kept as a user setting (the
+  proposal did not keep the simulated contribution).
 
 ## Multi-currency
 
@@ -331,10 +279,6 @@ Once rates exist (spec 03's open decision 7 assumes ECB daily rates stored by
 the server): transactions in other currencies are **converted at their booked
 date's rate**, the provider's rate in `raw` first, then the ECB one, and each
 converted figure is marked as such (decision 7).
-
-Balances (net worth) follow the same rule: until rates exist, accounts in other
-currencies are listed apart, not added; with rates, a balance is converted at
-the rate of the date it is shown for.
 
 ## On the phone
 
@@ -359,8 +303,8 @@ screen. It is reached from the navigation everywhere, like Month.
   went**: the 3 largest categories so far, *the rest*, and a link to Analytics
   on the same period (decision 14).
 
-The Analytics place has two views: **Spending** (where it went, trends,
-projection) and **Net worth** (now, over time, growth projection).
+The Analytics place holds what this spec describes: where it went, trends and
+projection. Where net worth is shown is for spec 09.
 
 ### What the phone shows, top to bottom
 
@@ -377,15 +321,6 @@ projection) and **Net worth** (now, over time, growth projection).
 5. **Projection**: projected free at close for the open period; for the year,
    kept this year so far and projected.
 6. **Left out**: transactions in other currencies, if any.
-
-And on the **Net worth** view:
-
-1. **Net worth now**, by account kind.
-2. **Over time**: the line of the last 12 period ends (or all).
-3. **Growth projection**: the inputs (contribution, return, horizon) as fields
-   with their defaults, the chart below them, then the values at 1, 5, 10 years
-   and the horizon. Changing a field redraws at once, without a request
-   (the formula runs in the app; the defaults come from the API).
 
 The charts are those of the shell design (`docs/design/shell/charts.html`):
 bars, proportion, six months, month against month, each in its fixed shape and
@@ -409,8 +344,6 @@ over the rows the API loads), with no cache. One request per screen:
 | `GET /api/analytics/spending?from=<period>&to=<period>&account=<id>…` | The four lines, Spent by category and sub-category, Kept by account, left-out currencies |
 | `GET /api/analytics/trends?category=<id>` | 12 periods of series, the usual, this period at the same day |
 | `GET /api/analytics/projection` | Projection to close and for the year, with the method used |
-| `GET /api/analytics/net-worth` | Net worth now by account and kind, the series of period ends, accounts left out, and the defaults of the growth projection |
-| `PUT /api/analytics/growth-settings` | The user's growth-projection inputs (decision 22) |
 
 Bodies typed in `api-types`. If it ever gets slow, a projection cache is allowed
 by [01](01-domain.md) (recomputable, never a fact); not before it is measured.
@@ -431,8 +364,8 @@ by [01](01-domain.md) (recomputable, never a fact); not before it is measured.
 
 - **Transfers**, other than `saving`, and **ignored** transactions (above).
 - **Investment performance**: returns per asset, dividends, cost basis (VISION,
-  *Not in scope*). The value of an investment account counts in net worth;
-  how each holding did does not. M6 brings the values from Trading 212.
+  *Not in scope*); M6 ([08](08-investments.md)) brings Trading 212.
+- **Net worth**, its growth and its projection: spec 09 (#74).
 - **Budgets per category.** Envelopes are `variable` plan items, in the month.
 - **Credit cards** (M5): purchases are expenses on the day of purchase
   ([01](01-domain.md)), so they will appear here without a change; instalments
@@ -495,16 +428,6 @@ Projected year: Came in 9 000 + 1 800 + 10 800 = 21 600; Spent 6 200 + 1 186 +
 6 600 = 13 986; Kept 750 + 150 + 900 = 1 800; Left 5 814. **Kept this year**:
 1 800 + 5 814 = 7 614 (estimate).
 
-### 5. Growth projection
-
-Net worth now 18 000.00. Usual Kept + Left: 650.00 per period. The user enters
-an annual return of 4 %, horizon 10 years. Each month: balance × 1.04^(1/12)
-(≈ 1.00327) + 650.
-
-After 10 years (120 months): about **122 000**, of which 96 000 put in
-(18 000 + 120 × 650) and about 26 000 earned. With the default 0 %: exactly
-96 000.00. Target 50 000.00 at 4 %: reached in month 43 (3 years 7 months).
-
 ## Decisions
 
 All decided on the PR. The numbers are those of the discussion.
@@ -528,8 +451,9 @@ All decided on the PR. The numbers are those of the discussion.
 9. **Other dimensions.** Category first; the top 5 counterparties (and
    *others*) inside a category; a filter by account.
 10. **Income.** Split only by income source (main income, other).
-11. **Balances over time.** In this spec, as net worth now, over time and a
-    growth projection ([Net worth and growth](#net-worth-and-growth)).
+11. **Balances over time.** Net worth, its growth and its projection go to
+    spec 09 (#74). What the operator answered is in
+    [Net worth: spec 09](#net-worth-spec-09).
 12. **The partial first period.** Shown, marked partial, left out of every
     usual.
 13. **Yearly and irregular expenses.** Not projected unless they are a plan
@@ -538,18 +462,7 @@ All decided on the PR. The numbers are those of the discussion.
     Analytics.
 15. **The phone's bottom bar.** Month, Transactions, Analytics, Accounts; Review
     becomes a badge in the top bar and a row on Month while something waits.
-16. **Which accounts count in net worth.** Every account with a known balance,
-    tracked or not, by default; the user can exclude any account.
-17. **Investment accounts.** Their analytics comes with the investment accounts
-    (M6, spec 08). Until then: the provider's balance, otherwise the money moved
-    in, labelled *at cost*.
-18. **Monthly contribution.** Defaults to the usual Kept + Left; the user can
-    change it on the spot to simulate, without saving it.
-19. **Annual return.** One rate for the whole projection, 0 % by default, typed
-    by the user.
-20. **Inflation.** Off; a switch shows values in today's money at a rate the
-    user types.
-21. **Horizon and target.** 10 years by default, 6 months to 40 years; an
-    optional target answered with the month it is reached.
-22. **Keeping the inputs.** Return, horizon, inflation and target are saved as a
-    user setting; the contribution is not (18).
+16. **Net worth, decisions 16 to 22** (accounts included, investment accounts,
+    contribution, return, inflation, horizon and target, keeping the inputs):
+    moved to spec 09 (#74), which decides them. The answers already given are
+    in [Net worth: spec 09](#net-worth-spec-09).
