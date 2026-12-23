@@ -375,6 +375,53 @@ describe('signals', () => {
     expect(writes[0]?.path).toBe(`/api/period-starts/2026-12-17?today=${TODAY}`);
   });
 
+  it('the open month can start earlier: its start moves, no new month begins', async () => {
+    const { writes } = await show({ open: december(), '2026-11-25': december() });
+    await fireEvent.click(row('Income received'));
+    expect(sheet().getByText('December started on 27 Nov.')).toBeInTheDocument();
+    await fireEvent.click(sheet().getByRole('button', { name: 'Move the start' }));
+
+    const move = within(screen.getByRole('dialog', { name: 'Move the start of December' }));
+    expect(move.getByText(/November ends the day before/)).toBeInTheDocument();
+    const day = move.getByLabelText('First day');
+    expect(day).toHaveValue('2026-11-27');
+    expect(day).toHaveAttribute('min', '2026-10-28');
+    expect(day).toHaveAttribute('max', TODAY);
+    // The day it already starts on moves nothing.
+    expect(move.getByRole('button', { name: 'Move the start' })).toBeDisabled();
+
+    await fireEvent.input(day, { target: { value: '2026-11-25' } });
+    await fireEvent.click(move.getByRole('button', { name: 'Move the start' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      method: 'PUT',
+      path: `/api/period-starts/2026-11-25?today=${TODAY}`,
+      body: { replaces: '2026-11-27' },
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('a closed month’s start moves too, up to its own last day', async () => {
+    const { writes } = await show({ open: december(), '2026-10-27': november() });
+    await click('Previous month: November');
+    await screen.findByRole('heading', { name: 'November' });
+    await fireEvent.click(row('Income received'));
+    await fireEvent.click(sheet().getByRole('button', { name: 'Move the start' }));
+
+    const move = within(screen.getByRole('dialog', { name: 'Move the start of November' }));
+    const day = move.getByLabelText('First day');
+    expect(day).not.toHaveAttribute('min');
+    expect(day).toHaveAttribute('max', '2026-11-26');
+    await fireEvent.input(day, { target: { value: '2026-10-30' } });
+    await fireEvent.click(move.getByRole('button', { name: 'Move the start' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      method: 'PUT',
+      path: `/api/period-starts/2026-10-30?today=${TODAY}`,
+      body: { replaces: '2026-10-27' },
+    });
+  });
+
   it('a regular credit is offered as the salary, and either answer is kept', async () => {
     const suggestion = {
       transaction_id: 'salary',

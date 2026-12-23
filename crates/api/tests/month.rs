@@ -1004,7 +1004,18 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
 
     let late = view("late").await;
     assert_eq!(late["period"]["expected"]["late"], true);
-    assert_eq!(late["signals"]["missing"].as_array().unwrap().len(), 1);
+    // Home insurance, which has no due day: its usual day comes from its payments.
+    let missing = late["signals"]["missing"].as_array().unwrap();
+    assert_eq!(missing.len(), 1);
+    let insurance = late["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == missing[0])
+        .unwrap();
+    assert_eq!(insurance["name"], "Home insurance");
+    assert_eq!(insurance["status"], "missing");
+    assert!(insurance["due_on"].is_string());
 
     let calendar = view("calendar").await;
     assert_eq!(calendar["period"]["ending"], "calendar_month");

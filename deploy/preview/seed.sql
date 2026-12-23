@@ -124,9 +124,10 @@ CREATE OR REPLACE FUNCTION pg_temp.fake_plan() RETURNS TABLE (
 $$;
 
 -- A user whose open month started on `start`, with the plan and `closed` months
--- before it, the last of them closed at -€80.00.
+-- before it, the last of them closed at -€80.00. The item named `undated` has no
+-- due day: Rahvo finds its usual day from its past payments.
 CREATE OR REPLACE FUNCTION pg_temp.fake_history(
-    who uuid, start date, payday date, closed integer
+    who uuid, start date, payday date, closed integer, undated text DEFAULT ''
 ) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
     month date;
@@ -157,7 +158,8 @@ BEGIN
         INSERT INTO plan_item_versions
             (plan_item_id, user_id, applies_from, name, amount_minor, due_day)
         SELECT id, who, (start - closed * interval '1 month')::date, bill.name, bill.amount,
-               extract(day FROM start + bill.day)::integer
+               CASE WHEN bill.name <> undated
+                    THEN extract(day FROM start + bill.day)::integer END
         FROM item;
     END LOOP;
 
@@ -299,9 +301,10 @@ BEGIN
     PERFORM pg_temp.fake_spending(olive, start + 9, 6200, 4, 'Personal', 'Example Shop');
     PERFORM pg_temp.fake_tx(olive, start + 22, -18000, 'Garage');
 
-    -- Long enough for any month's next payday to be late.
+    -- Long enough for any month's next payday to be late. The missing bill has no
+    -- due day in the plan.
     start := current_date - 40;
-    PERFORM pg_temp.fake_history(leo, start, start, 6);
+    PERFORM pg_temp.fake_history(leo, start, start, 6, 'Home insurance');
     PERFORM pg_temp.fake_main_income(leo, start);
     PERFORM pg_temp.fake_bills(leo, start, 'Home insurance');
     PERFORM pg_temp.fake_extras(leo, start);

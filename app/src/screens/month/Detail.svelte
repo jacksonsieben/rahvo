@@ -39,6 +39,7 @@
     onCarry,
     onUnskip,
     onClearStart,
+    onMoveStart,
   }: {
     line: LineKey;
     month: Month;
@@ -50,6 +51,8 @@
     onCarry: () => void;
     onUnskip: (item: MonthItem) => void;
     onClearStart: () => void;
+    /** Opens the form that moves this month's start. */
+    onMoveStart: () => void;
   } = $props();
 
   const cascade = $derived(month.cascade);
@@ -140,14 +143,19 @@
         {t('month.no_main_income')}
       {/if}
     </p>
-    {#if month.period.start_set}
-      <p class="mo-detail__foot">
+    <p class="mo-detail__foot">
+      {#if month.period.start_set}
         {t('month.start_set', { day: shortDay(month.period.start) })}
         <button type="button" class="mo-act" disabled={busy} onclick={onClearStart}>
           {t('month.start_unset')}
         </button>
-      </p>
-    {/if}
+      {:else}
+        {t('month.started_on', { month: title(month), day: shortDay(month.period.start) })}
+      {/if}
+      <button type="button" class="mo-act" disabled={busy} onclick={onMoveStart}>
+        {t('month.move_start')}
+      </button>
+    </p>
   {:else if line === 'carried'}
     {#if previous}
       <Sum
