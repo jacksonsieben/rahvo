@@ -7,6 +7,8 @@ import type { Connection } from './generated/Connection';
 import type { ConnectionStarted } from './generated/ConnectionStarted';
 import type { ConnectionStatus } from './generated/ConnectionStatus';
 import type { NewConnection } from './generated/NewConnection';
+import type { SyncRun } from './generated/SyncRun';
+import type { SyncTrigger } from './generated/SyncTrigger';
 import type { Change } from './generated/Change';
 import type { Flow } from './generated/Flow';
 import type { FlowRequest } from './generated/FlowRequest';
@@ -56,7 +58,7 @@ export type {
   SignUpRequest,
 };
 export type { Carry, Cascade, ClosedPeriod, Month, MonthItem, MonthTransaction, MonthView };
-export type { Bank, Connection, ConnectionStatus };
+export type { Bank, Connection, ConnectionStatus, SyncRun, SyncTrigger };
 export type {
   Account,
   AccountKind,
@@ -200,6 +202,11 @@ export class Api {
     await this.send('PUT', '/api/main-income', body);
   }
 
+  /** Back to calendar months: no salary marks them anymore. */
+  async forgetMainIncome(): Promise<void> {
+    await this.send('DELETE', '/api/main-income');
+  }
+
   /** "No": this payer is not suggested again. */
   async declineMainIncome(transactionId: string): Promise<void> {
     const body: MainIncomeRequest = { transaction_id: transactionId };
@@ -234,8 +241,11 @@ export class Api {
     await this.send('DELETE', `/api/plan-items/${id}/skips/${day}?today=${today}`);
   }
 
-  /** This transaction is the payment of that plan item. */
-  async linkPlanItem(transactionId: string, planItemId: string): Promise<void> {
+  /**
+   * This transaction is the payment of that plan item, or money back on it
+   * when it is a credit; null links it to nothing.
+   */
+  async linkPlanItem(transactionId: string, planItemId: string | null): Promise<void> {
     const body: PlanItemLinkRequest = { plan_item_id: planItemId };
     await this.send('PUT', `/api/transactions/${transactionId}/plan-item`, body);
   }
@@ -335,6 +345,19 @@ export class Api {
 
   connections(): Promise<Connection[]> {
     return this.json('GET', '/api/connections');
+  }
+
+  /**
+   * Reads the connection's accounts from the bank now, at most every 15
+   * minutes; the answer is its last syncs, newest first.
+   */
+  sync(id: string): Promise<SyncRun[]> {
+    return this.json('POST', `/api/connections/${id}/sync`);
+  }
+
+  /** The connection's last syncs, newest first. */
+  runs(id: string): Promise<SyncRun[]> {
+    return this.json('GET', `/api/connections/${id}/runs`);
   }
 
   /** Renames an account, changes its kind, tracks it or not. */

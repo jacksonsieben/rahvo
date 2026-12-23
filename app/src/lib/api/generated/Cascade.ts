@@ -10,6 +10,11 @@ export type Cascade = { income_minor: number,
  */
 carried_minor: number | null, fixed_minor: number, saving_minor: number, variable_minor: number, free_to_spend_minor: number, unplanned_minor: number, overrun_minor: number, 
 /**
+ * Not booked yet at the bank, spending positive: an estimate, already
+ * counted in `free_now_minor`. Zero once closed.
+ */
+pending_minor: number, pending_count: number, 
+/**
  * The result, once closed. May be negative.
  */
 free_now_minor: number, 

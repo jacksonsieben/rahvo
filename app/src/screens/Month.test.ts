@@ -475,6 +475,53 @@ describe('signals', () => {
   });
 });
 
+describe('marking credits by hand', () => {
+  it('any credit of the month can be pointed at as the salary', async () => {
+    const credit = transaction('freelance', 'Studio North', 90000, '2026-12-05');
+    const month = december({ main_income: null });
+    const { writes } = await show({ open: { ...month, income: [credit] } });
+    await fireEvent.click(row('Income received'));
+    await click('Pick your salary');
+    expect(screen.getByRole('dialog', { name: 'Which one is your salary?' })).toBeInTheDocument();
+    await fireEvent.click(sheet().getByRole('button', { name: /Studio North/ }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      method: 'PUT',
+      path: '/api/main-income',
+      body: { transaction_id: 'freelance' },
+    });
+  });
+
+  it('with a salary, another credit can take its place; the salary itself is not offered', async () => {
+    const credit = transaction('bonus', 'Acme Payroll', 300000, '2026-12-10');
+    const month = december();
+    await show({ open: { ...month, income: [...month.income, credit] } });
+    await fireEvent.click(row('Income received'));
+    await click('It’s another one');
+    expect(sheet().getByRole('button', { name: /Acme Payroll/ })).toBeInTheDocument();
+    expect(sheet().queryByRole('button', { name: /Acme Ltd/ })).not.toBeInTheDocument();
+  });
+
+  it('money back on a bill can be linked to it from the income', async () => {
+    const refund = transaction('back', 'Phone Co', 1500, '2026-12-12');
+    const month = december({ signals: { heavier: null, missing: ['Phone'], suggestion: null } });
+    month.items = month.items.map((i) => (i.id === 'Phone' ? { ...i, status: 'missing' } : i));
+    const { writes } = await show({ open: { ...month, income: [...month.income, refund] } });
+    await click('Link a payment');
+    expect(sheet().getByText(/money that came back on it/)).toBeInTheDocument();
+    expect(sheet().queryByRole('button', { name: /Acme Ltd/ })).not.toBeInTheDocument();
+    await fireEvent.click(sheet().getByRole('button', { name: /Phone Co/ }));
+    expect(writes).toHaveLength(0);
+    await fireEvent.click(await sheet().findByRole('button', { name: 'Link it' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      method: 'PUT',
+      path: '/api/transactions/back/plan-item',
+      body: { plan_item_id: 'Phone' },
+    });
+  });
+});
+
 it('a session that ended leads to the sign-in, and forgets the month', async () => {
   const { state } = await show({ open: december() });
   state.signedIn = false;

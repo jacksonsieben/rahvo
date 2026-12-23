@@ -28,4 +28,18 @@ balance_minor: number | null,
 /**
  * How many transactions it has, without the deleted ones.
  */
-transactions: number, last_booked_on: string | null, };
+transactions: number, last_booked_on: string | null, 
+/**
+ * Not booked yet, as the bank reported at the last sync.
+ */
+pending: number, 
+/**
+ * The earliest day its history is known from; null before its first sync
+ * and when kept by hand.
+ */
+history_start: string | null, 
+/**
+ * What the bank reported at the last sync minus what Rahvo derived: not
+ * zero, a transaction is missing or doubled. Null when not checked.
+ */
+balance_off_minor: number | null, };

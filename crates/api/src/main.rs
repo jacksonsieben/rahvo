@@ -161,6 +161,10 @@ async fn serve() -> Result<(), String> {
         .with_providers(Providers::new(config.providers, config.public_url))
         .with_open_banking(open_banking)
         .with_country(config.country);
+    if let Some(open) = state.open_banking.clone() {
+        // Four syncs a day of every connection, each at its own minutes.
+        rahvo_api::sync::schedule(state.pool.clone(), open);
+    }
     if state.sign_up == SignUp::Open {
         tracing::info!("sign-up is open: anyone who reaches this server can create an account");
     }

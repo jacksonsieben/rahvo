@@ -51,6 +51,10 @@ pub struct Ledger {
     pub main_income: Option<MainIncome>,
     pub start_overrides: Vec<StartOverride>,
     pub carry_choices: Vec<CarryChoice>,
+    /// What the bank reports as not booked yet, in minor units, negative out.
+    /// Counted in the open month's Free now as an estimate (spec 02, "Pending
+    /// transactions").
+    pub pending: Vec<i64>,
 }
 
 /// One period with its figures.
@@ -75,6 +79,7 @@ impl Ledger {
             main_income: None,
             start_overrides: Vec::new(),
             carry_choices: Vec::new(),
+            pending: Vec::new(),
         }
     }
 
@@ -85,10 +90,16 @@ impl Ledger {
     /// transaction in an old month reaches every month after it.
     pub fn months(&self) -> Vec<Month> {
         let mut carried = None;
-        self.periods()
+        let periods = self.periods();
+        let open = periods.len().checked_sub(1);
+        periods
             .into_iter()
-            .map(|period| {
-                let cascade = self.cascade(&period, carried, self.today);
+            .enumerate()
+            .map(|(index, period)| {
+                let mut cascade = self.cascade(&period, carried, self.today);
+                if Some(index) == open && period.contains(self.today) {
+                    cascade.add_pending(&self.pending);
+                }
                 let chosen = carry::choice_for(&period, &self.carry_choices);
                 let carry = chosen.unwrap_or_default();
                 carried = Some(carry.of(cascade.free_now_minor));

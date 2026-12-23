@@ -9,7 +9,8 @@
 //!
 //! The person "signs in at the bank" on `deploy/preview/bank.html`, which the
 //! API serves with the app: it allows the accounts, allows none, or cancels.
-//! The banks and accounts are invented.
+//! The banks, accounts and transactions are invented; the transactions' days
+//! are counted back from today, so a preview always has a recent month.
 //!
 //! Listens on [`LISTEN`], inside the container only.
 
@@ -97,6 +98,7 @@ pub fn router() -> Router {
             delete(|| async { Json(json!({ "message": "OK" })) }),
         )
         .route("/accounts/{uid}/balances", get(balances))
+        .route("/accounts/{uid}/transactions", get(transactions))
 }
 
 #[derive(Deserialize)]
@@ -202,12 +204,181 @@ fn accounts() -> Value {
     ])
 }
 
-/// The wallet holds euros and dollars.
-async fn balances(Path(_uid): Path<String>) -> Json<Value> {
-    Json(json!({ "balances": [
-        { "name": "EUR", "balance_amount": { "currency": "EUR", "amount": "120.00" }, "balance_type": "CLBD" },
-        { "name": "USD", "balance_amount": { "currency": "USD", "amount": "45.50" }, "balance_type": "CLBD" },
-    ] }))
+fn day(days_ago: i64) -> String {
+    (chrono::Utc::now().date_naive() - chrono::Duration::days(days_ago)).to_string()
+}
+
+/// Each account's balances; the wallet holds euros and dollars.
+async fn balances(Path(uid): Path<String>) -> Json<Value> {
+    let balance = |currency: &str, amount: &str, kind: &str| {
+        json!({
+            "name": kind,
+            "balance_amount": { "currency": currency, "amount": amount },
+            "balance_type": kind,
+            "reference_date": day(0),
+        })
+    };
+    let balances = match uid.as_str() {
+        "preview-daily" => vec![
+            balance("EUR", "1284.37", "CLBD"),
+            balance("EUR", "1242.27", "ITAV"),
+        ],
+        "preview-savings" => vec![balance("EUR", "5300.00", "CLBD")],
+        _ => vec![
+            balance("EUR", "120.00", "CLBD"),
+            balance("USD", "45.50", "CLBD"),
+        ],
+    };
+    Json(json!({ "balances": balances }))
+}
+
+#[derive(Deserialize)]
+struct Window {
+    date_from: Option<chrono::NaiveDate>,
+    date_to: Option<chrono::NaiveDate>,
+    continuation_key: Option<String>,
+}
+
+/// One transaction as a bank sends it.
+struct Tx {
+    days_ago: i64,
+    /// Negative is money out.
+    amount: &'static str,
+    currency: &'static str,
+    party: &'static str,
+    text: &'static str,
+    status: &'static str,
+    id: Option<&'static str>,
+}
+
+const fn tx(days_ago: i64, amount: &'static str, party: &'static str, text: &'static str) -> Tx {
+    Tx {
+        days_ago,
+        amount,
+        currency: "EUR",
+        party,
+        text,
+        status: "BOOK",
+        id: None,
+    }
+}
+
+const fn with_id(mut tx: Tx, id: &'static str) -> Tx {
+    tx.id = Some(id);
+    tx
+}
+
+const fn pending(mut tx: Tx) -> Tx {
+    tx.status = "PDNG";
+    tx
+}
+
+const fn usd(mut tx: Tx) -> Tx {
+    tx.currency = "USD";
+    tx
+}
+
+/// What each account moved, over two months. Some have the bank's id and some
+/// none (Rahvo hashes those), two coffees are the same, a card payment was in
+/// dollars, and two are still pending.
+fn movements(uid: &str) -> Vec<Tx> {
+    match uid {
+        "preview-daily" => vec![
+            with_id(tx(52, "2450.00", "Northwind Ltd", "Salary"), "pv-d-001"),
+            with_id(tx(50, "-850.00", "Senhorio Lda", "Rent"), "pv-d-002"),
+            tx(47, "-62.40", "Mercado Central", "Groceries"),
+            tx(45, "-140.00", "Águas e Luz", "Electricity and water"),
+            tx(40, "-3.20", "Café Avenida", "Coffee"),
+            tx(40, "-3.20", "Café Avenida", "Coffee"),
+            with_id(tx(36, "-300.00", "Alex Doe", "To savings"), "pv-d-003"),
+            tx(30, "-18.90", "Cloud Music", "Card payment USD 20.00"),
+            with_id(tx(22, "2450.00", "Northwind Ltd", "Salary"), "pv-d-004"),
+            with_id(tx(20, "-850.00", "Senhorio Lda", "Rent"), "pv-d-005"),
+            tx(17, "-54.75", "Mercado Central", "Groceries"),
+            tx(14, "-25.00", "Telefonia Norte", "Phone"),
+            tx(9, "-3.20", "Café Avenida", "Coffee"),
+            tx(6, "-41.30", "Mercado Central", "Groceries"),
+            with_id(tx(5, "-300.00", "Alex Doe", "To savings"), "pv-d-006"),
+            tx(2, "-12.00", "Livraria do Porto", "Books"),
+            pending(tx(1, "-35.10", "Restaurante Mar", "Dinner")),
+            pending(tx(0, "-7.00", "Metro", "Transport")),
+        ],
+        "preview-savings" => vec![
+            with_id(
+                tx(36, "300.00", "Alex Doe", "From current account"),
+                "pv-s-001",
+            ),
+            with_id(
+                tx(5, "300.00", "Alex Doe", "From current account"),
+                "pv-s-002",
+            ),
+        ],
+        _ => vec![
+            tx(25, "-15.00", "Feira da Ladra", "Market"),
+            usd(tx(12, "-9.50", "Corner Store", "Snacks")),
+            tx(3, "-8.00", "Pastelaria", "Pastries"),
+        ],
+    }
+}
+
+fn as_sent(tx: &Tx) -> Value {
+    let (sign, amount) = match tx.amount.strip_prefix('-') {
+        Some(amount) => ("DBIT", amount),
+        None => ("CRDT", tx.amount),
+    };
+    let party = json!({ "name": tx.party });
+    let mut sent = json!({
+        "entry_reference": tx.id,
+        "transaction_amount": { "currency": tx.currency, "amount": amount },
+        "credit_debit_indicator": sign,
+        "status": tx.status,
+        "booking_date": (tx.status == "BOOK").then(|| day(tx.days_ago)),
+        "value_date": day(tx.days_ago),
+        "transaction_date": day(tx.days_ago),
+        "remittance_information": [tx.text],
+    });
+    sent[if sign == "DBIT" { "creditor" } else { "debtor" }] = party;
+    if tx.text.starts_with("Card payment USD") {
+        sent["exchange_rate"] = json!({
+            "unit_currency": "USD",
+            "exchange_rate": "0.945",
+            "source_currency": "USD",
+            "target_currency": "EUR",
+            "instructed_amount": { "currency": "USD", "amount": "20.00" },
+        });
+    }
+    sent
+}
+
+/// The account's transactions in the days asked for, newest first, in pages of
+/// ten: the second page needs the first one's `continuation_key`.
+async fn transactions(Path(uid): Path<String>, Query(window): Query<Window>) -> Json<Value> {
+    let today = chrono::Utc::now().date_naive();
+    let from = window
+        .date_from
+        .unwrap_or(today - chrono::Duration::days(90));
+    let to = window.date_to.unwrap_or(today);
+    let mut all: Vec<Value> = movements(&uid)
+        .iter()
+        .rev()
+        .filter(|tx| {
+            let on = today - chrono::Duration::days(tx.days_ago);
+            from <= on && on <= to
+        })
+        .map(as_sent)
+        .collect();
+    let page = match window.continuation_key.as_deref() {
+        Some("page-2") => all.split_off(all.len().min(10)),
+        _ => {
+            all.truncate(10);
+            all
+        }
+    };
+    let more = window.continuation_key.is_none() && page.len() == 10;
+    Json(json!({
+        "transactions": page,
+        "continuation_key": more.then_some("page-2"),
+    }))
 }
 
 fn refuse(status: StatusCode, code: &str) -> Response {

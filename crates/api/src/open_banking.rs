@@ -11,6 +11,7 @@ use std::{
 
 use api_types::OpenBankingStatus;
 use axum::{Json, Router, extract::State, routing::get};
+use tokio::task::JoinSet;
 
 use crate::{
     AppState,
@@ -30,7 +31,12 @@ pub struct OpenBanking {
     pub vault: Vault,
     /// `RAHVO_PUBLIC_URL`, for the address the banks send people back to.
     pub public_url: Option<String>,
+    /// How long a sync waits before it tries a failed call again (spec 02:
+    /// 2 s, 10 s, 60 s).
+    pub retry_delays: Vec<Duration>,
     banks: Mutex<BankLists>,
+    /// What runs in the background, such as the first sync of a connection.
+    background: Mutex<JoinSet<()>>,
 }
 
 impl OpenBanking {
@@ -39,8 +45,38 @@ impl OpenBanking {
             api,
             vault,
             public_url: None,
+            retry_delays: rahvo_domain::sync::RETRY_SECONDS
+                .iter()
+                .map(|&seconds| Duration::from_secs(seconds))
+                .collect(),
             banks: Mutex::default(),
+            background: Mutex::default(),
         }
+    }
+
+    /// Runs `task` in the background, for [`OpenBanking::settled`] to wait for.
+    pub(crate) fn spawn(&self, task: impl Future<Output = ()> + Send + 'static) {
+        let mut background = self.background.lock().expect("not poisoned");
+        while background.try_join_next().is_some() {}
+        background.spawn(task);
+    }
+
+    /// Waits until nothing runs in the background: for tests, and for a
+    /// server that stops.
+    pub async fn settled(&self) {
+        loop {
+            let mut running = std::mem::take(&mut *self.background.lock().expect("not poisoned"));
+            if running.is_empty() {
+                return;
+            }
+            while running.join_next().await.is_some() {}
+        }
+    }
+
+    /// Other waits between tries: none, in tests.
+    pub fn with_retry_delays(mut self, delays: Vec<Duration>) -> Self {
+        self.retry_delays = delays;
+        self
     }
 
     /// Banks send people back to this address and not to the one each request
