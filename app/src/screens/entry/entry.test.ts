@@ -110,7 +110,7 @@ function server(change: Partial<State> = {}) {
   let made = 0;
 
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const { pathname } = new URL(String(input), 'http://localhost');
+    const { pathname, searchParams } = new URL(String(input), 'http://localhost');
     const method = init?.method ?? 'GET';
     const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
     const view = { today: TODAY, currency: 'EUR', month: state.month };
@@ -124,7 +124,11 @@ function server(change: Partial<State> = {}) {
       if (place === 'accounts') return Response.json(state.accounts);
       if (place === 'plan-items') return Response.json(state.items);
       if (place === 'transactions' && action === 'history') return Response.json([]);
-      if (place === 'transactions') return Response.json(state.transactions);
+      if (place === 'transactions') {
+        // Either the ones that count or the deleted ones, never both.
+        const deleted = searchParams.get('deleted') === 'true';
+        return Response.json(state.transactions.filter((one) => one.deleted === deleted));
+      }
       return error(404, 'not_found');
     }
     if (state.refuse) {
@@ -205,6 +209,8 @@ const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBe
 const openNew = async (name: string) => {
   const [first] = await screen.findAllByRole('button', { name });
   await fireEvent.click(first as HTMLElement);
+  // It opens once everything has loaded.
+  await screen.findByRole('dialog');
 };
 
 beforeEach(() => {
