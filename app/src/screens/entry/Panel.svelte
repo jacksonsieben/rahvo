@@ -12,9 +12,11 @@
   import AccountForm from './AccountForm.svelte';
   import ItemDelete from './ItemDelete.svelte';
   import ItemForm from './ItemForm.svelte';
+  import ItemSkip from './ItemSkip.svelte';
   import TransactionDelete from './TransactionDelete.svelte';
   import TransactionDetail from './TransactionDetail.svelte';
   import TransactionForm from './TransactionForm.svelte';
+  import TransactionIgnore from './TransactionIgnore.svelte';
   import TransactionRefund from './TransactionRefund.svelte';
 
   let {
@@ -64,12 +66,16 @@
     <TransactionDetail {api} {desk} tx={desk.transaction} />
   {:else if mode === 'delete-tx' && desk.transaction}
     <TransactionDelete {api} {desk} tx={desk.transaction} />
+  {:else if mode === 'ignore-tx' && desk.transaction}
+    <TransactionIgnore {api} {desk} tx={desk.transaction} />
   {:else if mode === 'refund-tx' && desk.transaction}
     <TransactionRefund {desk} tx={desk.transaction} />
   {:else if mode === 'new-item' || mode === 'edit-item'}
     <ItemForm {api} {desk} />
   {:else if mode === 'delete-item' && desk.planItem}
     <ItemDelete {api} {desk} item={desk.planItem} />
+  {:else if mode === 'skip-item' && desk.planItem}
+    <ItemSkip {api} {desk} item={desk.planItem} />
   {:else if mode === 'new-account'}
     <AccountForm {desk} />
   {/if}

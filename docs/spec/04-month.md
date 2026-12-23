@@ -92,7 +92,10 @@ For every plan item in the period, Rahvo compares **planned** with **actual**
 Before saving a transaction or a plan change, the app shows what it does to the
 open month. `POST /api/month/preview` makes the change in a database transaction,
 works the month out again, and rolls it back: the figures are the ones saving
-gives, by the same rules, and nothing is stored.
+gives, by the same rules, and nothing is stored. It covers writing, editing and
+deleting a transaction, saying what one is (its flow, such as ignoring it),
+linking it to a plan item, adding or changing a plan item, and skipping an item
+for a period or expecting it again.
 
 ### Saving is committed, not spent
 

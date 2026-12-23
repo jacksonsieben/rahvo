@@ -6,7 +6,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import type { Api, Carry, MonthItem } from '../lib/api/client';
+  import type { Api, Carry, Change, MonthItem, MonthTransaction } from '../lib/api/client';
   import { capital, monthName, nextMonth, shortDay } from '../lib/dates';
   import { errorText } from '../lib/errors';
   import { locale, t, tn } from '../lib/i18n/index.svelte';
@@ -18,6 +18,7 @@
   import CarryForm from './month/CarryForm.svelte';
   import CarrySaved from './month/CarrySaved.svelte';
   import Cascade from './month/Cascade.svelte';
+  import Effects from './entry/Effects.svelte';
   import Closing from './month/Closing.svelte';
   import Detail from './month/Detail.svelte';
   import Empty from './month/Empty.svelte';
@@ -49,11 +50,51 @@
   let aside = $state<HTMLElement>();
 
   /** The sheet on screen; one at a time. */
-  let sheet = $state<'line' | 'carry' | 'start' | 'move' | 'arrived' | 'link' | 'salary' | null>(
-    null,
-  );
+  let sheet = $state<
+    'line' | 'carry' | 'start' | 'move' | 'arrived' | 'link' | 'confirm' | 'salary' | null
+  >(null);
   /** The plan item a payment is being linked to. */
   let linking = $state<MonthItem | null>(null);
+
+  /** A change about to be saved, shown with what it does to the month first. */
+  interface Asked {
+    title: string;
+    text: string;
+    /** The button that saves it. */
+    label: string;
+    change: Change;
+    /** The envelopes whose spending to show. */
+    envelopes: (string | null)[];
+    /** Also shows what the plan leaves. */
+    plan: boolean;
+    send: () => Promise<void>;
+    /** The sheet to go back to without saving it. */
+    back: typeof sheet;
+  }
+  let asked = $state.raw<Asked | null>(null);
+
+  function ask(next: Asked) {
+    asked = next;
+    show('confirm');
+  }
+
+  /** Skipping a fixed item this month, or expecting it again. */
+  function askSkip(item: MonthItem, skip: boolean) {
+    if (!month) return;
+    const { start } = month.period;
+    const name = monthName(month.period.month);
+    ask({
+      title: t(skip ? 'plan.skip_ask' : 'plan.unskip_ask', { name: item.name, month: name }),
+      text: t(skip ? 'plan.skip_text' : 'plan.unskip_text', { month: name }),
+      label: t(skip ? 'month.skip' : 'month.unskip'),
+      change: { change: skip ? 'skip_plan_item' : 'unskip_plan_item', id: item.id, day: start },
+      envelopes: [],
+      plan: true,
+      send: () =>
+        skip ? api.skipPlanItem(today, item.id, start) : api.unskipPlanItem(today, item.id, start),
+      back: sheet,
+    });
+  }
 
   /** The month whose carry choice was just saved: it says so until it is left. */
   let carrySaved = $state<string | null>(null);
@@ -114,10 +155,20 @@
     savedNote?.focus();
   }
 
-  /** A payment of the item being linked, or money back on it. */
-  function link(transaction: string) {
+  /** A payment of the item being linked, or money back on it: asked first. */
+  function link(transaction: MonthTransaction) {
     const item = linking;
-    if (item) void change(() => api.linkPlanItem(transaction, item.id));
+    if (!item) return;
+    ask({
+      title: t('month.link_ask', { name: transaction.name || '—', item: item.name }),
+      text: t(transaction.amount_minor > 0 ? 'month.link_back_text' : 'month.link_text'),
+      label: t('month.link'),
+      change: { change: 'link_plan_item', id: transaction.id, plan_item_id: item.id },
+      envelopes: [item.id],
+      plan: false,
+      send: () => api.linkPlanItem(transaction.id, item.id),
+      back: 'link',
+    });
   }
 
   // A new start closes this period: the open one is the one to look at.
@@ -138,7 +189,7 @@
       {heading}
       onOpenMonth={openMonth}
       onCarry={() => show('carry')}
-      onUnskip={(item) => change(() => api.unskipPlanItem(today, item.id, month.period.start))}
+      onUnskip={(item) => askSkip(item, false)}
       onClearStart={() => change(() => api.clearPeriodStart(today, month.period.start), null)}
       onMoveStart={() => show('move')}
       onPickSalary={() => show('salary')}
@@ -195,7 +246,7 @@
           linking = item;
           show('link');
         }}
-        onSkip={(item) => change(() => api.skipPlanItem(today, item.id, month.period.start))}
+        onSkip={(item) => askSkip(item, true)}
         onSuggestion={(id, isSalary) =>
           change(() => (isSalary ? api.confirmMainIncome(id) : api.declineMainIncome(id)), null)}
       />
@@ -304,7 +355,7 @@
           transactions={month.unplanned}
           {currency}
           disabled={busy}
-          onPick={(expense) => link(expense.id)}
+          onPick={(expense) => link(expense)}
         />
       </div>
     {:else}
@@ -317,7 +368,7 @@
           transactions={back}
           {currency}
           disabled={busy}
-          onPick={(credit) => link(credit.id)}
+          onPick={(credit) => link(credit)}
         />
       </div>
     {/if}
@@ -340,6 +391,32 @@
       />
     </div>
     {#if failed}<ErrorBanner message={failed} />{/if}
+  </Sheet>
+
+  <Sheet
+    id="month-confirm"
+    title={asked?.title ?? ''}
+    bind:open={() => sheet === 'confirm', () => show(null)}
+  >
+    {#if asked}
+      {@const now = asked}
+      <p class="small muted">{now.text}</p>
+      <Effects {api} change={now.change} {today} envelopes={now.envelopes} plan={now.plan} />
+      {#if failed}<ErrorBanner message={failed} />{/if}
+      <div class="en-acts__row">
+        <button
+          class="btn btn--secondary"
+          type="button"
+          disabled={busy}
+          onclick={() => show(now.back === 'line' && wide.current ? null : now.back)}
+        >
+          {t('entry.back')}
+        </button>
+        <button class="btn" type="button" disabled={busy} onclick={() => change(now.send)}>
+          {now.label}
+        </button>
+      </div>
+    {/if}
   </Sheet>
 {:else if data.view}
   <Empty today={new Date(`${today}T00:00:00`)} />

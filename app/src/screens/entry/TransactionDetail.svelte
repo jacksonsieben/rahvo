@@ -69,7 +69,7 @@
 {/snippet}
 
 {#snippet ignore()}
-  <button class="btn btn--secondary" type="button" onclick={() => desk.toggleIgnored()}>
+  <button class="btn btn--secondary" type="button" onclick={() => desk.show('ignore-tx', tx.id)}>
     {t(tx.flow === 'ignored' ? 'entry.count_again' : 'entry.ignore')}
   </button>
 {/snippet}
