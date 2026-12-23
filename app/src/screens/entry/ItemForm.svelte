@@ -13,6 +13,8 @@
   import Effects from './Effects.svelte';
   import Field from './Field.svelte';
   import Head from './Head.svelte';
+  import Chip from '../categories/Chip.svelte';
+  import Options from '../categories/Options.svelte';
   import Months from './Months.svelte';
 
   let { api, desk }: { api: Api; desk: Desk } = $props();
@@ -50,6 +52,25 @@
     }
     const left = (view: MonthPreview['after']) => view.month?.cascade.free_to_spend_minor ?? 0;
     return left(after) < 0 && left(before) >= 0 ? t('plan.fx_too_much') : '';
+  }
+
+  /** A category that can't be added, and why, until another is chosen. */
+  let refused = $state<{ id: string; why: string } | null>(null);
+  const covered = $derived(desk.item.categories);
+  const same = $derived(
+    !!desk.planItem &&
+      covered.join() === (versionOf(desk.planItem, desk.start)?.categories ?? []).join(),
+  );
+  /** Covered here already, by itself or through its parent. */
+  const has = (id: string) =>
+    covered.includes(id) || covered.includes(desk.categoryOf(id)?.parent ?? '');
+
+  function cover(id: string) {
+    const why = id ? desk.coverRefused(id) : null;
+    refused = why ? { id, why } : null;
+    if (!id || why) return;
+    const kept = covered.filter((one) => desk.categoryOf(one)?.parent !== id);
+    desk.item.categories = [...kept, id];
   }
 
   function submit(event: SubmitEvent) {
@@ -109,6 +130,49 @@
       {/snippet}
     </Field>
   {/if}
+  <div class="field">
+    <label class="field__label" for="entry-covers">{t('plan.covers')}</label>
+    {#if covered.length > 0}
+      <ul class="ca-covers">
+        {#each covered as id (id)}
+          {@const category = desk.categoryOf(id)}
+          <li class="ca-cover">
+            <Chip {category} />
+            <button
+              class="icon-btn"
+              type="button"
+              aria-label={t('plan.uncover', { name: category?.name ?? '' })}
+              onclick={() => (desk.item.categories = covered.filter((one) => one !== id))}
+            >
+              ✕
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <select
+      id="entry-covers"
+      class={refused ? 'input input--error' : 'input'}
+      aria-invalid={refused ? 'true' : undefined}
+      aria-describedby="entry-covers-hint"
+      value={refused?.id ?? ''}
+      onchange={(e) => {
+        cover(e.currentTarget.value);
+        // What was added is a chip now; the select offers the next.
+        e.currentTarget.value = refused?.id ?? '';
+      }}
+    >
+      <option value="">{t('plan.cover_add')}</option>
+      <Options categories={desk.categories} kind="expense" without={has} />
+    </select>
+    <span
+      class={refused ? 'field__error' : 'field__hint'}
+      id="entry-covers-hint"
+      role={refused ? 'alert' : undefined}
+    >
+      {refused?.why ?? t('plan.covers_hint')}
+    </span>
+  </div>
   <Months
     {desk}
     legend={t('plan.applies_from')}
@@ -126,9 +190,17 @@
     ]}
   />
   <p class="field__hint">{t('plan.closed_keep')}</p>
-  <Effects {api} change={desk.change} today={desk.today()} {note} {explain} plan />
+  <Effects
+    {api}
+    change={desk.change}
+    today={desk.today()}
+    {note}
+    {explain}
+    plan
+    envelopes={same ? [] : [desk.id]}
+  />
   <Actions {desk}>
-    <button class="btn" type="submit">
+    <button class="btn" type="submit" disabled={refused !== null}>
       {t(desk.failed ? 'entry.try_again' : edit ? 'entry.save' : 'plan.add')}
     </button>
     {#if edit}

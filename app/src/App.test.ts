@@ -113,6 +113,7 @@ function server(
       case 'GET /api/connections':
         return me ? Response.json(connections) : error(401, 'unauthorized');
       case 'GET /api/transactions':
+      case 'GET /api/categories':
       case 'GET /api/plan-items':
       case 'GET /api/review':
       case 'GET /api/rules':

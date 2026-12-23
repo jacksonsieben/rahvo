@@ -135,6 +135,7 @@ async function show(change: Partial<State> = {}, path: '/review' | '/transaction
         '/api/month': view,
         '/api/accounts': [account('main', 'Everyday'), account('wallet', 'Wallet')],
         '/api/plan-items': [],
+        '/api/categories': [],
         '/api/transactions': deleted ? [] : state.transactions,
         '/api/review': state.questions,
         '/api/rules': state.rules,
@@ -350,6 +351,10 @@ describe('what was answered before', () => {
       counterparty_name: null,
       flow: 'transfer',
       plan_item_id: null,
+      outside_plan: false,
+      category_item_id: null,
+      category: null,
+      idle_category: null,
       transfer: {
         account_id: 'wallet',
         transaction_id: 'b',
