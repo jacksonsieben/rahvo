@@ -19,6 +19,7 @@ use axum::{
 };
 use chrono::NaiveDate;
 use rahvo_domain::{
+    category::{Categories, CategoryId, CategoryKind},
     month::{
         period::Period,
         plan::{PlanItem, PlanItemType, PlanVersion},
@@ -26,13 +27,16 @@ use rahvo_domain::{
     record,
 };
 use sqlx::PgConnection;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use crate::{
     ApiError, AppState,
     auth::CurrentUser,
+    categories,
     json::{JsonBody, PathParam, QueryParams},
     month::{self, Today, load::unexpected},
+    transfers,
 };
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -67,8 +71,23 @@ pub(crate) async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Pla
          ORDER BY i.created_at, i.id, v.applies_from",
     )
     .bind(user_id)
+    .fetch_all(&mut *db)
+    .await?;
+    let covered: Vec<(Uuid, NaiveDate, Option<Uuid>, Option<String>)> = sqlx::query_as(
+        "SELECT plan_item_id, applies_from, category_id, category_key
+         FROM plan_item_categories WHERE user_id = $1
+         ORDER BY category_key, category_id",
+    )
+    .bind(user_id)
     .fetch_all(db)
     .await?;
+    let mut covers: HashMap<(Uuid, NaiveDate), Vec<CategoryId>> = HashMap::new();
+    for (item, from, id, key) in covered {
+        covers
+            .entry((item, from))
+            .or_default()
+            .push(categories::id_of(id, key.as_deref())?);
+    }
 
     let mut plan: Vec<PlanItem> = Vec::new();
     for row in rows {
@@ -78,6 +97,9 @@ pub(crate) async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Pla
             amount_minor: row.amount_minor,
             due_day: row.due_day.and_then(|day| u32::try_from(day).ok()),
             active: row.active,
+            categories: covers
+                .remove(&(row.id, row.applies_from))
+                .unwrap_or_default(),
         };
         match plan.last_mut() {
             Some(item) if item.id == row.id => item.versions.push(version),
@@ -110,19 +132,25 @@ fn kind_from_api(kind: api::PlanItemType) -> PlanItemType {
     }
 }
 
-fn to_api(item: PlanItem) -> api::PlanItem {
+fn to_api(plan: &[PlanItem], item: &PlanItem, categories: &Categories) -> api::PlanItem {
     api::PlanItem {
         id: item.id,
         kind: kind_to_api(item.kind),
         versions: item
             .versions
-            .into_iter()
-            .map(|version| api::PlanItemVersion {
+            .iter()
+            .enumerate()
+            .map(|(at, version)| api::PlanItemVersion {
                 applies_from: version.applies_from,
-                name: version.name,
+                name: version.name.clone(),
                 amount_minor: version.amount_minor,
                 due_day: version.due_day,
                 active: version.active,
+                categories: categories
+                    .covered_now(plan, item.id, at)
+                    .iter()
+                    .map(CategoryId::to_string)
+                    .collect(),
             })
             .collect(),
     }
@@ -134,7 +162,12 @@ async fn list(
 ) -> Result<Json<Vec<api::PlanItem>>, ApiError> {
     let mut db = state.pool.acquire().await?;
     let plan = load(&mut db, user.id).await?;
-    Ok(Json(plan.into_iter().map(to_api).collect()))
+    let categories = categories::load(&mut db, user.id).await?;
+    Ok(Json(
+        plan.iter()
+            .map(|item| to_api(&plan, item, &categories))
+            .collect(),
+    ))
 }
 
 async fn add(
@@ -144,8 +177,15 @@ async fn add(
 ) -> Result<(StatusCode, Json<api::PlanItem>), ApiError> {
     let mut tx = state.pool.begin().await?;
     let item = write(&mut tx, user.id, body).await?;
+    let plan = load(&mut tx, user.id).await?;
+    let categories = categories::load(&mut tx, user.id).await?;
+    let item = plan
+        .iter()
+        .find(|other| other.id == item)
+        .map(|item| to_api(&plan, item, &categories))
+        .ok_or_else(ApiError::internal)?;
     tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(to_api(item))))
+    Ok((StatusCode::CREATED, Json(item)))
 }
 
 /// Adds an item with its first version.
@@ -153,15 +193,19 @@ pub(crate) async fn write(
     db: &mut PgConnection,
     user_id: Uuid,
     new: api::NewPlanItem,
-) -> Result<PlanItem, ApiError> {
+) -> Result<Uuid, ApiError> {
+    transfers::lock(db, user_id).await?;
     let kind = kind_from_api(new.kind);
-    let version = checked(api::PlanItemVersion {
+    let categories = categories::load(db, user_id).await?;
+    let version = api::PlanItemVersion {
         applies_from: new.applies_from,
         name: new.name,
         amount_minor: new.amount_minor,
         due_day: new.due_day,
         active: true,
-    })?;
+        categories: new.categories,
+    };
+    let version = checked(version, kind, &categories)?;
     let id: Uuid =
         sqlx::query_scalar("INSERT INTO plan_items (user_id, type) VALUES ($1, $2) RETURNING id")
             .bind(user_id)
@@ -169,11 +213,8 @@ pub(crate) async fn write(
             .fetch_one(&mut *db)
             .await?;
     save_version(db, user_id, id, &version).await?;
-    Ok(PlanItem {
-        id,
-        kind,
-        versions: vec![version],
-    })
+    covered_once(db, user_id, id, &categories, &HashSet::new()).await?;
+    Ok(id)
 }
 
 /// Takes back an item that was just added. One with a transaction linked to it
@@ -226,16 +267,58 @@ pub(crate) async fn set_versions(
     if versions.is_empty() {
         return Err(ApiError::bad_request("A plan item needs a version"));
     }
-    must_exist(db, user_id, id).await?;
+    transfers::lock(db, user_id).await?;
+    let (kind, categories, twice) = covering(db, user_id, id).await?;
     sqlx::query("DELETE FROM plan_item_versions WHERE plan_item_id = $1 AND user_id = $2")
         .bind(id)
         .bind(user_id)
         .execute(&mut *db)
         .await?;
     for version in versions {
-        save_version(db, user_id, id, &checked(version)?).await?;
+        let version = checked(version, kind, &categories)?;
+        save_version(db, user_id, id, &version).await?;
     }
-    Ok(())
+    covered_once(db, user_id, id, &categories, &twice).await
+}
+
+/// What a new version of an item is checked against: its type, the user's
+/// categories, and what is covered twice already.
+async fn covering(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<(PlanItemType, Categories, HashSet<(CategoryId, Uuid)>), ApiError> {
+    let plan = load(db, user_id).await?;
+    let item = plan.iter().find(|item| item.id == id).ok_or_else(no_item)?;
+    let categories = categories::load(db, user_id).await?;
+    let twice = categories.covered_twice(&plan, id);
+    Ok((item.kind, categories, twice))
+}
+
+/// A category counts against one item at most. What was covered twice `before`
+/// (a category moved under a covered one) is no reason to refuse a change.
+async fn covered_once(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+    categories: &Categories,
+    before: &HashSet<(CategoryId, Uuid)>,
+) -> Result<(), ApiError> {
+    let plan = load(db, user_id).await?;
+    let twice = categories.covered_twice(&plan, id);
+    let Some((_, other)) = twice.difference(before).next() else {
+        return Ok(());
+    };
+    let name = plan
+        .iter()
+        .find(|item| item.id == *other)
+        .and_then(|item| item.versions.last())
+        .map(|version| version.name.as_str())
+        .unwrap_or_default();
+    Err(ApiError::conflict(
+        "category_covered",
+        format!("{name} already covers this category: a category counts against one item at most"),
+    ))
 }
 
 /// A version of a day that has one already takes its place.
@@ -245,20 +328,42 @@ async fn add_version(
     PathParam(id): PathParam<Uuid>,
     JsonBody(body): JsonBody<api::PlanItemVersion>,
 ) -> Result<StatusCode, ApiError> {
-    let version = checked(body)?;
-    let mut db = state.pool.acquire().await?;
-    must_exist(&mut db, user.id, id).await?;
+    let mut db = state.pool.begin().await?;
+    transfers::lock(&mut db, user.id).await?;
+    let (kind, categories, twice) = covering(&mut db, user.id, id).await?;
+    let version = checked(body, kind, &categories)?;
     save_version(&mut db, user.id, id, &version).await?;
+    covered_once(&mut db, user.id, id, &categories, &twice).await?;
+    db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn checked(version: api::PlanItemVersion) -> Result<PlanVersion, record::Invalid> {
+fn checked(
+    version: api::PlanItemVersion,
+    kind: PlanItemType,
+    known: &Categories,
+) -> Result<PlanVersion, ApiError> {
+    let mut covers = Vec::new();
+    for category in &version.categories {
+        let id = categories::known(known, category)?;
+        if known.kind(id) != CategoryKind::covered_by(kind) {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "category_wrong_kind",
+                "This plan item can't cover a category of that kind",
+            ));
+        }
+        if !covers.contains(&id) {
+            covers.push(id);
+        }
+    }
     Ok(PlanVersion {
         applies_from: record::date(version.applies_from)?,
         name: record::name(&version.name)?,
         amount_minor: record::planned(version.amount_minor)?,
         due_day: record::due_day(version.due_day)?,
         active: version.active,
+        categories: covers,
     })
 }
 
@@ -283,8 +388,31 @@ async fn save_version(
     .bind(version.amount_minor)
     .bind(version.due_day.and_then(|day| i32::try_from(day).ok()))
     .bind(version.active)
-    .execute(connection)
+    .execute(&mut *connection)
     .await?;
+    sqlx::query(
+        "DELETE FROM plan_item_categories
+         WHERE plan_item_id = $1 AND user_id = $2 AND applies_from = $3",
+    )
+    .bind(item)
+    .bind(user_id)
+    .bind(version.applies_from)
+    .execute(&mut *connection)
+    .await?;
+    for category in &version.categories {
+        sqlx::query(
+            "INSERT INTO plan_item_categories
+                 (plan_item_id, user_id, applies_from, category_id, category_key)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(item)
+        .bind(user_id)
+        .bind(version.applies_from)
+        .bind(category.own())
+        .bind(category.key())
+        .execute(&mut *connection)
+        .await?;
+    }
     Ok(())
 }
 
@@ -296,11 +424,11 @@ async fn must_exist(db: &mut PgConnection, user_id: Uuid, id: Uuid) -> Result<()
     .bind(user_id)
     .fetch_one(db)
     .await?;
-    if exists {
-        Ok(())
-    } else {
-        Err(ApiError::not_found("No such plan item"))
-    }
+    if exists { Ok(()) } else { Err(no_item()) }
+}
+
+fn no_item() -> ApiError {
+    ApiError::not_found("No such plan item")
 }
 
 async fn skip(

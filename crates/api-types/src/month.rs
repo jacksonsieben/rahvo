@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::review::{ReviewAnswer, ReviewTransaction};
+use crate::{
+    category::{CategoryTotal, given},
+    review::{ReviewAnswer, ReviewTransaction},
+};
 
 /// Body of `GET /api/month`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -41,6 +44,8 @@ pub struct Month {
     pub other_saving: Vec<MonthTransaction>,
     /// Expenses linked to no plan item.
     pub unplanned: Vec<MonthTransaction>,
+    /// The categories that count something this month.
+    pub categories: Vec<CategoryTotal>,
     pub signals: Signals,
     pub main_income: Option<MainIncome>,
     /// Transactions of this period in another currency, left out of the figures.
@@ -422,7 +427,18 @@ pub struct Transaction {
     pub description: String,
     pub counterparty_name: Option<String>,
     pub flow: Flow,
+    /// The plan item it was linked to by itself.
     pub plan_item_id: Option<Uuid>,
+    /// The user said it is in no plan item, though one covers its category.
+    pub outside_plan: bool,
+    /// The plan item it counts against because of its category, when neither of
+    /// the two above says otherwise.
+    pub category_item_id: Option<Uuid>,
+    /// The category it counts in.
+    pub category: Option<String>,
+    /// A category it was given that doesn't count, because of what the
+    /// transaction is now.
+    pub idle_category: Option<String>,
     /// The other side, when it is one of a transfer between the user's accounts.
     pub transfer: Option<TransactionTransfer>,
 }
@@ -485,9 +501,21 @@ pub struct NewTransaction {
     pub description: String,
     pub counterparty_name: Option<String>,
     pub plan_item_id: Option<Uuid>,
+    /// It counts against no plan item, even if one covers its category.
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    pub outside_plan: bool,
     /// What it is, when it is not the default (out: expense, in: income);
     /// `saving` is refused.
     pub flow: Option<Flow>,
+    /// Null for none. Left out, an edited transaction keeps the one it had.
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional, type = "string | null")]
+    pub category: Option<Option<String>>,
 }
 
 /// What happened to a transaction written by hand.
@@ -525,6 +553,10 @@ pub struct FlowRequest {
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct PlanItemLinkRequest {
     pub plan_item_id: Option<Uuid>,
+    /// Without a plan item: in none, even if one covers its category.
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    pub outside_plan: bool,
 }
 
 /// An item of `GET /api/plan-items`.
@@ -553,6 +585,10 @@ pub struct PlanItemVersion {
     pub due_day: Option<u32>,
     /// False ends the item.
     pub active: bool,
+    /// The categories whose transactions count against it. A parent stands for
+    /// its children too.
+    #[serde(default)]
+    pub categories: Vec<String>,
 }
 
 /// Body of `PUT /api/plan-items/{id}/versions`: all of them, at least one.
@@ -574,6 +610,9 @@ pub struct NewPlanItem {
     #[ts(type = "number")]
     pub amount_minor: i64,
     pub due_day: Option<u32>,
+    /// As in a [`PlanItemVersion`].
+    #[serde(default)]
+    pub categories: Vec<String>,
 }
 
 /// Body of `POST /api/month/preview`: a change that is tried, never saved.
@@ -607,6 +646,14 @@ pub enum Change {
     LinkPlanItem {
         id: Uuid,
         plan_item_id: Option<Uuid>,
+        #[serde(default)]
+        #[ts(optional, as = "Option<bool>")]
+        outside_plan: bool,
+    },
+    /// What `PUT /api/transactions/{id}/category` saves.
+    SetCategory {
+        id: Uuid,
+        category: Option<String>,
     },
     /// What `PUT /api/plan-items/{id}/skips/{day}` saves.
     SkipPlanItem {
