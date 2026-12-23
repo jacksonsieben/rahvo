@@ -57,6 +57,9 @@ pub struct Cascade {
     pub free_to_spend_minor: i64,
     pub unplanned_minor: i64,
     pub overrun_minor: i64,
+    /// Not booked yet, open month only: an estimate, already in Free now.
+    pub pending_minor: i64,
+    pub pending_count: usize,
     /// Free now while open, the result once closed. May be negative.
     pub free_now_minor: i64,
 
@@ -78,6 +81,13 @@ impl Cascade {
     /// What went outside the plan.
     pub fn outside_plan_minor(&self) -> i64 {
         self.unplanned_minor + self.overrun_minor
+    }
+
+    /// Counts what is not booked yet in Free now, as an estimate.
+    pub(super) fn add_pending(&mut self, amounts: &[i64]) {
+        self.pending_count = amounts.len();
+        self.pending_minor = -amounts.iter().sum::<i64>();
+        self.free_now_minor -= self.pending_minor;
     }
 
     /// Free now spread over the days left. `None` when nothing is free, or when
@@ -270,7 +280,28 @@ mod tests {
         );
         assert_eq!(
             c.free_now_minor,
-            c.free_to_spend_minor - c.unplanned_minor - c.overrun_minor
+            c.free_to_spend_minor - c.unplanned_minor - c.overrun_minor - c.pending_minor
+        );
+    }
+
+    #[test]
+    fn pending_counts_in_free_now_of_the_open_month_only() {
+        let before = normal().months();
+        let mut ledger = normal();
+        ledger.pending = vec![-4_210, -1_000, 500];
+        let after = ledger.months();
+        let (open, closed) = (after.last().unwrap(), &after[0]);
+        assert_eq!(open.cascade.pending_count, 3);
+        assert_eq!(open.cascade.pending_minor, 4_710);
+        assert_eq!(
+            open.cascade.free_now_minor,
+            before.last().unwrap().cascade.free_now_minor - 4_710
+        );
+        sum_holds(&open.cascade);
+        assert_eq!(closed.cascade.pending_count, 0, "a closed month has none");
+        assert_eq!(
+            closed.cascade.free_now_minor,
+            before[0].cascade.free_now_minor
         );
     }
 

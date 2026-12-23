@@ -12,4 +12,17 @@ institution: string, country: string, status: ConnectionStatus,
 /**
  * When the access ends, in RFC 3339.
  */
-consent_expires_at: string, created_at: string, };
+consent_expires_at: string, created_at: string, 
+/**
+ * When the last sync of every account ended well. Null before the first.
+ */
+synced_at: string | null, 
+/**
+ * Why the last syncs failed, while they do: `network`, `bank_unavailable`,
+ * `rate_limited`, `session_ended` or `bank_refused`.
+ */
+last_error: string | null, 
+/**
+ * When "Sync now" works again (at most every 15 minutes). Null: now.
+ */
+sync_again_at: string | null, };

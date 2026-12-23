@@ -1,5 +1,17 @@
-import { describe, expect, it } from 'vitest';
-import { bankReturn, chip, countryName, initials, matches } from './banks';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Connection, SyncRun } from './api/client';
+import {
+  ago,
+  bankReturn,
+  canSync,
+  chip,
+  countryName,
+  initials,
+  matches,
+  runText,
+  syncState,
+} from './banks';
+import { setLocale } from './i18n/index.svelte';
 
 describe('banks', () => {
   it('stand for two letters', () => {
@@ -47,5 +59,65 @@ describe('the return from the bank', () => {
   it('is nothing on an ordinary visit', () => {
     expect(bankReturn('')).toBeNull();
     expect(bankReturn('?d=a')).toBeNull();
+  });
+});
+
+describe('syncs', () => {
+  beforeEach(() => setLocale('en'));
+
+  const NOW = new Date('2026-12-14T12:00:00Z');
+  const CONNECTION: Connection = {
+    id: 'c1',
+    institution: 'Banco Exemplo',
+    country: 'PT',
+    status: 'active',
+    consent_expires_at: '2027-06-12T10:00:00Z',
+    created_at: '2026-12-14T10:00:00Z',
+    synced_at: null,
+    last_error: null,
+    sync_again_at: null,
+  };
+
+  it('say how long ago', () => {
+    expect(ago('2026-12-14T11:59:30Z', NOW)).toBe('now');
+    expect(ago('2026-12-14T11:55:00Z', NOW)).toBe('5 minutes ago');
+    expect(ago('2026-12-14T09:00:00Z', NOW)).toBe('3 hours ago');
+    expect(ago('2026-12-13T09:00:00Z', NOW)).toBe('yesterday');
+  });
+
+  it('say when the bank was read, or why it was not', () => {
+    expect(syncState(CONNECTION, NOW)).toBe('not synced yet');
+    const synced = { ...CONNECTION, synced_at: '2026-12-14T11:55:00Z' };
+    expect(syncState(synced, NOW)).toBe('synced 5 minutes ago');
+    expect(syncState({ ...synced, last_error: 'network' }, NOW)).toMatch(/didn’t answer/);
+    expect(syncState({ ...synced, last_error: 'new_code' }, NOW)).toMatch(/refused/);
+  });
+
+  it('run at most every 15 minutes, and never once the access ended', () => {
+    expect(canSync(CONNECTION, NOW)).toBe(true);
+    expect(canSync({ ...CONNECTION, sync_again_at: '2026-12-14T12:10:00Z' }, NOW)).toBe(false);
+    expect(canSync({ ...CONNECTION, sync_again_at: '2026-12-14T11:59:00Z' }, NOW)).toBe(true);
+    expect(canSync({ ...CONNECTION, status: 'revoked' }, NOW)).toBe(false);
+  });
+
+  it('read as what they brought', () => {
+    const run: SyncRun = {
+      id: 'r1',
+      account_id: 'a1',
+      trigger: 'scheduled',
+      date_from: null,
+      date_to: null,
+      started_at: '2026-12-14T11:58:58Z',
+      finished_at: '2026-12-14T11:59:00Z',
+      received: 4,
+      inserted: 3,
+      known: 1,
+      pending: 0,
+      unread: 2,
+      balance_off_minor: null,
+      error: null,
+    };
+    expect(runText(run)).toBe('3 new · 1 known · 2 unreadable');
+    expect(runText({ ...run, error: 'paused' })).toMatch(/^Waiting/);
   });
 });

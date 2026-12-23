@@ -7,6 +7,8 @@ import type { Connection } from './generated/Connection';
 import type { ConnectionStarted } from './generated/ConnectionStarted';
 import type { ConnectionStatus } from './generated/ConnectionStatus';
 import type { NewConnection } from './generated/NewConnection';
+import type { SyncRun } from './generated/SyncRun';
+import type { SyncTrigger } from './generated/SyncTrigger';
 import type { Change } from './generated/Change';
 import type { Flow } from './generated/Flow';
 import type { FlowRequest } from './generated/FlowRequest';
@@ -56,7 +58,7 @@ export type {
   SignUpRequest,
 };
 export type { Carry, Cascade, ClosedPeriod, Month, MonthItem, MonthTransaction, MonthView };
-export type { Bank, Connection, ConnectionStatus };
+export type { Bank, Connection, ConnectionStatus, SyncRun, SyncTrigger };
 export type {
   Account,
   AccountKind,
@@ -343,6 +345,19 @@ export class Api {
 
   connections(): Promise<Connection[]> {
     return this.json('GET', '/api/connections');
+  }
+
+  /**
+   * Reads the connection's accounts from the bank now, at most every 15
+   * minutes; the answer is its last syncs, newest first.
+   */
+  sync(id: string): Promise<SyncRun[]> {
+    return this.json('POST', `/api/connections/${id}/sync`);
+  }
+
+  /** The connection's last syncs, newest first. */
+  runs(id: string): Promise<SyncRun[]> {
+    return this.json('GET', `/api/connections/${id}/runs`);
   }
 
   /** Renames an account, changes its kind, tracks it or not. */

@@ -160,6 +160,8 @@ const NOTHING: Cascade = {
   free_to_spend_minor: 0,
   unplanned_minor: 0,
   overrun_minor: 0,
+  pending_minor: 0,
+  pending_count: 0,
   free_now_minor: 0,
   per_day_minor: null,
 };

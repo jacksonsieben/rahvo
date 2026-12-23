@@ -163,6 +163,16 @@ pub(crate) async fn load(
         .transpose()?;
     ledger.start_overrides = start_overrides(db, user_id).await?;
     ledger.carry_choices = carry_choices(db, user_id).await?;
+    ledger.pending = sqlx::query_scalar(
+        "SELECT p.amount_minor FROM pending_transactions p
+         JOIN accounts a ON a.id = p.account_id AND a.user_id = p.user_id
+         WHERE p.user_id = $1 AND a.tracked AND p.currency = $2
+         ORDER BY p.booked_on, p.id",
+    )
+    .bind(user_id)
+    .bind(&currency)
+    .fetch_all(&mut *db)
+    .await?;
 
     let declined: Vec<String> =
         sqlx::query_scalar("SELECT payer_key FROM declined_payers WHERE user_id = $1")

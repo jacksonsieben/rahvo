@@ -179,12 +179,22 @@ fn error_code(body: &[u8]) -> Option<String> {
         })
 }
 
+/// The person at the screen, when they asked for the call themselves. Sent as
+/// Enable Banking's `Psu-*` headers, so the bank counts the call as attended and
+/// not against its few unattended calls a day.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Psu {
+    pub ip_address: Option<std::net::IpAddr>,
+    pub user_agent: Option<String>,
+}
+
 /// The API, as one application.
 #[derive(Clone)]
 pub struct EnableBanking {
     application: Application,
     https: https::Client,
     base: String,
+    psu: Option<Psu>,
 }
 
 impl EnableBanking {
@@ -198,6 +208,15 @@ impl EnableBanking {
             application,
             https: https::Client::default(),
             base: base.into(),
+            psu: None,
+        }
+    }
+
+    /// The same API, for calls the person at the screen asked for.
+    pub fn attended(&self, psu: Psu) -> Self {
+        Self {
+            psu: Some(psu),
+            ..self.clone()
         }
     }
 
@@ -341,6 +360,20 @@ impl EnableBanking {
                 header::CONTENT_TYPE,
                 HeaderValue::from_static("application/json"),
             );
+        }
+        if let Some(psu) = &self.psu {
+            if let Some(ip) = psu.ip_address
+                && let Ok(value) = HeaderValue::from_str(&ip.to_string())
+            {
+                headers.insert("psu-ip-address", value);
+            }
+            if let Some(value) = psu
+                .user_agent
+                .as_deref()
+                .and_then(|agent| HeaderValue::from_str(agent).ok())
+            {
+                headers.insert("psu-user-agent", value);
+            }
         }
         let url = format!("{}{path}", self.base);
         let (status, body) = self

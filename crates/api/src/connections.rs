@@ -398,6 +398,14 @@ async fn finish(
     let session = open.api.create_session(code).await?;
 
     let made = keep(state, open, &started, &session).await;
+    if let (Ok(connection_id), Some(open)) = (&made, &state.open_banking) {
+        crate::sync::first(
+            state.pool.clone(),
+            open.clone(),
+            started.user_id,
+            *connection_id,
+        );
+    }
     if made.is_err() {
         // No consent is left open at the bank for a connection that isn't.
         if let Err(error) = open.api.delete_session(&session.session_id).await {
@@ -598,6 +606,9 @@ struct ConnectionRow {
     status: String,
     consent_expires_at: chrono::DateTime<Utc>,
     created_at: chrono::DateTime<Utc>,
+    synced_at: Option<chrono::DateTime<Utc>>,
+    last_error: Option<String>,
+    on_demand_at: Option<chrono::DateTime<Utc>>,
 }
 
 async fn connections(
@@ -605,7 +616,8 @@ async fn connections(
     user: CurrentUser,
 ) -> Result<Json<Vec<api::Connection>>, ApiError> {
     let rows: Vec<ConnectionRow> = sqlx::query_as(
-        "SELECT id, institution, country, status, consent_expires_at, created_at
+        "SELECT id, institution, country, status, consent_expires_at, created_at, synced_at,
+                last_error, on_demand_at
          FROM connections WHERE user_id = $1 ORDER BY created_at, id",
     )
     .bind(user.id)
@@ -629,6 +641,9 @@ async fn connections(
                 },
                 consent_expires_at: row.consent_expires_at,
                 created_at: row.created_at,
+                synced_at: row.synced_at,
+                last_error: row.last_error,
+                sync_again_at: rahvo_domain::sync::on_demand_wait(row.on_demand_at, now),
             })
         })
         .collect::<Result<_, ApiError>>()
@@ -684,6 +699,7 @@ struct MergeRow {
     provider_account_id: Option<String>,
     uid_sealed: Option<Vec<u8>>,
     iban: Option<String>,
+    history_start: Option<chrono::NaiveDate>,
     history: bool,
 }
 
@@ -704,13 +720,31 @@ async fn merge(
         ));
     }
     let mut tx = state.pool.begin().await?;
+    // A sync of the connection that runs now ends first, and none starts until
+    // the merge is done. Taken before the rows, as a sync takes it.
+    let connection: Option<Option<Uuid>> =
+        sqlx::query_scalar("SELECT connection_id FROM accounts WHERE user_id = $1 AND id = $2")
+            .bind(user.id)
+            .bind(synced_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if let Some(Some(connection_id)) = connection {
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(crate::sync::lock_key(connection_id))
+            .execute(&mut *tx)
+            .await?;
+    }
     let rows: Vec<MergeRow> = sqlx::query_as(
         "SELECT a.id, a.by_hand, a.currency, a.connection_id, a.provider_account_id,
-                a.uid_sealed, a.iban,
+                a.uid_sealed, a.iban, a.history_start,
                 EXISTS (SELECT 1 FROM transactions t
-                        WHERE t.user_id = a.user_id AND t.account_id = a.id)
-                OR EXISTS (SELECT 1 FROM balance_snapshots s
-                           WHERE s.user_id = a.user_id AND s.account_id = a.id) AS history
+                        WHERE t.user_id = a.user_id AND t.account_id = a.id
+                          AND (t.source = 'manual'
+                               OR EXISTS (SELECT 1 FROM transaction_flows f
+                                          WHERE f.user_id = t.user_id AND f.transaction_id = t.id)
+                               OR EXISTS (SELECT 1 FROM transaction_plan_items p
+                                          WHERE p.user_id = t.user_id
+                                            AND p.transaction_id = t.id))) AS history
          FROM accounts a WHERE a.user_id = $1 AND a.id IN ($2, $3)
          ORDER BY a.id FOR UPDATE",
     )
@@ -744,9 +778,13 @@ async fn merge(
     if synced.history {
         return Err(ApiError::conflict(
             "account_has_history",
-            "The connected account already has transactions of its own",
+            "The connected account's transactions were already sorted: it can't take in another",
         ));
     }
+    // What the bank sent already (its first sync runs as soon as it is
+    // connected, and many banks give long history only then) is written again
+    // on the account that stays: the record only grows.
+    crate::sync::copy_history(&mut tx, user.id, synced.id, manual.id).await?;
     // The uid is sealed for its row: sealed again for the row that keeps it.
     let uid_sealed = match &synced.uid_sealed {
         Some(sealed) => {
@@ -772,7 +810,7 @@ async fn merge(
         .await?;
     sqlx::query(
         "UPDATE accounts SET by_hand = false, connection_id = $3, provider_account_id = $4,
-                             uid_sealed = $5, iban = COALESCE(iban, $6)
+                             uid_sealed = $5, iban = COALESCE(iban, $6), history_start = $7
          WHERE user_id = $1 AND id = $2",
     )
     .bind(user.id)
@@ -781,6 +819,7 @@ async fn merge(
     .bind(&synced.provider_account_id)
     .bind(uid_sealed)
     .bind(&synced.iban)
+    .bind(synced.history_start)
     .execute(&mut *tx)
     .await?;
     let account = one_account(&mut tx, user.id, manual.id).await?;

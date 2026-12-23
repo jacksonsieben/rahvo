@@ -13,3 +13,4 @@ pub mod history;
 pub mod month;
 pub mod oauth;
 pub mod record;
+pub mod sync;
