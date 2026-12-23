@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="b" data-force-dir="b">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Analytics · Last 6 periods</title>
+<link rel="stylesheet" href="../shell/assets/base.css">
+<link rel="stylesheet" href="../shell/assets/b-piste.css">
+<link rel="stylesheet" href="../shell/assets/charts.css">
+<link rel="stylesheet" href="../month/assets/month.css">
+<link rel="stylesheet" href="../entry/assets/entry.css">
+<link rel="stylesheet" href="assets/analytics.css">
+<script src="../shell/assets/dotmatrix.js"></script>
+<script src="../shell/assets/mockup.js"></script>
+<script src="../entry/assets/data.js"></script>
+<script src="assets/model.js"></script>
+<script src="assets/analytics.js"></script>
+</head>
+<body data-shell="app" data-page="month" data-state="range">
+<div class="app">
+  <div class="app__main">
+    <header class="topbar"><h1 class="topbar__title"></h1></header>
+    <main class="content stack-lg">
+      <p class="topbar__sub mo-sub"></p>
+      <div class="stack-lg" id="an-main"></div>
+      <div class="dn"><ul></ul></div>
+    </main>
+  </div>
+</div>
+<div class="sheet mo-sheet an-sheet" role="dialog" aria-modal="true" aria-label="Details">
+  <div class="sheet__scrim" data-close></div>
+  <div class="sheet__panel"><div class="sheet__grip"></div><div class="mo-sheet-body"></div></div>
+</div>
+</body>
+</html>
