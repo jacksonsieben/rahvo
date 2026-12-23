@@ -1069,14 +1069,14 @@ button.cz__row:hover { background: var(--surface-2); }
   .an-trend--6 { display: none; }
   .an-trend--12 { display: block; }
   .nav__item--analytics { display: flex !important; }
-  /* The sheet becomes a panel on the right, without a scrim over the page. */
-  .an-sheet { left: auto; width: 440px; }
+  /* The sheet becomes a panel over the other column, beside what was clicked.
+   * It lies on top of the page and moves nothing; place() sets left and width. */
+  .an-sheet { pointer-events: none; }
   .an-sheet .sheet__scrim { display: none; }
   .an-sheet .sheet__panel {
-    left: auto; right: 0; top: 0; bottom: 0; transform: none; width: 440px; max-height: none; height: 100dvh;
-    overflow: auto; border-radius: 0; border-left: 1px solid var(--line); border-top: 0; box-shadow: var(--shadow-2, 0 0 24px rgba(0,0,0,.12));
+    pointer-events: auto; right: auto; top: var(--s-4); bottom: var(--s-4); transform: none; max-height: none; height: auto;
+    overflow: auto; border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: 0 12px 40px rgba(0,0,0,.18);
   }
-  html.an-open .app__main { padding-right: 440px; }
 }
 
 /* --------------------------------------------------------- the bar */
@@ -1133,6 +1133,9 @@ button.cz__row:hover { background: var(--surface-2); }
 .an-col:hover rect { fill: var(--line); fill-opacity: .4; }
 .an-usual { stroke: var(--ink-2); stroke-width: .06; stroke-dasharray: .3 .2; }
 .an-t--sel { fill: var(--ink); font-weight: 700; }
+.an-t--v { fill: var(--ink-2); font-size: .36px; }
+.an-t--row { font-size: .62px; }
+.an-trend__svg--rows { max-height: none !important; }
 .an-t--v { font-size: .55px; }
 .an-series { display: block; width: 100%; max-width: 360px; height: auto; }
 
@@ -1224,6 +1227,7 @@ button.cz__row:hover { background: var(--surface-2); }
 .op-range b { position: absolute; top: 0; width: 2px; height: 22px; background: var(--ink); }
 .op-frame { display: block; width: 390px; height: 560px; border: 0; transform: scale(.72); transform-origin: 0 0; margin-bottom: -157px; margin-right: -109px; }
 .op-alt__body:has(.op-frame) { overflow: hidden; padding: 0; }
+.op-frame--tall { height: 760px; margin-bottom: -213px; }
 </style>
 <script>/* ../shell/assets/dotmatrix.js */
 /*
@@ -2422,6 +2426,14 @@ button.cz__row:hover { background: var(--surface-2); }
       t("Not in the spec's list: its projection counts the plan still to come, and the plan has saving. The mockups count saving in Kept.", "Fora da lista do spec: a projeção conta o plano ainda por vir, e o plano tem poupança. Os protótipos contam a poupança em Guardado."), [
         alt(t("In Kept", "Em Guardado"), line(t("Spent at close", "Gasto no fechamento"), eur(-pr.spentAtClose)) + line(t("Kept at close", "Guardado no fechamento"), eur(-E.SAVING)), t("Kept is never spending, as everywhere else in analytics.", "Guardado nunca é gasto, como em todo o resto das análises."), true),
         alt(t("In Spent, as the spec reads", "Em Gasto, como o spec diz"), line(t("Spent at close", "Gasto no fechamento"), eur(-(pr.spentAtClose + pr.savingLeft))) + line(t("Kept at close", "Guardado no fechamento"), eur(-cur.keptTotal)), t("The spec's formula, word for word. Saving would show as spending.", "A fórmula do spec, ao pé da letra. A poupança apareceria como gasto."))]));
+
+    var fr = function (alt) { var u = lang("late.html" + (alt ? "?alt=" + alt : "")); return '<iframe class="op-frame op-frame--tall" src="' + u + '#trend-h" title="' + (alt || "cells") + '" loading="lazy"></iframe>'; };
+    var op = function (alt) { var u = lang("late.html" + (alt ? "?alt=" + alt : "")); return '<a href="' + u + '">' + t("Open (phone)", "Abrir (celular)") + "</a> · " + t("on a wide window it shows 12 periods", "numa janela larga mostra 12 períodos"); };
+    out.push(q(16, t("Spent per period: how to draw it", "Gasto por período: como desenhar"),
+      t("Asked on the PR: the ▲ and ○ cells don't make it clear what is happening. Three versions of the same series (the late-salary December), to choose one.", "Pedido no PR: as células ▲ e ○ não deixam claro o que está acontecendo. Três versões da mesma série (o dezembro do salário atrasado), para escolher uma."), [
+        alt(t("Cells (the current one)", "Células (a atual)"), fr(""), t("One ▲ per €200, ○ up to the projection, a dashed usual. Matches the cascade's dot matrix. ", "Um ▲ por € 200, ○ até a projeção, o habitual tracejado. Combina com a matriz de pontos da cascata. ") + op("")),
+        alt(t("Bars", "Barras"), fr("bars"), t("A solid bar per period with its amount on top; December solid so far and pale up to its estimate; the usual dashed. ", "Uma barra sólida por período com o valor em cima; dezembro sólido até agora e claro até a estimativa; o habitual tracejado. ") + op("bars")),
+        alt(t("Against the usual", "Contra o habitual"), fr("diff"), t("A row per period: how far above (yellow) or below (grey) the usual it ended. Answers “is it changing?” directly; hides the totals' size. Without a usual it falls back to the bars. ", "Uma linha por período: quanto acima (amarelo) ou abaixo (cinza) do habitual ele terminou. Responde “está mudando?” direto; esconde o tamanho dos totais. Sem habitual, volta para as barras. ") + op("diff"))]));
 
     return out.join("");
   }

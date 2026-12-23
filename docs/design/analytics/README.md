@@ -9,7 +9,7 @@ do [shell](../shell/README.md) e com os padrões do [mês](../month/README.md) e
 [lançamentos à mão](../entry/README.md). Só design: nenhum código do app.
 
 Abra [`index.html`](index.html) no navegador. Cada tela segue o que o spec supõe.
-As **15 decisões em aberto** (as 14 do spec e mais uma levantada aqui) estão em
+As **16 decisões em aberto** (as 14 do spec, uma levantada aqui e uma pedida na revisão do PR: como desenhar o gasto por período) estão em
 [`options.html`](options.html), cada uma com as alternativas lado a lado e os
 mesmos números das outras telas, para o operador escolher.
 
@@ -35,6 +35,7 @@ its alternatives side by side.
 | 13 | Yearly and irregular bills | Not projected, and said under the year | Yearly plan items; a “usual per year” |
 | 14 | How many categories under the month | The 3 largest and the rest | 5; the proportion bar only |
 | 15 | **Saving still to come: Spent or Kept?** (not in the spec) | In Kept | In Spent, as the spec's formula reads |
+| 16 | **Spent per period: how to draw it** (asked on the PR) | Cells: ▲ per €200, ○ up to the projection | Bars (`?alt=bars`); distance from the usual, one row per period (`?alt=diff`). Any page takes `?alt=`; `late.html` shows them |
 
 Decision 15 is a question about the spec itself. Its projection says *spent so
 far + plan still to come + the usual unplanned*, and the plan still to come
@@ -70,7 +71,7 @@ currencies are left out. Every name and amount is invented.
 Every page takes `?lang=en` or `?lang=pt`; the pill switches the theme, the
 design notes and the language. A wide window shows the desktop layout: a
 sidebar, categories beside the trend, the table of categories by period, and
-details in a panel on the right instead of a bottom sheet.
+details in a panel instead of a bottom sheet. The panel lies over the other column, beside what was clicked, and moves nothing on the page.
 
 ## Sources
 
