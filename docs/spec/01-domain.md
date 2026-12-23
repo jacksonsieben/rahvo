@@ -190,7 +190,7 @@ made at close ([04](04-month.md)).
 - **Credit card**: an account of kind `credit_card`, a liability. Purchases
   are expenses on the day of purchase; the monthly settlement is a transfer
   from checking to the card. Split purchases (instalments) need their own
-  model; to be specified with the credit-card milestone.
+  model; see [07 — Credit cards](07-credit-cards.md).
 - **Goal**: a target amount by a date, or a contribution per period; either
   derives the other. A goal's contribution becomes a `saving` plan item.
 - **Shared finances, cash**: possible later, no date.
