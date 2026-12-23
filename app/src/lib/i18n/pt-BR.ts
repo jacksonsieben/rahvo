@@ -269,6 +269,14 @@ export const ptBR: Messages = {
     'Nenhuma renda principal confirmada ainda, então este mês vai do dia 1º ao último dia.',
   'month.start_set': 'Você definiu que este mês começa em {day}.',
   'month.start_unset': 'Usar o início que o Rahvo encontra',
+  'month.started_on': '{month} começou em {day}.',
+  'month.move_start': 'Mover o início',
+  'month.move_title': 'Mover o início de {month}',
+  'month.move_text':
+    '{month} começa no dia que você escolher, e {previous} termina no dia anterior. A sua data vale mais que a que o Rahvo encontra.',
+  'month.move_text_first':
+    '{month} começa no dia que você escolher. A sua data vale mais que a que o Rahvo encontra.',
+  'month.move_save': 'Mover o início',
   'month.result_of': 'Resultado de {month}',
   'month.share': 'Trazido',
   'month.share_all': 'todo o resultado',

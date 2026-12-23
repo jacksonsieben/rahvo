@@ -49,7 +49,9 @@
   let aside = $state<HTMLElement>();
 
   /** The sheet on screen; one at a time. */
-  let sheet = $state<'line' | 'carry' | 'start' | 'arrived' | 'link' | 'salary' | null>(null);
+  let sheet = $state<'line' | 'carry' | 'start' | 'move' | 'arrived' | 'link' | 'salary' | null>(
+    null,
+  );
   /** The plan item a payment is being linked to. */
   let linking = $state<MonthItem | null>(null);
 
@@ -120,6 +122,10 @@
 
   // A new start closes this period: the open one is the one to look at.
   const startOn = (day: string) => change(() => api.setPeriodStart(today, day), null);
+
+  // This month's own start moves: the month to look at is the one now holding it.
+  const moveStart = (from: string, day: string) =>
+    change(() => api.setPeriodStart(today, day, from), day);
 </script>
 
 {#snippet detail(heading: boolean)}
@@ -134,6 +140,7 @@
       onCarry={() => show('carry')}
       onUnskip={(item) => change(() => api.unskipPlanItem(today, item.id, month.period.start))}
       onClearStart={() => change(() => api.clearPeriodStart(today, month.period.start), null)}
+      onMoveStart={() => show('move')}
       onPickSalary={() => show('salary')}
     />
   {/if}
@@ -240,6 +247,23 @@
     bind:open={() => sheet === 'start', () => show(null)}
   >
     <StartForm {month} {today} {busy} error={failed} onSave={startOn} />
+  </Sheet>
+
+  <Sheet
+    id="month-move"
+    title={t('month.move_title', { month: title(month) })}
+    bind:open={() => sheet === 'move', () => show(null)}
+  >
+    {#key month.period.start}
+      <StartForm
+        {month}
+        {today}
+        {busy}
+        error={failed}
+        move
+        onSave={(day) => moveStart(month.period.start, day)}
+      />
+    {/key}
   </Sheet>
 
   <Sheet

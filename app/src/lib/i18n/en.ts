@@ -264,6 +264,14 @@ export const en = {
     'No main income confirmed yet, so this month runs from the 1st to the last day.',
   'month.start_set': 'You set this month to start on {day}.',
   'month.start_unset': 'Use the start Rahvo finds',
+  'month.started_on': '{month} started on {day}.',
+  'month.move_start': 'Move the start',
+  'month.move_title': 'Move the start of {month}',
+  'month.move_text':
+    '{month} starts on the day you pick, and {previous} ends the day before. Your date wins over the one Rahvo finds.',
+  'month.move_text_first':
+    '{month} starts on the day you pick. Your date wins over the one Rahvo finds.',
+  'month.move_save': 'Move the start',
   'month.result_of': 'Result of {month}',
   'month.share': 'Carried',
   'month.share_all': 'all of its result',
