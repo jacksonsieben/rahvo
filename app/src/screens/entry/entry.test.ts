@@ -63,6 +63,7 @@ function tx(id: string, name: string, amount_minor: number, rest: Partial<Transa
     counterparty_name: null,
     flow: amount_minor > 0 ? 'income' : 'expense',
     plan_item_id: null,
+    transfer: null,
     ...rest,
   };
   return made;
@@ -418,6 +419,37 @@ describe('transactions by hand', () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toMatchObject({ method: 'PUT', body: { flow: 'ignored' } });
     expect(await dialog().findByRole('button', { name: 'Count it again' })).toBeInTheDocument();
+  });
+
+  it('a transfer says where the money went, and that Rahvo matched it', async () => {
+    const matched = { auto: true, in_transit: false, confidence_pct: 100 };
+    const bank = { account_id: 'bank', manual: false, booked_on: '2026-12-15' };
+    const [out, back, saved] = [
+      { ...matched, account_id: 'cash', transaction_id: 'in', booked_on: '2026-12-16' },
+      { ...matched, account_id: 'bank', transaction_id: 'out', booked_on: '2026-12-15' },
+      { ...matched, account_id: 'cash', transaction_id: null, booked_on: null, in_transit: true },
+    ];
+    await show('/transactions', {
+      transactions: [
+        tx('out', 'Withdrawal', -6000, { ...bank, flow: 'transfer', transfer: out }),
+        tx('in', 'Into the drawer', 6000, { flow: 'transfer', transfer: back }),
+        tx('jar', 'Put aside', -3000, { ...bank, flow: 'saving', transfer: saved }),
+      ],
+    });
+    // Neither spent nor received: no sign, and the same way on both sides.
+    const row = await button(/Withdrawal/);
+    expect(row).toHaveTextContent('Transfer · auto · Everyday → Cash');
+    expect(within(row).getByText('€60.00')).toHaveClass('amount--transfer');
+    expect(await button(/Into the drawer/)).toHaveTextContent('Transfer · auto · Everyday → Cash');
+    expect(await button(/Put aside/)).toHaveTextContent('Saving · auto · Everyday → Cash');
+
+    await fireEvent.click(row);
+    expect(dialog().getByText('To').nextElementSibling).toHaveTextContent(/^Cash · .*16 Dec/);
+    expect(dialog().getByText('By Rahvo, on its own')).toBeInTheDocument();
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    await closed();
+    await press(/Put aside/);
+    expect(dialog().getByText('To').nextElementSibling).toHaveTextContent('Cash · not there yet');
   });
 
   it('finds by name, and shows the deleted ones when asked', async () => {
