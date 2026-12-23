@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="b" data-force-dir="b">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Categories</title>
+<link rel="stylesheet" href="../shell/assets/base.css">
+<link rel="stylesheet" href="../shell/assets/b-piste.css">
+<link rel="stylesheet" href="../month/assets/month.css">
+<link rel="stylesheet" href="../entry/assets/entry.css">
+<link rel="stylesheet" href="assets/cat.css">
+<script src="../shell/assets/dotmatrix.js"></script>
+<script src="../shell/assets/mockup.js"></script>
+<script src="assets/decisions.js"></script>
+</head>
+<body>
+<div class="doc">
+  <header>
+    <span data-logo="lg"></span>
+    <h1 style="margin-top: 24px">Categories</h1>
+    <p class="lead">Mockups for issue #46, after spec 05: the categories and how to edit them, categorising a transaction by hand and from a suggestion, rules, and what changes in the form of a transaction written by hand. Phone and desktop, English and Brazilian Portuguese. No app code.</p>
+    <p class="small muted" style="margin-top: 12px">The pages work: choose, keep a rule, merge, archive, change a rule, undo; a reload starts over. Open a page on a wide window for the desktop layout. The pill on each page switches the theme, the notes and the language; on a page with alternatives it also says which one you see (<code>?alt=a|b|c</code>). Alternative A is always what spec 05 assumes. The December is the one of the month and entry mockups; every name and figure is invented.</p>
+  </header>
+
+  <section>
+    <h2>Categorising a transaction</h2>
+    <p class="small muted" style="margin-bottom: 12px">Start with the list to try the whole flow: choose a category, keep or drop the rule it offers, undo.</p>
+    <div class="mo-states">
+      <div class="en-state"><b>The list, with categories</b><p>A chip on each line: “auto”, “rule”, or nothing when you chose it. A dashed chip with “?” is a suggestion still asked.</p><nav><a href="transactions.html?lang=en">English</a><a href="transactions.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>One with its category, and why</b><p>Chosen by you: “Rules and suggestions don't change it.”</p><nav><a href="transaction.html?lang=en">English</a><a href="transaction.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>A suggestion asked</b><p>“Groceries?” at 60%: Yes · Pick another. It doesn't count until you answer.</p><nav><a href="suggested.html?lang=en">English</a><a href="suggested.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>A suggestion accepted on its own</b><p>At 90%, marked “auto”, with the reason: same name as 11 earlier payments.</p><nav><a href="auto.html?lang=en">English</a><a href="auto.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Choosing by hand</b><p>The picker: parents and children, search, Uncategorised. Only the categories of the direction.</p><nav><a href="pick.html?lang=en">English</a><a href="pick.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>The rule it offers</b><p>“From now on, payments to Dot Bookshop are Leisure. This also changes 2 transactions in the past.” Checked; the condition can change.</p><nav><a href="offer.html?lang=en">English</a><a href="offer.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Several at once</b><p>Select three payments to Corner Kiosk and give them one category.</p><nav><a href="bulk.html?lang=en">English</a><a href="bulk.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Filter: Uncategorised</b><p>The list of what has no category yet; the count is on the button. Also by category, with its children.</p><nav><a href="filter.html?lang=en">English</a><a href="filter.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>A transfer that was an expense</b><p>No category while it moves between your accounts; “Was Rent while it was an expense.”</p><nav><a href="inert.html?lang=en">English</a><a href="inert.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Writing a transaction by hand</h2>
+    <p class="small muted" style="margin-bottom: 12px">What changes in the form of #26. Three alternatives; see “The category in the entry form” below.</p>
+    <div class="mo-states">
+      <div class="en-state"><b>New transaction, with a category</b><p>Groceries, and the envelope Groceries follows from it, with Change. What it changes in December.</p><nav><a href="new.html?lang=en">English</a><a href="new.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Categories</h2>
+    <p class="small muted" style="margin-bottom: 12px">In Settings, beside Rules.</p>
+    <div class="mo-states">
+      <div class="en-state"><b>The categories</b><p>Money out and money in; parents and children, how much each is used, and this month's total.</p><nav><a href="categories.html?lang=en">English</a><a href="categories.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Edit one</b><p>Groceries: rename, mark, parent, the rules that set it, the plan item that covers it.</p><nav><a href="category.html?lang=en">English</a><a href="category.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Add one</b><p>Pets: name, kind, inside, mark.</p><nav><a href="category-new.html?lang=en">English</a><a href="category-new.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Add a default back</b><p>The defaults you don't have, to tick.</p><nav><a href="defaults.html?lang=en">English</a><a href="defaults.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Merge</b><p>Electronics into Shopping: what moves, then undo.</p><nav><a href="merge.html?lang=en">English</a><a href="merge.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Archive</b><p>Education has transactions, so it can't be deleted; archive or merge.</p><nav><a href="archive.html?lang=en">English</a><a href="archive.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Delete</b><p>Pets was never used: delete, nothing lost.</p><nav><a href="delete.html?lang=en">English</a><a href="delete.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>The first time</b><p>The short default list, yours to change.</p><nav><a href="first.html?lang=en">English</a><a href="first.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Rules</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>The rules</b><p>In order; flows first and greyed; a rule whose category was archived is flagged. Move up and down.</p><nav><a href="rules.html?lang=en">English</a><a href="rules.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Change a rule, and what it changes</b><p>Lumo Rides above €15.00 → Eating out: 9 transactions change, 8 of them in closed months; November's Eating out goes over and the carry-over follows.</p><nav><a href="rule.html?lang=en">English</a><a href="rule.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Review</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>Uncategorised, in the review queue</b><p>Grouped by payee; one answer covers a group.</p><nav><a href="review.html?lang=en">English</a><a href="review.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Answer a group</b><p>Three payments to Corner Kiosk: Eating out, and the rule.</p><nav><a href="group.html?lang=en">English</a><a href="group.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>The plan and the month</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>The categories a plan item covers</b><p>Eating out covers Eating out; add or take away.</p><nav><a href="plan.html?lang=en">English</a><a href="plan.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>A category already covered</b><p>Adding Groceries to Eating out while Groceries covers it.</p><nav><a href="plan-conflict.html?lang=en">English</a><a href="plan-conflict.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Unplanned, by category</b><p>The month's Unplanned line opens grouped by category, Uncategorised included.</p><nav><a href="unplanned.html?lang=en">English</a><a href="unplanned.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Open decisions</h2>
+    <p class="small muted" style="margin-bottom: 12px">Spec 05 leaves twelve decisions open, and the design adds one. Each shows its alternatives on the same screen, side by side, in “Compare”. The README says what each one costs.</p>
+    <div class="ca-decisions" id="decisions"></div>
+  </section>
+
+  <section>
+    <h2>What is decided here</h2>
+    <ul class="mo-q">
+      <li><b>The category says where the money went; the plan says what it was set aside for.</b> The shape on the left of a transaction stays the line of the month it counts in. The category is a chip after it.</li>
+      <li><b>Who set it is always visible.</b> “auto” for a suggestion accepted on its own, “rule” for a rule, nothing for you. The detail says why, in a sentence: the rule, or what the suggestion is based on and its percentage.</li>
+      <li><b>A mark, not a colour picker.</b> A category takes a shape of the matrix, and the shape brings its colour, as everywhere in direction B. Children take their parent's. Red (◆) is left out: it means a bad figure.</li>
+      <li><b>A rule is born from a choice.</b> Choosing by hand offers the rule, checked, with how many past transactions it changes; there is no blank “new rule” form. The Rules screen orders, edits and deletes.</li>
+      <li><b>Before a rule changes the past, it says how.</b> How many transactions, how many in closed months, which envelopes go over, and what the carry-over becomes.</li>
+      <li><b>Uncategorised never blocks.</b> It counts in the month as it always did; the review queue only asks, grouped by payee.</li>
+      <li><b>Categories and Rules live in Settings</b>, as two tabs of one place; not a sixth place in the navigation.</li>
+      <li><b>A category is protected by its history.</b> Delete only what was never used; the rest is archived or merged, with undo.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Other screens</h2>
+    <ul class="linklist">
+      <li><a href="../entry/index.html">By hand: transactions and the plan <span>approved design, issue #26</span></a></li>
+      <li><a href="../month/index.html">The month: the cascade <span>approved design, issue #5</span></a></li>
+      <li><a href="../shell/index.html">Identity, navigation and sign-in <span>approved design, issue #3</span></a></li>
+    </ul>
+  </section>
+</div>
+<script>
+(function () {
+  var L = "ABC", out = "";
+  window.rahvoDecisions.forEach(function (d) {
+    out += '<div class="ca-decision"><h3>' + (/^\d+$/.test(d.id) ? d.id + ". " : "") + d.title + "</h3><ol type=\"A\">" +
+      d.alts.map(function (a, k) {
+        return "<li><b>" + a[0] + (k ? "" : " (assumed)") + "</b>. " + a[1] + (d.page ? ' <a href="' + d.page + "?alt=" + L[k].toLowerCase() + '&lang=en">EN</a> · <a href="' + d.page + "?alt=" + L[k].toLowerCase() + '&lang=pt">PT</a>' : "") + "</li>";
+      }).join("") + "</ol>" + (d.note ? "<p>" + d.note + "</p>" : "") +
+      (d.page ? '<nav><a href="compare.html?d=' + d.id + '&lang=en">Compare, English</a><a href="compare.html?d=' + d.id + '&lang=pt">Compare, Português</a></nav>' : "") + "</div>";
+  });
+  document.getElementById("decisions").innerHTML = out;
+})();
+</script>
+</body>
+</html>
