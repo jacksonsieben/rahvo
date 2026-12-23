@@ -59,7 +59,7 @@
       const over = (now?.over_minor ?? 0) > 0;
       return over ? mark('diamond', TINT.diamond) : mark(base, TINT[base]);
     }
-    if (now && now.payments > 0) return mark(base, TINT[base]);
+    if (now && now.payments.length > 0) return mark(base, TINT[base]);
     return now?.status === 'skipped' ? mark('bar', TINT.bar) : mark('ring', TINT[base]);
   }
 </script>

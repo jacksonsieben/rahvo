@@ -40,7 +40,7 @@
 
   function explain({ before, after }: MonthPreview): string {
     const now = edit ? desk.monthItem : undefined;
-    if (now && now.payments > 0 && minor) {
+    if (now && now.payments.length > 0 && minor) {
       const paid = amount(now.actual_minor, desk.currency);
       if (fixed) return t('plan.fx_paid', { amount: paid });
       if (now.actual_minor > minor) {

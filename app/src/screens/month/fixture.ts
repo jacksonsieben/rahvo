@@ -25,7 +25,7 @@ export function item(id: string, type: MonthItem['type'], rest: Partial<MonthIte
     status: 'paid',
     due_on: null,
     last_payment_on: null,
-    payments: 0,
+    payments: [],
     ...rest,
   };
 }
@@ -73,7 +73,7 @@ export function december(change: Partial<Month> = {}): Month {
         over_minor: 2000,
         last_payment_on: '2026-12-01',
         due_on: '2026-12-01',
-        payments: 1,
+        payments: [transaction('rent', 'Landlord', -102000, '2026-12-01')],
       }),
       item('Phone', 'fixed', {
         planned_minor: 20000,
@@ -86,14 +86,20 @@ export function december(change: Partial<Month> = {}): Month {
         actual_minor: 30000,
         counted_minor: 30000,
         last_payment_on: '2026-11-28',
-        payments: 1,
+        payments: [transaction('jar', 'Savings jar', -30000, '2026-11-28')],
       }),
       item('Groceries', 'variable', {
         planned_minor: 60000,
         actual_minor: 41000,
         counted_minor: 60000,
         status: 'envelope',
-        payments: 5,
+        payments: [
+          transaction('g1', 'Market', -9000, '2026-11-29'),
+          transaction('g2', 'Bakery', -2000, '2026-12-03'),
+          transaction('g3', 'Market', -12000, '2026-12-06'),
+          transaction('g4', 'Grocer', -8000, '2026-12-10'),
+          transaction('g5', 'Market', -10000, '2026-12-15'),
+        ],
       }),
     ],
     other_saving: [],

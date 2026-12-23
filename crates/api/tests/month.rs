@@ -255,6 +255,7 @@ async fn the_plan_is_reserved_paid_and_skipped(pool: PgPool) {
     let month = alex.month().await;
     assert_eq!(month["cascade"]["free_now_minor"], 48_000);
     assert_eq!(month["items"][0]["status"], "missing");
+    assert_eq!(month["items"][0]["payments"], json!([]));
     assert_eq!(month["signals"]["missing"], json!([insurance]));
 
     // Skipped, its money is free; expected again, it is reserved.
@@ -274,6 +275,25 @@ async fn the_plan_is_reserved_paid_and_skipped(pool: PgPool) {
     assert_eq!(month["cascade"]["overrun_minor"], 5_000);
     assert_eq!(month["cascade"]["unplanned_minor"], 0);
     assert_eq!(month["cascade"]["free_now_minor"], 43_000);
+    // The item opens the transactions behind it.
+    let envelope = month["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == groceries)
+        .unwrap();
+    assert_eq!(envelope["over_minor"], 5_000);
+    assert_eq!(
+        envelope["payments"],
+        json!([{
+            "id": shopping,
+            "booked_on": "2026-12-05",
+            "amount_minor": -45_000,
+            "name": "Market",
+            "account": "Main",
+            "main_income": false,
+        }])
+    );
 
     alex.put(&link, json!({ "plan_item_id": null })).await;
     assert_eq!(alex.month().await["cascade"]["unplanned_minor"], 45_000);

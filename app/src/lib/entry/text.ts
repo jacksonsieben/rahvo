@@ -210,7 +210,7 @@ export function planMeta(
         ? t('plan.spent_over', { spent: figure(actual), over: figure(over) })
         : t('plan.spent_left', { spent: figure(actual), left: figure(planned - actual) }),
     );
-  } else if (now && now.payments > 0) {
+  } else if (now && now.payments.length > 0) {
     parts.push(t('plan.paid', { day: shortDay(now.last_payment_on ?? context.start) }));
     if (now.actual_minor !== planned) parts.push(figure(now.actual_minor));
   } else if (now?.status === 'skipped') {
