@@ -10,6 +10,7 @@ pub mod auth;
 pub mod bank;
 pub mod flow;
 pub mod history;
+pub mod investment;
 pub mod month;
 pub mod oauth;
 pub mod record;
