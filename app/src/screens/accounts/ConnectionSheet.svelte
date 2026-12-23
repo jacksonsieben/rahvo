@@ -2,13 +2,18 @@
   The accounts of one bank connection (spec 02, step 5): with their name, IBAN
   and currency. Each can be left out of the month (it is still synced), given
   its kind, or merged with the account that was kept by hand for it until now.
-  It opens by itself when the bank sends the person back.
+  It opens by itself when the bank sends the person back. It says when the bank
+  was last read and why that failed, if it did, syncs it now on request (at
+  most every 15 minutes), and lists the last syncs.
 -->
 <script lang="ts">
-  import type { Account, AccountKind, Api, Connection } from '../../lib/api/client';
+  import type { Account, AccountKind, Api, Connection, SyncRun } from '../../lib/api/client';
+  import { ago, canSync, runText, syncState } from '../../lib/banks';
+  import { shortDay } from '../../lib/dates';
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { errorText } from '../../lib/errors';
-  import { t, type MessageKey } from '../../lib/i18n/index.svelte';
+  import { locale, t, tn, type MessageKey } from '../../lib/i18n/index.svelte';
+  import { amount } from '../../lib/month/text';
   import ErrorBanner from '../../lib/ui/ErrorBanner.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Sheet from '../../lib/ui/Sheet.svelte';
@@ -19,6 +24,7 @@
     desk,
     connection,
     fresh = false,
+    onSynced,
   }: {
     open?: boolean;
     api: Api;
@@ -26,6 +32,8 @@
     connection: Connection | null;
     /** Just connected: the sheet says so. */
     fresh?: boolean;
+    /** After a sync: the connection's state changed. */
+    onSynced?: () => Promise<void>;
   } = $props();
 
   const KINDS: { value: AccountKind; label: MessageKey }[] = [
@@ -43,11 +51,66 @@
   /** For each connected account, the account kept by hand chosen to merge into it. */
   let merging = $state<Record<string, string | undefined>>({});
 
+  let runs = $state.raw<SyncRun[]>([]);
+  let syncing = $state(false);
+  /** The clock "synced 5 minutes ago" and "Sync now" go by. */
+  let now = $state(new Date());
+
   $effect(() => {
     if (open) return;
     error = '';
     merging = {};
+    runs = [];
   });
+
+  $effect(() => {
+    if (!open || !connection) return;
+    const id = connection.id;
+    api.runs(id).then(
+      (answer) => {
+        if (connection?.id === id) runs = answer;
+      },
+      () => {
+        // The sheet works without them; they come with the next sync.
+      },
+    );
+    now = new Date();
+    const tick = setInterval(() => (now = new Date()), 30_000);
+    return () => clearInterval(tick);
+  });
+
+  const ended = $derived(connection?.status === 'expired' || connection?.status === 'revoked');
+  const ready = $derived(connection ? canSync(connection, now) : false);
+  const nameOf = (id: string | null) =>
+    accounts.find((account) => account.id === id)?.name ?? connection?.institution ?? '';
+  const time = (at: string) =>
+    new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit' }).format(new Date(at));
+
+  async function sync() {
+    if (!connection) return;
+    syncing = true;
+    error = '';
+    try {
+      runs = await api.sync(connection.id);
+      await Promise.all([desk.load(), onSynced?.()]);
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      syncing = false;
+      now = new Date();
+    }
+  }
+
+  /** What the bank says of the account beyond its name. */
+  const facts = (account: Account) =>
+    [
+      account.iban,
+      account.currency,
+      account.history_start && t('sync.history_from', { day: shortDay(account.history_start) }),
+      account.pending > 0 && tn('sync.pending', account.pending),
+    ]
+      .filter(Boolean)
+      .join(' · ');
 
   /** Accounts kept by hand that may become `account`: same currency. */
   const mergeable = (account: Account) =>
@@ -83,15 +146,49 @@
     : ''}
 >
   {#if fresh}<p class="small muted">{t('banks.connected_text')}</p>{/if}
+  {#if connection}
+    <div class="row row--between">
+      <span class="small muted" role="status">{syncState(connection, now)}</span>
+      {#if !ended}
+        <button
+          class="btn btn--secondary"
+          type="button"
+          disabled={!ready || syncing}
+          aria-describedby={!ready && connection.sync_again_at ? 'sync-again' : undefined}
+          onclick={sync}
+        >
+          <Icon name="sync" />{t(syncing ? 'sync.syncing' : 'sync.now')}
+        </button>
+      {/if}
+    </div>
+    {#if ended}
+      <div class="banner banner--bad" role="note">
+        <Icon name="info" />
+        <div>{t('sync.ended')}</div>
+      </div>
+    {:else if !ready && connection.sync_again_at}
+      <p class="small muted" id="sync-again">
+        {t('sync.again_at', { time: time(connection.sync_again_at) })}
+      </p>
+    {/if}
+  {/if}
   {#if error}<ErrorBanner message={error} />{/if}
   {#each accounts as account (account.id)}
     <div class="card stack" aria-busy={busy === account.id ? 'true' : undefined}>
       <div>
         <b class="d-block">{account.name}</b>
-        <span class="small muted d-block num">
-          {[account.iban, account.currency].filter(Boolean).join(' · ')}
-        </span>
+        <span class="small muted d-block num">{facts(account)}</span>
       </div>
+      {#if account.balance_off_minor}
+        <div class="banner banner--bad" role="note">
+          <Icon name="info" />
+          <div>
+            {t('sync.balance_off', {
+              amount: amount(Math.abs(account.balance_off_minor), account.currency),
+            })}
+          </div>
+        </div>
+      {/if}
       <label class="row row--between">
         <span>
           <span class="d-block">{t('banks.tracked')}</span>
@@ -151,10 +248,33 @@
   {:else}
     <p class="small muted">{t('banks.no_accounts_here')}</p>
   {/each}
-  <div class="banner" role="note">
-    <Icon name="info" />
-    <div>{t('banks.sync_later')}</div>
-  </div>
+  {#if connection}
+    <section class="stack-sm" aria-labelledby="sync-runs">
+      <h3 class="overline" id="sync-runs">{t('sync.runs')}</h3>
+      <ul class="list">
+        {#each runs.slice(0, 12) as run (run.id)}
+          <li class="lrow">
+            <span class="lrow__body">
+              <span class="lrow__title d-block">{nameOf(run.account_id)}</span>
+              <span
+                class="lrow__meta d-block"
+                class:amount--bad={run.error && run.error !== 'paused'}
+              >
+                {runText(run)}
+              </span>
+            </span>
+            <span class="lrow__trail small muted">
+              <span class="d-block">{t(`sync.trigger_${run.trigger}`)}</span>
+              <span class="d-block">{ago(run.finished_at, now)}</span>
+            </span>
+          </li>
+        {:else}
+          <li class="lrow"><span class="lrow__body small muted">{t('sync.runs_none')}</span></li>
+        {/each}
+      </ul>
+      <p class="small muted">{t('sync.auto')}</p>
+    </section>
+  {/if}
   <button class="btn btn--block" type="button" onclick={() => (open = false)}>
     {t('sheet.done')}
   </button>

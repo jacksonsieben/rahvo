@@ -37,6 +37,9 @@ const CASH: Account = {
   balance_minor: 5000,
   transactions: 1,
   last_booked_on: '2026-12-16',
+  pending: 0,
+  history_start: null,
+  balance_off_minor: null,
 };
 const BANK: Account = {
   ...CASH,

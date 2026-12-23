@@ -1,4 +1,7 @@
-<!-- The one figure that matters: free now, the days left and what that is a day. -->
+<!--
+  The one figure that matters: free now, the days left and what that is a day,
+  and how much of it is an estimate from what the bank has not booked yet.
+-->
 <script lang="ts">
   import type { Month } from '../../lib/api/client';
   import { monthName, shortDay } from '../../lib/dates';
@@ -82,4 +85,11 @@
       </li>
     {/each}
   </ul>
+  {#if month.cascade.pending_count > 0}
+    <p class="small muted mo-hero__pending">
+      {tn('month.pending', month.cascade.pending_count, {
+        amount: amount(-month.cascade.pending_minor, currency, { sign: true }),
+      })}
+    </p>
+  {/if}
 </section>

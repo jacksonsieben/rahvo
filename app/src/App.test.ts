@@ -8,6 +8,7 @@ import {
   type Connection,
   type Me,
   type SignInProvider,
+  type SyncRun,
 } from './lib/api/client';
 import { setLocale } from './lib/i18n/index.svelte';
 import { setHideAmounts } from './lib/prefs.svelte';
@@ -41,10 +42,14 @@ function server(
     banks?: Bank[];
     connections?: Connection[];
     accounts?: Account[];
+    /** What a sync of any connection brings. */
+    runs?: SyncRun[];
   } = {},
 ) {
   let me = state.me ?? null;
   let accounts = state.accounts ?? [];
+  let connections = state.connections ?? [];
+  let runs: SyncRun[] = [];
   const needed = state.needed ?? false;
   const calls: { method: string; path: string; body?: unknown }[] = [];
   /** The apps get a token in a header, as the API gives them one. */
@@ -56,6 +61,20 @@ function server(
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, string>) : undefined;
     calls.push({ method, path, body });
     const account = /^\/api\/accounts\/([^/]+)(\/merge)?$/.exec(path);
+    const syncing = /^\/api\/connections\/([^/]+)\/(runs|sync)$/.exec(path);
+    if (me && syncing?.[2] === 'runs') return Response.json(runs);
+    if (me && syncing?.[2] === 'sync') {
+      const id = syncing[1];
+      const again = connections.find((c) => c.id === id)?.sync_again_at;
+      if (again) return error(429, 'sync_too_soon');
+      runs = [...(state.runs ?? []), ...runs];
+      connections = connections.map((c) =>
+        c.id === id
+          ? { ...c, synced_at: '2026-12-14T11:59:00Z', sync_again_at: '2999-01-01T00:14:00Z' }
+          : c,
+      );
+      return Response.json(runs);
+    }
     if (me && account && method === 'PATCH') {
       accounts = accounts.map((a) => (a.id === account[1] ? { ...a, ...body } : a));
       return Response.json(accounts.find((a) => a.id === account[1]));
@@ -92,7 +111,7 @@ function server(
       case 'POST /api/connections':
         return Response.json({ url: 'https://bank.example.com/authorize?id=1' }, { status: 201 });
       case 'GET /api/connections':
-        return me ? Response.json(state.connections ?? []) : error(401, 'unauthorized');
+        return me ? Response.json(connections) : error(401, 'unauthorized');
       case 'GET /api/transactions':
       case 'GET /api/plan-items':
         return me ? Response.json([]) : error(401, 'unauthorized');
@@ -474,6 +493,9 @@ describe('connecting a bank', () => {
     status: 'active',
     consent_expires_at: '2027-06-12T10:00:00Z',
     created_at: '2026-12-14T10:00:00Z',
+    synced_at: null,
+    last_error: null,
+    sync_again_at: null,
   };
   const SYNCED: Account = {
     id: 'a1',
@@ -487,6 +509,9 @@ describe('connecting a bank', () => {
     balance_minor: null,
     transactions: 0,
     last_booked_on: null,
+    pending: 0,
+    history_start: null,
+    balance_off_minor: null,
   };
   const DOLLARS: Account = { ...SYNCED, id: 'a2', name: 'Travel', currency: 'USD', iban: null };
   const HAND: Account = {
@@ -610,8 +635,58 @@ describe('connecting a bank', () => {
 
     await fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
     const row = screen.getByRole('button', { name: /^Banco Exemplo/ });
-    expect(row).toHaveTextContent(/2 accounts · access until/);
+    expect(row).toHaveTextContent(/2 accounts · not synced yet · access until/);
     expect(row).toHaveTextContent('Active');
+  });
+
+  it('syncs a connection now, once, and lists what each sync brought', async () => {
+    const run: SyncRun = {
+      id: 'r1',
+      account_id: 'a1',
+      trigger: 'on_demand',
+      date_from: '2026-12-03',
+      date_to: '2026-12-14',
+      started_at: '2026-12-14T11:58:58Z',
+      finished_at: '2026-12-14T11:59:00Z',
+      received: 5,
+      inserted: 3,
+      known: 1,
+      pending: 1,
+      unread: 0,
+      balance_off_minor: null,
+      error: null,
+    };
+    const failed: SyncRun = { ...run, id: 'r2', account_id: 'a2', error: 'rate_limited' };
+    const { api, calls } = server({
+      me: ALEX,
+      openBanking: true,
+      connections: [CONNECTION],
+      accounts: [{ ...SYNCED, pending: 1, history_start: '2025-01-02', balance_off_minor: -840 }],
+      runs: [run, failed],
+    });
+    open('/accounts');
+    render(App, { api, today: TODAY });
+    await fireEvent.click(await screen.findByRole('button', { name: /^Banco Exemplo/ }));
+
+    const sheet = await screen.findByRole('dialog', { name: 'Accounts at Banco Exemplo' });
+    expect(sheet).toHaveTextContent('not synced yet');
+    expect(sheet).toHaveTextContent('No sync yet.');
+    expect(sheet).toHaveTextContent('history from 2 Jan · 1 pending');
+    expect(sheet).toHaveTextContent('differ by €8.40');
+
+    const now = within(sheet).getByRole('button', { name: 'Sync now' });
+    await fireEvent.click(now);
+    await waitFor(() =>
+      expect(calls).toContainEqual({ method: 'POST', path: '/api/connections/c1/sync' }),
+    );
+    expect(await within(sheet).findByText('3 new · 1 known · 1 pending')).toBeVisible();
+    expect(sheet).toHaveTextContent('By you');
+    expect(sheet).toHaveTextContent('The bank limits how often it is read');
+    // At most every 15 minutes: the button waits, and says until when.
+    await waitFor(() =>
+      expect(within(sheet).getByRole('button', { name: 'Sync now' })).toBeDisabled(),
+    );
+    expect(sheet).toHaveTextContent(/Again from .*every 15 minutes/);
   });
 
   it('back from the bank without a connection, says why and tries again', async () => {

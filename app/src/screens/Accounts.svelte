@@ -8,7 +8,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { Account, Api, Connection, Me, OpenBankingStatus } from '../lib/api/client';
-  import { bankReturn, chip, initials } from '../lib/banks';
+  import { bankReturn, chip, initials, syncState } from '../lib/banks';
   import { shortDay } from '../lib/dates';
   import { TINT } from '../lib/dm';
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
@@ -44,10 +44,15 @@
 
   const synced = $derived(desk.accounts.filter((account) => !account.by_hand));
 
-  const about = ({ transactions, last_booked_on }: Account) =>
-    last_booked_on
-      ? tn('accounts.transactions', transactions, { day: shortDay(last_booked_on) })
-      : t('accounts.no_transactions');
+  const about = ({ transactions, last_booked_on, pending }: Account) =>
+    [
+      last_booked_on
+        ? tn('accounts.transactions', transactions, { day: shortDay(last_booked_on) })
+        : t('accounts.no_transactions'),
+      pending > 0 && tn('sync.pending', pending),
+    ]
+      .filter(Boolean)
+      .join(' · ');
 
   /** Whether the server can connect banks, and where; unknown until it answers. */
   let status = $state<OpenBankingStatus>();
@@ -80,12 +85,14 @@
     const count = tn('banks.accounts', accountsOf(connection).length);
     const day = shortDay(connection.consent_expires_at.slice(0, 10));
     const ended = ['expired', 'revoked'].includes(connection.status);
-    return `${count} · ${t(ended ? 'banks.stopped' : 'banks.until', { day })}`;
+    if (ended) return `${count} · ${t('banks.stopped', { day })}`;
+    return `${count} · ${syncState(connection, new Date())} · ${t('banks.until', { day })}`;
   }
 
   async function loadConnections() {
     try {
       connections = await api.connections();
+      if (shown) shown = connections.find((c) => c.id === shown?.id) ?? shown;
     } catch {
       // The accounts still show; their connections come with the next load.
     }
@@ -308,7 +315,14 @@
   {#if status?.configured}
     <ChooseBank bind:open={choosing} {api} country={status.country} />
   {/if}
-  <ConnectionSheet bind:open={showing} {api} {desk} connection={shown} {fresh} />
+  <ConnectionSheet
+    bind:open={showing}
+    {api}
+    {desk}
+    connection={shown}
+    {fresh}
+    onSynced={loadConnections}
+  />
 {:else if !desk.error}
   <p class="sr-only" role="status">{t('app.loading')}</p>
 {/if}

@@ -61,6 +61,8 @@ export function december(change: Partial<Month> = {}): Month {
       free_to_spend_minor: 82000,
       unplanned_minor: 25030,
       overrun_minor: 2000,
+      pending_minor: 0,
+      pending_count: 0,
       free_now_minor: 54970,
       per_day_minor: 6107,
     },
