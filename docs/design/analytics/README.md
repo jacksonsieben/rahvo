@@ -9,7 +9,7 @@ do [shell](../shell/README.md) e com os padrões do [mês](../month/README.md) e
 [lançamentos à mão](../entry/README.md). Só design: nenhum código do app.
 
 Abra [`index.html`](index.html) no navegador. Cada tela segue o que o spec supõe.
-As **16 decisões em aberto** (as 14 do spec, uma levantada aqui e uma pedida na revisão do PR: como desenhar o gasto por período) estão em
+As **16 decisões** (as 14 do spec, uma levantada aqui e uma pedida na revisão do PR: como desenhar o gasto por período; a 11 já foi decidida no PR, as outras 15 estão em aberto) estão em
 [`options.html`](options.html), cada uma com as alternativas lado a lado e os
 mesmos números das outras telas, para o operador escolher.
 
@@ -30,7 +30,7 @@ its alternatives side by side.
 | 8 | Plan against actual | Not in analytics: the month compares with the plan, analytics with the past | The envelope beside its category, when one item is one category |
 | 9 | Other ways to cut it | The top 5 counterparties inside a category, and a filter by account | A counterparty view of its own; no counterparties |
 | 10 | Income | Split by source: main income and the rest | Income categories (needs spec 05) |
-| 11 | Balances over time | Not here (comes with investments) | A balance line per account |
+| 11 | Balances over time | **Decided on the PR:** not in analytics. Balances over time belong to net worth, [spec 09](../../spec/09-net-worth.md) | A balance line per account (not chosen) |
 | 12 | The partial first period | Shown, marked partial, left out of every usual | Hidden |
 | 13 | Yearly and irregular bills | Not projected, and said under the year | Yearly plan items; a “usual per year” |
 | 14 | How many categories under the month | The 3 largest and the rest | 5; the proportion bar only |

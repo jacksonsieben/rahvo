@@ -2295,7 +2295,7 @@ button.cz__row:hover { background: var(--surface-2); }
     return '<div class="op-tabs">' + names.map(function (n, k) { return k === active ? "<b>" + n + "</b>" : "<span>" + n + "</span>"; }).join("") + "</div>";
   }
   function alt(name, body, foot, assumed) {
-    return '<div class="op-alt' + (assumed ? " op-alt--assumed" : "") + '"><div class="op-alt__h"><b>' + name + "</b>" + (assumed ? '<span class="chip chip--plain">' + t("Assumed", "Suposta") + "</span>" : "") + "</div>" +
+    return '<div class="op-alt' + (assumed ? " op-alt--assumed" : "") + '"><div class="op-alt__h"><b>' + name + "</b>" + (assumed === "decided" ? '<span class="chip">' + t("Decided", "Decidida") + "</span>" : assumed ? '<span class="chip chip--plain">' + t("Assumed", "Suposta") + "</span>" : "") + "</div>" +
       '<div class="op-alt__body">' + body + "</div>" + (foot ? '<div class="op-alt__foot">' + foot + "</div>" : "") + "</div>";
   }
   function q(n, title, text, alts) {
@@ -2402,9 +2402,9 @@ button.cz__row:hover { background: var(--surface-2); }
         alt(t("By source", "Por origem"), line(t("Main income", "Renda principal"), plus(cur.inMain)) + line(t("Other income", "Outras receitas"), plus(cur.inOther)), t("Main income and the rest. Enough for one salary.", "Renda principal e o resto. Suficiente para um salário."), true),
         alt(t("Income categories", "Categorias de receita"), line(t("Salary", "Salário"), plus(cur.inMain)) + line(t("Sales", "Vendas"), plus(cur.inOther)) + line(t("Refunds", "Reembolsos"), plus(0)), t("Only if the categories spec (05) gives income its own categories.", "Só se o spec de categorias (05) der categorias às receitas."))]));
 
-    out.push(q(11, t("Balances over time", "Saldos ao longo do tempo"),
-      t("How much was in each account, period by period.", "Quanto havia em cada conta, período a período."), [
-        alt(t("Not here", "Não aqui"), '<div class="op-mini">' + t("Analytics is about flows: in, spent, kept. Balances come with investments (M6).", "As análises são sobre fluxos: entrou, gasto, guardado. Saldos vêm com investimentos (M6).") + "</div>", "", true),
+    out.push(q(11, t("Balances over time · decided", "Saldos ao longo do tempo · decidida"),
+      t("How much was in each account, period by period. Decided on the PR: not in analytics; balances over time belong to net worth, spec 09.", "Quanto havia em cada conta, período a período. Decidida no PR: fora das análises; saldos ao longo do tempo ficam no patrimônio, spec 09."), [
+        alt(t("Not here", "Não aqui"), '<div class="op-mini">' + t("Analytics is about flows: in, spent, kept. Balances over time are in net worth (spec 09).", "As análises são sobre fluxos: entrou, gasto, guardado. Saldos ao longo do tempo ficam no patrimônio (spec 09).") + "</div>", "", "decided"),
         alt(t("A line per account", "Uma linha por conta"), (function () {
           var v = [8, 12, 15, 17, 21, 24], s = "";
           v.forEach(function (n, k) { for (var j = 0; j < Math.round(n / 4); j++) s += DM.cell("circle", k * 2, 6 - j, T.circle); });
