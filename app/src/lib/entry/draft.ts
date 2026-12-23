@@ -46,7 +46,7 @@ export interface AccountDraft {
 }
 
 export type Errors = Partial<
-  Record<'amount' | 'name' | 'date' | 'account' | 'due' | 'balance', string>
+  Record<'amount' | 'name' | 'date' | 'account' | 'due' | 'balance' | 'text', string>
 >;
 
 /** What a transaction is called on screen. */

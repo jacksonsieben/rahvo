@@ -43,6 +43,16 @@ import type { SetupStatus } from './generated/SetupStatus';
 import type { SignInProvider } from './generated/SignInProvider';
 import type { SignInRequest } from './generated/SignInRequest';
 import type { SignUpRequest } from './generated/SignUpRequest';
+import type { Answered } from './generated/Answered';
+import type { NewRule } from './generated/NewRule';
+import type { PairChoice } from './generated/PairChoice';
+import type { RejectedTransfer } from './generated/RejectedTransfer';
+import type { ReviewAnswer } from './generated/ReviewAnswer';
+import type { ReviewQuestion } from './generated/ReviewQuestion';
+import type { ReviewTransaction } from './generated/ReviewTransaction';
+import type { Rule } from './generated/Rule';
+import type { TransferSignal } from './generated/TransferSignal';
+import type { TransferUndone } from './generated/TransferUndone';
 import type { TokenStore } from '../server';
 
 export type {
@@ -58,6 +68,17 @@ export type {
   SignUpRequest,
 };
 export type { Carry, Cascade, ClosedPeriod, Month, MonthItem, MonthTransaction, MonthView };
+export type {
+  Answered,
+  NewRule,
+  PairChoice,
+  RejectedTransfer,
+  ReviewAnswer,
+  ReviewQuestion,
+  ReviewTransaction,
+  Rule,
+  TransferSignal,
+};
 export type { Bank, Connection, ConnectionStatus, SyncRun, SyncTrigger };
 export type {
   Account,
@@ -323,6 +344,56 @@ export class Api {
   /** Only for an item nothing was paid with. */
   async deletePlanItem(id: string): Promise<void> {
     await this.send('DELETE', `/api/plan-items/${id}`);
+  }
+
+  /*
+   * Transfers between the person's accounts (spec 03).
+   */
+
+  /** What Rahvo couldn't settle, the newest money first. */
+  review(): Promise<ReviewQuestion[]> {
+    return this.json('GET', '/api/review');
+  }
+
+  /** The answer says what was written, for `undoAnswer`. */
+  answerReview(body: ReviewAnswer): Promise<Answered> {
+    return this.json('POST', '/api/review/answers', body);
+  }
+
+  async undoAnswer(answered: Answered): Promise<void> {
+    await this.send('POST', '/api/review/undo', answered);
+  }
+
+  /** "Not a transfer", of the one this transaction is in. */
+  undoTransfer(transactionId: string): Promise<TransferUndone> {
+    return this.json('DELETE', `/api/transactions/${transactionId}/transfer`);
+  }
+
+  /** What the person said is no transfer, or no account of theirs. */
+  rejectedTransfers(): Promise<RejectedTransfer[]> {
+    return this.json('GET', '/api/transfers/rejected');
+  }
+
+  /** Takes a "no" back: it can be matched, or asked about, again. */
+  async forgetRejected(id: string): Promise<void> {
+    await this.send('DELETE', `/api/transfers/rejected/${id}`);
+  }
+
+  /** In the order they apply. */
+  rules(): Promise<Rule[]> {
+    return this.json('GET', '/api/rules');
+  }
+
+  addRule(body: NewRule): Promise<Rule> {
+    return this.json('POST', '/api/rules', body);
+  }
+
+  changeRule(id: string, body: NewRule): Promise<Rule> {
+    return this.json('PUT', `/api/rules/${id}`, body);
+  }
+
+  async deleteRule(id: string): Promise<void> {
+    await this.send('DELETE', `/api/rules/${id}`);
   }
 
   /** Whether this server can connect banks, and the country it lists first. */

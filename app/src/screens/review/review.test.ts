@@ -1,0 +1,377 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import App from '../../App.svelte';
+import {
+  Api,
+  type Account,
+  type Answered,
+  type NewRule,
+  type PairChoice,
+  type RejectedTransfer,
+  type ReviewQuestion,
+  type ReviewTransaction,
+  type Rule,
+  type Transaction,
+} from '../../lib/api/client';
+import { setLocale } from '../../lib/i18n/index.svelte';
+import { setHideAmounts } from '../../lib/prefs.svelte';
+import { go } from '../../lib/router.svelte';
+import { december, TODAY } from '../month/fixture';
+
+function account(id: string, name: string): Account {
+  return {
+    id,
+    name,
+    kind: 'checking',
+    currency: 'EUR',
+    by_hand: false,
+    connection_id: 'connection',
+    tracked: true,
+    iban: null,
+    balance_minor: 5000,
+    transactions: 1,
+    last_booked_on: '2026-12-16',
+    pending: 0,
+    history_start: null,
+    balance_off_minor: null,
+  };
+}
+
+function side(id: string, account_id: string, amount_minor: number, description: string) {
+  const made: ReviewTransaction = {
+    id,
+    account_id,
+    booked_on: '2026-12-15',
+    amount_minor,
+    currency: 'EUR',
+    description,
+    counterparty_name: null,
+    counterparty_iban: null,
+  };
+  return made;
+}
+
+const RULE: NewRule = {
+  account_id: 'main',
+  counterparty_iban: null,
+  description: 'top-up wallet',
+  to_account_id: 'wallet',
+};
+
+function choice(debit: string, credit: string, rule: NewRule | null = RULE): PairChoice {
+  return {
+    pairs: [{ debit_transaction_id: debit, credit_transaction_id: credit }],
+    debit: side(debit, 'main', -5000, `Top-up ${debit}`),
+    credit: side(credit, 'wallet', 5000, 'Received'),
+    confidence_pct: 70,
+    days_apart: 1,
+    signals: ['wording'],
+    rule,
+  };
+}
+
+const pair = (choices: PairChoice[], ambiguous = false): ReviewQuestion => ({
+  question: 'pair',
+  ambiguous,
+  choices,
+  none: choices.flatMap(({ pairs }) => pairs),
+});
+const NOT_ARRIVED: ReviewQuestion = {
+  question: 'not_arrived',
+  debit: side('late', 'main', -9000, 'To wallet'),
+  account_id: 'wallet',
+  credits: [side('near', 'wallet', 8900, 'Received')],
+};
+const UNKNOWN: ReviewQuestion = {
+  question: 'own_account',
+  iban: 'PT50000000000000000001234',
+  debits: [side('gone', 'main', -12000, 'To myself')],
+};
+
+interface State {
+  questions: ReviewQuestion[];
+  rules: Rule[];
+  rejected: RejectedTransfer[];
+  transactions: Transaction[];
+  refuse: { status: number; code: string } | null;
+}
+
+async function show(change: Partial<State> = {}, path: '/review' | '/transactions' = '/review') {
+  const state: State = {
+    questions: [],
+    rules: [],
+    rejected: [],
+    transactions: [],
+    refuse: null,
+    ...change,
+  };
+  const writes: { method: string; path: string; body?: unknown }[] = [];
+  const answered: Answered = {
+    transfer_ids: ['transfer'],
+    rejection_ids: [],
+    rule_id: 'rule',
+    account_id: null,
+    waiting_transaction_id: null,
+  };
+  const before = [...state.questions];
+  const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const { pathname, searchParams } = new URL(String(input), 'http://localhost');
+    const method = init?.method ?? 'GET';
+    const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
+    const view = { today: TODAY, currency: 'EUR', month: december() };
+    if (pathname === '/api/month/preview') return Response.json({ before: view, after: view });
+    if (method === 'GET') {
+      const deleted = searchParams.get('deleted') === 'true';
+      const answers: Record<string, unknown> = {
+        '/api/setup': { needed: false, sign_up_open: false, providers: [] },
+        '/api/me': {
+          id: '00000000-0000-4000-8000-000000000001',
+          name: 'Alex Doe',
+          email: 'alex@example.com',
+          initials: 'AD',
+          is_admin: true,
+          signed_in_with: null,
+        },
+        '/api/month': view,
+        '/api/accounts': [account('main', 'Everyday'), account('wallet', 'Wallet')],
+        '/api/plan-items': [],
+        '/api/transactions': deleted ? [] : state.transactions,
+        '/api/review': state.questions,
+        '/api/rules': state.rules,
+        '/api/transfers/rejected': state.rejected,
+      };
+      return Response.json(pathname.endsWith('/history') ? [] : answers[pathname]);
+    }
+    if (state.refuse) {
+      const { status, code } = state.refuse;
+      state.questions = [];
+      return Response.json({ error: { code, message: code } }, { status });
+    }
+    writes.push({ method, path: pathname, ...(body === undefined ? {} : { body }) });
+    if (pathname === '/api/review/answers') {
+      state.questions = state.questions.slice(1);
+      return Response.json(answered);
+    }
+    if (pathname === '/api/review/undo') state.questions = before;
+    if (pathname.endsWith('/transfer')) return Response.json({ rejection_id: 'no' });
+    if (method === 'PUT') return Response.json({ ...state.rules[0], ...(body as NewRule) });
+    return new Response(null, { status: 204 });
+  });
+  go(path, { replace: true });
+  render(App, { api: new Api('', fetchFn), today: new Date(2026, 11, 18) });
+  await screen.findByRole('heading', { name: /^(Review|Transactions|Revisão)$/, level: 1 });
+  return { writes, answered };
+}
+
+const button = (name: string | RegExp) => screen.findByRole('button', { name });
+const press = async (name: string | RegExp) => fireEvent.click(await button(name));
+const asked = (name: string | RegExp) => screen.findByRole('heading', { name, level: 2 });
+const dialog = () => within(screen.getByRole('dialog'));
+
+beforeEach(() => {
+  localStorage.clear();
+  setHideAmounts(false);
+  setLocale('en');
+});
+
+describe('the review queue', () => {
+  it('a yes keeps its rule, moves on and can be undone', async () => {
+    const { writes, answered } = await show({
+      questions: [pair([choice('a', 'b')]), NOT_ARRIVED],
+    });
+    await asked('Is this a transfer from Everyday to Wallet?');
+    expect(screen.getByRole('link', { name: /^Review.*2 questions/ })).toBeInTheDocument();
+    expect(screen.getByText(/1 day apart · says it is a transfer · 70% sure/)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox')).toBeChecked();
+
+    await press('Change the words');
+    await fireEvent.input(screen.getByLabelText('Words in the description'), {
+      target: { value: 'wallet' },
+    });
+    await press('Yes, a transfer');
+    await asked(/never arrived/);
+    expect(writes).toEqual([
+      {
+        method: 'POST',
+        path: '/api/review/answers',
+        body: {
+          answer: 'pair',
+          pairs: [{ debit_transaction_id: 'a', credit_transaction_id: 'b' }],
+          rule: { ...RULE, description: 'wallet' },
+        },
+      },
+    ]);
+    await press('Undo');
+    await asked('Is this a transfer from Everyday to Wallet?');
+    expect(writes.at(-1)).toEqual({ method: 'POST', path: '/api/review/undo', body: answered });
+  });
+
+  it('a no offers the opposite rule, which can be left out', async () => {
+    const { writes } = await show({ questions: [pair([choice('a', 'b')])] });
+    await press('No, not the same money');
+    expect(screen.getByRole('checkbox', { name: /never a transfer/ })).toBeChecked();
+    await fireEvent.click(screen.getByRole('checkbox'));
+    await press('Not a transfer');
+    await asked('Nothing to review');
+    expect(writes[0]?.body).toEqual({
+      answer: 'not_pair',
+      pairs: [{ debit_transaction_id: 'a', credit_transaction_id: 'b' }],
+      rule: null,
+    });
+    expect(screen.getByRole('link', { name: 'Review' })).toBeInTheDocument();
+  });
+
+  it('several that fit: one is picked, or none', async () => {
+    const { writes } = await show({
+      questions: [pair([choice('a', 'b', null), choice('c', 'b', null)], true)],
+    });
+    await asked('Which of these is the transfer?');
+    expect(await button('This one')).toBeDisabled();
+    await fireEvent.click(screen.getByRole('radio', { name: /Top-up c/ }));
+    await press('This one');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.body).toMatchObject({
+      pairs: [{ debit_transaction_id: 'c', credit_transaction_id: 'b' }],
+      rule: null,
+    });
+  });
+
+  it('money that never arrived: this one, elsewhere or later', async () => {
+    const { writes } = await show({
+      questions: [NOT_ARRIVED],
+    });
+    await asked('€90.00 left Everyday for Wallet on 15 Dec and never arrived. What happened?');
+    expect(await button('It is this one')).toBeDisabled();
+    expect(await button('Wait longer')).toBeEnabled();
+    await press('It went elsewhere');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.body).toEqual({
+      answer: 'elsewhere',
+      transaction_id: 'late',
+      account_id: 'wallet',
+    });
+  });
+
+  it('an unknown account is declared with a name', async () => {
+    const { writes } = await show({ questions: [UNKNOWN] });
+    await asked('Is PT50…1234 an account of yours?');
+    await press('Yes, it’s mine');
+    await press('Add account');
+    expect(screen.getByText('Give it a name.')).toBeInTheDocument();
+    expect(writes).toEqual([]);
+    await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'Old bank' } });
+    await press('Add account');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.body).toEqual({
+      answer: 'own_account',
+      account: {
+        name: 'Old bank',
+        kind: 'checking',
+        currency: 'EUR',
+        balance_minor: null,
+        iban: 'PT50000000000000000001234',
+      },
+    });
+  });
+
+  it('answered on another device: says so and asks what is left', async () => {
+    await show({
+      questions: [pair([choice('a', 'b')])],
+      refuse: { status: 409, code: 'question_gone' },
+    });
+    await press('Yes, a transfer');
+    await asked('Nothing to review');
+    expect(screen.getByText(/already answered/)).toBeInTheDocument();
+  });
+
+  it('another question can go first', async () => {
+    await show({ questions: [pair([choice('a', 'b')]), UNKNOWN] });
+    await press(/PT50…1234/);
+    await asked('Is PT50…1234 an account of yours?');
+    expect(screen.getByText(/2 of 2/)).toBeInTheDocument();
+  });
+
+  it('speaks Portuguese', async () => {
+    setLocale('pt-BR');
+    await show({ questions: [pair([choice('a', 'b')])] });
+    await asked('Isto é uma transferência de Everyday para Wallet?');
+  });
+});
+
+describe('what was answered before', () => {
+  const rule: Rule = { ...RULE, id: 'rule', transfers: 3 };
+
+  it('a rule is changed and deleted', async () => {
+    const { writes } = await show({ rules: [rule] });
+    await press(/^Money out of Everyday that says “top-up wallet” is a transfer to Wallet/);
+    expect(dialog().getByText(/3 transfers matched/)).toBeInTheDocument();
+    await fireEvent.change(dialog().getByLabelText('It is'), { target: { value: 'never' } });
+    await fireEvent.click(dialog().getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(writes).toEqual([
+        { method: 'PUT', path: '/api/rules/rule', body: { ...RULE, to_account_id: null } },
+      ]),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await press(/top-up wallet/);
+    await fireEvent.click(dialog().getByRole('button', { name: 'Delete' }));
+    await waitFor(() =>
+      expect(writes.at(-1)).toEqual({ method: 'DELETE', path: '/api/rules/rule' }),
+    );
+  });
+
+  it('a no is taken back', async () => {
+    const no: RejectedTransfer = {
+      id: 'no',
+      debit: side('a', 'main', -5000, 'Top-up'),
+      credit: side('b', 'wallet', 5000, 'Received'),
+      account_id: null,
+      iban: null,
+      rejected_at: '2026-12-16T10:00:00Z',
+    };
+    const { writes } = await show({ rejected: [no] });
+    await press('Take back');
+    await waitFor(() =>
+      expect(writes).toEqual([{ method: 'DELETE', path: '/api/transfers/rejected/no' }]),
+    );
+  });
+
+  it('undoing one a rule matched: only this one, or the rule', async () => {
+    const moved: Transaction = {
+      id: 'a',
+      account_id: 'main',
+      manual: false,
+      deleted: false,
+      main_income: false,
+      booked_on: '2026-12-15',
+      amount_minor: -5000,
+      currency: 'EUR',
+      description: 'Top-up wallet',
+      counterparty_name: null,
+      flow: 'transfer',
+      plan_item_id: null,
+      transfer: {
+        account_id: 'wallet',
+        transaction_id: 'b',
+        booked_on: '2026-12-15',
+        auto: true,
+        in_transit: false,
+        confidence_pct: 100,
+        rule_id: 'rule',
+      },
+    };
+    const { writes } = await show({ rules: [rule], transactions: [moved] }, '/transactions');
+    await press(/Top-up wallet/);
+    expect(dialog().getByText('By a rule of yours')).toBeInTheDocument();
+    await fireEvent.click(dialog().getByRole('button', { name: 'Not a transfer' }));
+    expect(dialog().getByRole('button', { name: 'Edit the rule' })).toBeInTheDocument();
+    await fireEvent.click(dialog().getByRole('button', { name: 'Only this one' }));
+    await waitFor(() =>
+      expect(writes).toEqual([{ method: 'DELETE', path: '/api/transactions/a/transfer' }]),
+    );
+    await press('Undo');
+    await waitFor(() =>
+      expect(writes.at(-1)).toEqual({ method: 'DELETE', path: '/api/transfers/rejected/no' }),
+    );
+  });
+});

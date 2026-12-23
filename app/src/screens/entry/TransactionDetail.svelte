@@ -56,18 +56,30 @@
   );
   const refund = $derived(isRefund(tx, desk.items));
   const other = $derived(otherSide(tx, desk.accounts));
+  const matchedBy = ({ auto, rule_id }: NonNullable<Transaction['transfer']>) =>
+    rule_id ? 'entry.matched_rule' : auto ? 'entry.matched_auto' : 'entry.matched_you';
   const fields = $derived([
     [t('entry.date'), weekDay(tx.booked_on)],
     [t('entry.account'), desk.accountOf(tx.account_id)?.name ?? ''],
     ...(other ? [other] : []),
     [t('entry.plan'), whatFor(tx, desk.items, desk.start)],
-    ...(tx.transfer?.auto ? [[t('entry.matched'), t('entry.matched_auto')]] : []),
+    ...(tx.transfer ? [[t('entry.matched'), t(matchedBy(tx.transfer))]] : []),
   ]);
 </script>
 
 {#snippet salary()}
   <button class="btn btn--secondary" type="button" onclick={() => desk.confirmSalary()}>
     {t('entry.is_salary')}
+  </button>
+{/snippet}
+
+{#snippet apart()}
+  <button
+    class="btn btn--secondary"
+    type="button"
+    onclick={() => desk.show('undo-transfer', tx.id)}
+  >
+    {t('review.undo')}
   </button>
 {/snippet}
 
@@ -111,6 +123,7 @@
           {t('entry.restore')}
         </button>
       {:else}
+        {#if tx.transfer}{@render apart()}{/if}
         {#if credit && !refund}{@render salary()}{/if}
         <div class="en-acts__row">
           <button
@@ -135,7 +148,12 @@
       <Icon name="lock" />
       <span>{t('entry.bank_reported')}</span>
     </div>
-    {#if tx.main_income || tx.flow === 'saving'}
+    {#if tx.transfer}
+      <Actions {desk}>
+        {@render apart()}
+        {#if tx.flow !== 'saving'}{@render ignore()}{/if}
+      </Actions>
+    {:else if tx.main_income || tx.flow === 'saving'}
       <div class="en-pad"></div>
     {:else}
       <Actions {desk}>
