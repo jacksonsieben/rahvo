@@ -25,7 +25,10 @@ alternativas com `?alt=b` ou `?alt=c` na mesma tela, e
   of its decision; a yellow badge says which. Without it, alternative A, what
   spec 05 assumes.
 - `compare.html?d=4&lang=pt` shows the alternatives of decision 4 side by side,
-  at phone size.
+  at phone size. It needs no other file: it carries the screen and builds each
+  frame itself, so it works in a viewer that serves only that page.
+- On the desktop, the side panel opens only when something is chosen; with
+  nothing chosen the column stays empty.
 - Every page is interactive: choose, save, undo, follow the links. Nothing is
   kept after a reload.
 

@@ -23,6 +23,9 @@
   <section><div class="mo-frames" id="frames"></div></section>
 </div>
 <script>
+@FRAME@
+</script>
+<script>
 (function () {
   var q = new URLSearchParams(location.search), lang = q.get("lang") === "pt" ? "pt" : "en", D = window.rahvoDecisions;
   var d = D.filter(function (x) { return x.id === q.get("d"); })[0] || D[0], L = "ABC";
@@ -32,10 +35,36 @@
   document.getElementById("other").innerHTML = D.filter(function (x) { return x.page; }).map(function (x) {
     return '<a href="compare.html?d=' + x.id + "&lang=" + lang + '"' + (x === d ? ' aria-current="page"' : "") + ">" + (/^\d+$/.test(x.id) ? x.id : "Form") + "</a>";
   }).join("") + '<a href="compare.html?d=' + d.id + "&lang=" + (lang === "pt" ? "en" : "pt") + '">' + (lang === "pt" ? "English" : "Português") + "</a>";
-  document.getElementById("frames").innerHTML = d.page ? d.alts.map(function (a, k) {
+  /* Each frame is built here with srcdoc, from the screen template this page
+   * carries: it needs no other file, so it works where only this file is
+   * served. A link inside a frame opens that screen in the same frame. */
+  var theme = /^(light|dark)$/.test(q.get("t") || "") ? "&t=" + q.get("t") : "";
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;"); }
+  function doc(href, query) {
+    var m = /^([a-z-]+\.html)(?:\?([^#]*))?/.exec(href), sc = m && window.RAHVO_SCREENS[m[1]];
+    if (!sc) return null;
+    var own = new URLSearchParams(m[2] || ""), base = new URLSearchParams(query);
+    own.forEach(function (v, k) { base.set(k, v); });
+    if (!own.get("alt")) base.set("alt", new URLSearchParams(query).get("alt") || "a");
+    base.set("embed", "1");
+    return window.RAHVO_FRAME.replace("@Q@", function () { return "?" + base.toString(); })
+      .replace(/@PAGE@/g, sc[0]).replace(/@VIEW@/g, sc[1]).replace(/@START@/g, sc[2]).replace(/@TITLE@/g, esc(sc[3]));
+  }
+  var box = document.getElementById("frames");
+  box.innerHTML = d.page ? d.alts.map(function (a, k) {
     var src = d.page + "?alt=" + L[k].toLowerCase() + "&lang=" + lang;
-    return '<figure><iframe src="' + src + '" title="' + L[k] + ": " + a[0] + '" loading="lazy"></iframe><figcaption><b>' + L[k] + " · " + a[0] + "</b>" + a[1] + ' <a href="' + src + '">Open</a></figcaption></figure>';
+    return '<figure><iframe data-src="' + src + theme + '" title="' + esc(L[k] + ": " + a[0]) + '"></iframe><figcaption><b>' + L[k] + " · " + esc(a[0]) + "</b>" + esc(a[1]) + "</figcaption></figure>";
   }).join("") : "<p>No screen changes for this one. See the README.</p>";
+  var frames = [].slice.call(box.querySelectorAll("iframe"));
+  frames.forEach(function (f) {
+    var s = f.getAttribute("data-src");
+    f.srcdoc = doc(s, s.split("?")[1]);
+  });
+  window.addEventListener("message", function (e) {
+    var go = e.data && e.data.rahvoGo, f = frames.filter(function (x) { return x.contentWindow === e.source; })[0];
+    var html = go && f && doc(go, String(e.data.q || "").replace(/^\?/, ""));
+    if (html) f.srcdoc = html;
+  });
 })();
 </script>
 </body>

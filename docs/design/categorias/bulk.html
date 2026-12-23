@@ -2795,20 +2795,13 @@ body[data-view="accounts"] .sheet__panel { border: 1px solid var(--line); }
   /* --------------------------------------------------------------- draw */
   var PANELS = { tx: txDetail, pick: picker, offer: offer, split: splitter, "new-tx": txForm, cat: catForm, "cat-new": catForm, merge: mergeForm, remove: removeForm, "delete": deleteForm, defaults: defaultsForm, rule: ruleForm, group: groupForm, item: itemForm };
   var MAIN = { transactions: transactionsHTML, categories: categoriesHTML, rules: rulesHTML, review: reviewHTML, plan: planHTML, unplanned: unplannedHTML };
-  function idle() {
-    var say = { transactions: t("Choose a transaction to see its category, and why it has it.", "Escolha uma transação para ver a categoria, e por que ela tem essa."),
-      categories: t("Choose a category to rename, move, merge or archive it.", "Escolha uma categoria para renomear, mover, juntar ou arquivar."),
-      rules: t("Choose a rule to change it. Before it saves, you see what it changes in the past.", "Escolha uma regra para mudar. Antes de salvar, você vê o que ela muda no passado."),
-      review: t("Choose a group to answer it.", "Escolha um grupo para responder."), plan: t("Choose an item to change the categories it covers.", "Escolha um item para mudar as categorias que ele cobre."),
-      unplanned: t("Each line opens its transactions.", "Cada linha abre as transações.") }[view];
-    if (view === "transactions") return '<p class="overline">' + t("Uncategorised", "Sem categoria") + '</p><p class="mo-detail__fig">' + uncategorised() + '</p><p class="mo-detail__why" style="margin:0">' + say + "</p>";
-    return '<p class="small muted">' + say + "</p>";
-  }
   function box() { return beside() ? aside : sheet.querySelector(".mo-sheet-body"); }
   function draw(focus) {
     var open = !!ui.mode && !beside();
     main.innerHTML = MAIN[view]();
-    aside.innerHTML = !beside() ? "" : ui.mode ? PANELS[ui.mode]() : '<div class="en-pad">' + idle() + "</div>";
+    /* Nothing chosen: no side panel on the desktop, the column stays empty. */
+    aside.innerHTML = beside() && ui.mode ? PANELS[ui.mode]() : "";
+    aside.hidden = !aside.innerHTML;
     sheet.querySelector(".mo-sheet-body").innerHTML = open ? PANELS[ui.mode]() : "";
     sheet.classList.toggle("is-open", open);
     document.documentElement.classList.toggle("en-open", open);
@@ -3040,11 +3033,13 @@ body[data-view="accounts"] .sheet__panel { border: 1px solid var(--line); }
     var b = document.createElement("button");
     b.type = "button"; b.textContent = t("EN → PT", "PT → EN"); b.title = t("Ver em português", "See it in English");
     b.addEventListener("click", E.switchLang);
-    document.querySelector(".mock").appendChild(b);
+    var bar = document.querySelector(".mock");
+    if (!bar) return; /* ?embed: a frame of compare.html, no mock bar */
+    bar.appendChild(b);
     if (ALT !== "a" || document.body.dataset.alts) {
       var s = document.createElement("span");
       s.className = "ca-alt"; s.textContent = t("Alternative ", "Alternativa ") + ALT.toUpperCase();
-      document.querySelector(".mock").appendChild(s);
+      bar.appendChild(s);
     }
   }
 

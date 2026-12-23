@@ -9,6 +9,12 @@ The screens are all the same page with another <body data-view data-start>:
 they are listed in PAGES and made from TEMPLATE. index.html and compare.html
 are pages of their own, in this folder.
 
+compare.html loads no other file either: it carries the screen template, built
+like the screens, and fills each frame with srcdoc, so it works where only that
+one file is served (a design viewer). In a srcdoc frame location.search is
+empty, so the template reads its query from window.RAHVO_Q, which the frame's
+first script sets.
+
 The pages use the approved shell (../shell/assets/), the month's and the entry
 form's stylesheets and data (../month/assets/, ../entry/assets/), and their
 own (assets/cat.css, assets/data.js, assets/cat.js, assets/decisions.js).
@@ -17,6 +23,7 @@ own (assets/cat.css, assets/data.js, assets/cat.js, assets/decisions.js).
 
 Edit the sources here, then run this and commit both.
 """
+import json
 import pathlib
 import re
 import sys
@@ -107,7 +114,7 @@ def js(m):
     return "<script>/* %s */\n%s</script>" % (m.group(1), text(m.group(1)).replace("</script", "<\\/script"))
 
 
-def inline(name, html):
+def inlined(name, html):
     html = re.sub(r'<link rel="stylesheet" href="([^"]+\.css)">', css, html)
     html = re.sub(r'<script src="([^"]+\.js)"></script>', js, html)
     html = html.replace("<!DOCTYPE html>\n", "<!DOCTYPE html>\n" + NOTE, 1)
@@ -115,6 +122,39 @@ def inline(name, html):
     left = re.findall(r'(?:href|src)="(?!data:|https?:|#)[^"]*\.(?:css|js|png|webp|svg|jpe?g|woff2?)"', html)
     if left:
         sys.exit("%s still references %s" % (name, left))
+    return html
+
+
+def frame_template():
+    """The screen template for compare.html's srcdoc frames, as a JS literal.
+
+    @Q@, @PAGE@, @VIEW@, @START@ and @TITLE@ are filled in by compare.html."""
+    html = TEMPLATE.format(title="@TITLE@", page="@PAGE@", view="@VIEW@", start="@START@", alts=' data-alts="1"')
+    html = html.replace("<head>\n", "<head>\n<script>window.RAHVO_Q = \"@Q@\";</script>\n<script>/* frame.js */\n%s</script>\n" % FRAME_JS, 1)
+    html = inlined("frame", html).replace(NOTE, "")
+    n = html.count("new URLSearchParams(location.search)")
+    if n < 5:
+        sys.exit("frame: expected the pages to read new URLSearchParams(location.search), found %d" % n)
+    html = html.replace("new URLSearchParams(location.search)", "new URLSearchParams(window.RAHVO_Q || location.search)")
+    html = html.replace(".test(location.search)", ".test(window.RAHVO_Q || location.search)")
+    return json.dumps(html).replace("</", "<\\/").replace("<!--", "<\\!--")
+
+
+# Inside a compare frame: a link to another screen opens it in the same frame
+# (the parent builds it), since the sibling file may not be served; a link
+# to another design folder does nothing there.
+FRAME_JS = """(function () {
+  window.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("a[href]");
+    if (!a || /^(https?:|#)/.test(a.getAttribute("href"))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (/^[a-z-]+\\.html(\\?|#|$)/.test(a.getAttribute("href"))) parent.postMessage({ rahvoGo: a.getAttribute("href"), q: window.RAHVO_Q }, "*");
+  }, true);
+})();"""
+
+
+def write(name, html):
     (OUT / name).write_text(html, encoding="utf-8")
     print("%-20s %7d bytes" % (name, len(html)))
 
@@ -122,6 +162,10 @@ def inline(name, html):
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     for name, page, view, start, title, alts in PAGES:
-        inline(name, TEMPLATE.format(title=title, page=page, view=view, start=start, alts=' data-alts="1"' if alts else ""))
+        write(name, inlined(name, TEMPLATE.format(title=title, page=page, view=view, start=start, alts=' data-alts="1"' if alts else "")))
+    screens = json.dumps({name: [page, view, start, title] for name, page, view, start, title, _ in PAGES})
     for page in sorted(SRC.glob("*.html")):
-        inline(page.name, page.read_text(encoding="utf-8"))
+        html = page.read_text(encoding="utf-8")
+        if "@FRAME@" in html:
+            html = html.replace("@FRAME@", "window.RAHVO_FRAME = %s;\nwindow.RAHVO_SCREENS = %s;" % (frame_template(), screens))
+        write(page.name, inlined(page.name, html))
