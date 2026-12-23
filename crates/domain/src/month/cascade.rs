@@ -6,7 +6,7 @@ use chrono::NaiveDate;
 use uuid::Uuid;
 
 use super::period::Period;
-use super::plan::PlanItemType;
+use super::plan::{self, PlanItemType};
 use super::{Ledger, Tx};
 use crate::flow::Flow;
 
@@ -176,7 +176,10 @@ impl Ledger {
         let plan = item.in_period(period)?;
         let planned = plan.amount_minor;
         let actual: i64 = -payments.iter().map(|tx| tx.amount_minor).sum::<i64>();
-        let due_on = plan.due_on(period);
+        let due_on = plan.due_on(period).or_else(|| match item.kind {
+            PlanItemType::Fixed => self.usual_due_on(item.id, period),
+            _ => None,
+        });
         let closed = period.is_closed();
         let paid = !payments.is_empty();
         let skipped = self
@@ -219,6 +222,17 @@ impl Ledger {
             payments: payments.iter().map(|tx| tx.id).collect(),
             last_payment_on: payments.last().map(|tx| tx.booked_on),
         })
+    }
+
+    /// For an item with no due day in its plan: its usual day in `period`, from
+    /// what was paid on it before the period (spec 04, "Fixed item missing").
+    fn usual_due_on(&self, item: Uuid, period: &Period) -> Option<NaiveDate> {
+        let paid_on = self
+            .booked_by(self.today)
+            .filter(|tx| tx.plan_item == Some(item) && tx.booked_on < period.start)
+            .filter(|tx| tx.amount_minor < 0 && !matches!(tx.flow, Flow::Transfer | Flow::Ignored))
+            .map(|tx| tx.booked_on);
+        plan::usual_day(paid_on).map(|day| plan::due_in(period, day))
     }
 }
 
@@ -340,6 +354,71 @@ mod tests {
         let insurance = item(&month, "Home insurance");
         assert_eq!(insurance.status, ItemStatus::Missing);
         assert_eq!(insurance.counted_minor, 12_000);
+    }
+
+    fn undated(ledger: &mut Ledger, name: &str) {
+        let item = ledger
+            .plan
+            .iter_mut()
+            .find(|item| item.id == item_id(name))
+            .unwrap();
+        item.versions[0].due_day = None;
+    }
+
+    #[test]
+    fn a_fixed_item_without_a_due_day_is_due_on_its_usual_day() {
+        let mut ledger = normal();
+        undated(&mut ledger, "Home insurance");
+        // Paid on 22 Nov only: one month is not enough to know.
+        assert_eq!(item(&december(&ledger), "Home insurance").due_on, None);
+        ledger
+            .txs
+            .push(linked("Home insurance", "2026-10-21", 12_000));
+        ledger.today = d("2026-12-21");
+        let month = december(&ledger);
+        let insurance = item(&month, "Home insurance");
+        // The median of 21 Oct and 22 Nov.
+        assert_eq!(insurance.due_on, Some(d("2026-12-21")));
+        assert_eq!(insurance.status, ItemStatus::Due);
+        ledger.today = d("2026-12-22");
+        let month = december(&ledger);
+        let insurance = item(&month, "Home insurance");
+        assert_eq!(insurance.status, ItemStatus::Missing);
+        assert_eq!(insurance.counted_minor, 12_000);
+    }
+
+    #[test]
+    fn the_usual_day_counts_only_payments_before_the_period() {
+        let mut ledger = normal();
+        undated(&mut ledger, "Phone");
+        // Paid on 5 Nov and 5 Dec: December's own payment does not count.
+        assert_eq!(item(&december(&ledger), "Phone").due_on, None);
+        // Transfers, ignored transactions and refunds are not payments.
+        for flow in [Flow::Transfer, Flow::Ignored] {
+            let mut moved = linked("Phone", "2026-10-05", 2_500);
+            moved.flow = flow;
+            ledger.txs.push(moved);
+        }
+        ledger.txs.push(linked("Phone", "2026-09-05", -2_500));
+        assert_eq!(item(&december(&ledger), "Phone").due_on, None);
+        ledger.txs.push(linked("Phone", "2026-10-06", 2_500));
+        assert_eq!(
+            item(&december(&ledger), "Phone").due_on,
+            Some(d("2026-12-05"))
+        );
+    }
+
+    #[test]
+    fn a_due_day_in_the_plan_wins_over_the_usual_day() {
+        let mut ledger = normal();
+        ledger
+            .txs
+            .push(linked("Home insurance", "2026-10-10", 12_000));
+        ledger
+            .txs
+            .push(linked("Home insurance", "2026-09-10", 12_000));
+        let insurance = item(&december(&ledger), "Home insurance").clone();
+        assert_eq!(insurance.due_on, Some(d("2026-12-22")));
     }
 
     #[test]

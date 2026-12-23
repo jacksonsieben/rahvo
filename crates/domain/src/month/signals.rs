@@ -82,7 +82,7 @@ impl Month {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::month::testing::{d, expense, normal, over};
+    use crate::month::testing::{d, expense, item_id, linked, normal, over};
 
     /// Four calendar months of `spent` on the 10th, then December.
     fn history(spent: [i64; 4], december: i64) -> Ledger {
@@ -155,6 +155,29 @@ mod tests {
         assert_eq!(names(&ledger), [Vec::<String>::new(), vec![]]);
         ledger.today = d("2026-12-23");
         assert_eq!(names(&ledger), [vec![], vec!["Home insurance".to_owned()]]);
+    }
+
+    #[test]
+    fn a_fixed_item_without_a_due_day_is_missing_after_its_usual_day() {
+        let mut ledger = normal();
+        let insurance = ledger
+            .plan
+            .iter_mut()
+            .find(|item| item.id == item_id("Home insurance"))
+            .unwrap();
+        insurance.versions[0].due_day = None;
+        ledger.today = d("2026-12-23");
+        let missing = |ledger: &Ledger| -> Vec<String> {
+            let months = ledger.months();
+            let open = months.last().unwrap();
+            open.missing().map(|item| item.name.clone()).collect()
+        };
+        // Paid once before, on 22 Nov: no usual day yet.
+        assert_eq!(missing(&ledger), Vec::<String>::new());
+        ledger
+            .txs
+            .push(linked("Home insurance", "2026-10-22", 12_000));
+        assert_eq!(missing(&ledger), ["Home insurance"]);
     }
 
     #[test]
