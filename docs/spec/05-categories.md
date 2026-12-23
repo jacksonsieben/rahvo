@@ -14,24 +14,35 @@ one of the ways a transaction finds its plan item. They are **interpretation**:
 every category on a transaction can be changed, undone or recomputed, and the
 record never moves (principles 1–3).
 
-Decisions this spec leaves to the operator are listed in
-[Open decisions](#open-decisions); the text below follows the option each one
-assumes, marked *Assumed* where it matters.
+Decisions already taken are listed in [Decided](#decided); those still open
+are in [Open decisions](#open-decisions), and the text below follows the option
+each one assumes, marked *Assumed* where it matters.
 
 ## What a category is
 
-A **category** is a label the user owns, with a stable id.
+A **category** is a label with a stable id. There are two sorts
+([Built-in and own categories](#built-in-and-own-categories)):
+
+- **Built-in** categories, defined by Rahvo, the same for every user, which the
+  user cannot rename, move or remove;
+- the user's **own** categories, which they create and manage.
+
+Both behave the same way on a transaction. An own category has:
 
 | Field | Notes |
 |---|---|
 | `id` | Stable. Renaming, moving or recolouring a category rewrites nothing: assignments point at the id |
 | `user_id` | Like every row (principle 8) |
-| `name` | User-editable. Unique among the user's categories with the same parent |
-| `kind` | `expense` · `income`. Decides which transactions it can label ([Which transactions](#which-transactions-get-a-category)) |
-| `parent_id` | Null for a top-level category; otherwise a top-level category of the same `kind`. One level only (spec 01) |
+| `name` | User-editable. Unique among the user's categories with the same parent, and different from the built-in names in the user's language |
+| `kind` | `expense` · `income`, always one of the two (decided). Decides which transactions it can label ([Which transactions](#which-transactions-get-a-category)) |
+| `parent_id` | Null for a top-level category; otherwise a top-level category, built-in or own, of the same `kind`. One level only (spec 01) |
 | `icon`, `color` | Display only |
 | `archived_at` | Set when archived ([Archiving and merging](#archiving-and-merging)) |
-| `default_key` | Set on categories created from the default list (e.g. `groceries`), null on the user's own. Lets the app show the default's name in the user's language until it is renamed |
+
+A built-in category has a stable `key` (e.g. `groceries`) instead of a uuid, a
+`kind`, an optional parent key, an icon, and a name per language. It lives in
+code (`rahvo-domain`), not in a table, so it needs no `user_id` and is the same
+on every instance.
 
 **Uncategorised** is not a category: it is the absence of an assignment. It
 shows as its own bucket wherever totals are grouped by category, and it is what
@@ -39,7 +50,7 @@ a suggestion below the threshold leaves behind.
 
 ### Hierarchy: one level
 
-*Assumed* (spec 01 already says so): a top-level category may have children,
+Decided (and spec 01 already says so): a top-level category may have children,
 children have none.
 
 - A transaction may be assigned to a parent or to a child. A parent's total is
@@ -49,14 +60,16 @@ children have none.
   totals are derived (principle 3), so every past month regroups at once.
 - A parent cannot become a child while it has children.
 
-### Default categories
+### Built-in and own categories
 
-At sign-up every user gets a small default set, created as their own rows (so
-the user may rename, recolour, archive or move any of them; there is no shared
-"system" category that crosses users).
+Decided: Rahvo ships a **fixed set of built-in categories**, and each user may
+add their own beside them. A fixed set means the category Rahvo suggests, or
+puts on automatically, is one the user knows and that means the same thing for
+everyone, so saying "yes, that is right" is easy; it also lets the bank's
+merchant codes map to a category that always exists.
 
-*Assumed* list, kept short on purpose (named in the user's language, `en` and
-`pt-BR` at first):
+The built-in list (named in the user's language, `en` and `pt-BR` at first; the
+exact list is fixed in the implementation PR):
 
 | Kind | Top level | Children |
 |---|---|---|
@@ -73,11 +86,24 @@ the user may rename, recolour, archive or move any of them; there is no shared
 | income | Salary | |
 | income | Other income | Refunds from the state · Interest · Sales |
 
-Transfers and savings have **no** category (they are flows, see below), so the
-list has no "Transfer" or "Savings" entry.
+Transfers and savings have **no** category (they are flows, see below; decided),
+so the list has no "Transfer" or "Savings" entry.
 
-New defaults added in a later version are **not** pushed into existing users'
-sets; a user can add them from "Add a default category".
+What the user can and cannot do with them (*Assumed*, see open decisions A–C):
+
+- **Cannot** rename, move, merge away or delete a built-in category. Its name
+  follows the app's language.
+- **Can hide** one they never use: it leaves the pickers and the categories
+  screen's main list, and still shows wherever it was used. Unhiding brings it
+  back.
+- **Can add own children** under a built-in parent (e.g. "Pets" under a
+  built-in top level, or "Gym" under Health), and own top-level categories.
+- **Can merge an own category into a built-in one**, not the other way round.
+
+The built-in list only grows: a later version may **add** a built-in category
+(it appears for every user), never removes or re-keys one. One that turns out
+wrong is **retired**: hidden for everyone, still shown where used, no longer
+suggested.
 
 ## Which transactions get a category
 
@@ -122,7 +148,7 @@ The assignment is an interpretation row, like a flow:
 | Field | Notes |
 |---|---|
 | `transaction_id` | One row per transaction at most |
-| `category_id` | |
+| `category` | An own category's id or a built-in category's key (exactly one) |
 | `source` | `user` · `rule` · `suggestion` (spec 01) |
 | `rule_id` | When `source = rule` |
 | `confidence` | When `source = suggestion` |
@@ -130,14 +156,13 @@ The assignment is an interpretation row, like a flow:
 
 Precedence follows spec 01: **user > rule > suggestion**. A rule never
 overwrites a `user` category; a suggestion never overwrites either. A
-suggestion counts only when its confidence is at or above the auto-accept
-threshold (*Assumed* **0.85**, as for transfers); below it, it is shown and the
-transaction counts as uncategorised.
+suggestion counts only when it is **auto-accepted** ([Auto-accept](#auto-accept));
+otherwise it is shown and the transaction counts as uncategorised.
 
 ## Categorising by hand
 
 - **One transaction.** From the transaction list or its detail: tap the
-  category, pick one (only categories of the right kind, archived ones hidden).
+  category, pick one (only categories of the right kind; archived and hidden ones left out).
   Stored as `source = user`. Choosing "Uncategorised" stores nothing and removes
   the user row, which lets rules and suggestions apply again.
 - **Several at once.** Select transactions, pick a category: one `user` row
@@ -182,7 +207,7 @@ Spec 01 already decides the mechanism: every annotation a rule produced carries
 its `rule_id`; editing or deleting the rule removes them and re-runs it. What
 that means for the past:
 
-- *Assumed:* **the whole history is recomputed**, as for transfers. A rule says
+- Decided: **the whole history is recomputed**, as for transfers. A rule says
   what a kind of transaction *is*, not what it was from a date on; the result
   must not depend on when the rule was written. `user` rows are never touched.
 - Before saving a new, edited or deleted rule, the app shows **what it would
@@ -194,10 +219,9 @@ that means for the past:
   category feeds a plan item ([Plan items](#categories-and-plan-items)); the
   preview then names the periods whose result changes and, where the
   carry-over choice was "all", what that does to the periods after.
-- **No "from now on".** *Assumed:* rules carry no start date. When a merchant
+- **No "from now on"** (decided). Rules carry no start date. When a merchant
   changes what it sells, the user adds a narrower rule (amount, description) or
-  fixes the past ones by hand. Open decision 4 offers an optional
-  `applies_from` date instead.
+  fixes the past ones by hand.
 
 ### Recompute
 
@@ -229,20 +253,22 @@ the suggester:
 
 | Signal | Weight | Notes |
 |---|---|---|
-| **Same counterparty IBAN**, your past choice | 0.70 | The category the user (or a rule) gave the most recent transactions with this IBAN, if they agree |
+| **Same counterparty IBAN**, your past choice | 0.70 | The category the user (or one of their rules) gave the most recent transactions with this IBAN, if they agree |
 | **Same counterparty name**, your past choice | 0.60 | Name normalised (case, accents, legal suffixes such as Lda, S.A., GmbH) |
 | **Similar description**, your past choice | 0.40 | Description with digits, dates and references stripped, equal to a past one |
 | **Agreement** | +0.20 | The last 3 or more such transactions all have the same category |
 | **Disagreement** | −0.30 | Past choices for this counterparty differ |
-| **Merchant category code** | 0.50 | When the bank reports an MCC in `raw`, mapped to a default category by a table in code. Only when that default category still exists (not archived, not merged away) |
-| **Built-in merchant list** | 0.40 | A small public list of common merchant names per country, mapped to default categories (open decision 6) |
+| **Merchant category code** | 0.50 | When the bank reports an MCC in `raw`, mapped to a built-in category by a table in code (never to an own category). Not when that built-in category is retired |
+| **Built-in merchant list** | 0.40 | A small public list of common merchant names per country, mapped to built-in categories (open decision 6) |
 
 What it means in practice:
 
-- A new supermarket debit whose IBAN the user already labelled Groceries three
-  times: 0.70 + 0.20 = **0.90**, auto-accepted, marked "Groceries · auto".
+- A new supermarket debit whose IBAN the user already labelled Groceries by
+  hand three times: 0.70 + 0.20 = **0.90**, and the user confirmed the same
+  IBAN before: auto-accepted, marked "Groceries · auto".
 - A first-ever payment at a café that reports MCC 5814: **0.50**, suggested,
-  not counted.
+  not counted. Even with a higher score it would not be auto-accepted: the user
+  never confirmed anything similar.
 - A counterparty the user labelled Groceries once and Shopping once: 0.60 −
   0.30 = **0.30**, below 0.50: nothing is suggested.
 
@@ -252,6 +278,22 @@ answer is a `user` row plus the checked rule offer above.
 
 Past choices by **suggestions** never feed the suggester, only `user` and `rule`
 rows, so it cannot reinforce its own guesses.
+
+### Auto-accept
+
+Decided: a suggestion is **auto-accepted only when both** hold:
+
+1. its confidence is at or above **0.85**; and
+2. the user has **confirmed this category on a similar transaction** before: a
+   `user` assignment of the same category on a transaction with the same
+   counterparty IBAN, or failing that the same normalised counterparty name, or
+   failing that the same stripped description. Answering "Yes" to a suggestion
+   counts; a rule's row or another suggestion does not (open decision D).
+
+So the merchant code or a merchant list alone never puts a category on
+automatically; they only make a question. An auto-accepted category is marked
+"auto" on the transaction and the user can **always** change it with one tap:
+the change is a `user` row, which nothing overwrites afterwards.
 
 ### Where suggestions are asked
 
@@ -288,18 +330,23 @@ how the category part works.
   category, which is where "what should I plan for?" gets answered.
 
 The reverse, a plan item setting the category of the transactions linked to it,
-is open decision 7.
+is not done (decided): linking a transaction to a plan item leaves its category
+alone.
 
 ## Archiving and merging
 
 Principle 2: nothing the user said is lost.
 
-- **Archive** (*Assumed* the only way a category with history goes away): the
+These apply to **own** categories. A built-in category is never archived,
+merged away or deleted; the user can only hide it
+([Built-in and own categories](#built-in-and-own-categories)).
+
+- **Archive** (decided: with merge, the only way a category with history goes away): the
   category leaves the pickers and new rules, keeps its assignments, and still
   shows in the months that have it, marked archived. Rules that set it keep
   working until edited; the rules screen flags them. Unarchiving brings it back
   as it was.
-- **Merge** into another category of the same kind: every assignment, rule
+- **Merge** into another category of the same kind, own or built-in: every assignment, rule
   action and plan-item coverage pointing at it moves to the target, then it is
   archived with a pointer to where it went. The preview says how many
   transactions and rules move. A merge is a user action stored as such, so it
@@ -307,7 +354,7 @@ Principle 2: nothing the user said is lost.
 - **Delete** is allowed only for a category nothing has ever pointed at (no
   assignment, rule, or plan item), which is how creating one by mistake is
   undone. The same rule as for plan items ([01](01-domain.md)).
-- Archiving a parent archives its children; merging a parent asks whether its
+- Archiving an own parent archives its own children; merging a parent asks whether its
   children move under the target or become children of the target's parent
   level (top-level).
 
@@ -335,9 +382,10 @@ Categories have no currency; a transaction keeps its account's (spec 01).
   "auto" or "rule" when not chosen by the user). Tap to change. The detail
   says why it has that category ("Rule: Pingo Doce → Groceries", "Suggested:
   same IBAN as 3 earlier payments").
-- **Categories screen** (in settings): the tree, by kind, with each category's
-  count of transactions and rules; add, rename, recolour, move, archive, merge,
-  add a default.
+- **Categories screen** (in settings): the tree, by kind, built-in and own
+  together (own ones marked), with each category's count of transactions and
+  rules. Own categories: add, rename, recolour, move, archive, merge. Built-in
+  ones: hide, unhide, add an own child.
 - **Filters:** the transaction list filters by category (a parent includes its
   children) and by Uncategorised.
 - Every category total opens the transactions behind it (VISION: every number
@@ -352,19 +400,20 @@ Bodies typed in `api-types`, errors as `{"error": {"code", "message"}}`.
 
 | Method and path | What |
 |---|---|
-| `GET /api/categories` | The tree, archived ones included with `archived_at` |
-| `POST /api/categories` | Create (name, kind, parent, icon, colour), or from a `default_key` |
-| `PATCH /api/categories/{id}` | Rename, recolour, move |
-| `POST /api/categories/{id}/archive`, `/unarchive` | |
-| `POST /api/categories/{id}/merge` | Body: target id. Returns what moved |
-| `DELETE /api/categories/{id}` | Only when nothing ever pointed at it (`category_in_use` otherwise) |
-| `PUT /api/transactions/{id}/category` | Body: category id, or null to clear the `user` row. Optional `rule` to create with it |
+| `GET /api/categories` | The tree: built-in ones (by key, named in the user's language, with `hidden`) and own ones (archived included, with `archived_at`) |
+| `POST /api/categories` | Create an own category (name, kind, parent id or built-in key, icon, colour) |
+| `PATCH /api/categories/{id}` | Own only: rename, recolour, move (`category_built_in` for a built-in key) |
+| `POST /api/categories/{id}/archive`, `/unarchive` | Own only |
+| `POST /api/categories/{key}/hide`, `/unhide` | Built-in only |
+| `POST /api/categories/{id}/merge` | Own only. Body: target id or built-in key. Returns what moved |
+| `DELETE /api/categories/{id}` | Own only, and only when nothing ever pointed at it (`category_in_use` otherwise) |
+| `PUT /api/transactions/{id}/category` | Body: own category id or built-in key, or null to clear the `user` row. Optional `rule` to create with it |
 | `POST /api/transactions/category` | Bulk: ids and category |
 | `POST /api/rules/preview` | What a rule change would do (counts, closed periods, month effect); nothing stored |
 
 ## Examples
 
-Categories from the default list. Accounts as in [03](03-transfers.md):
+Categories from the built-in list. Accounts as in [03](03-transfers.md):
 **BPI** (EUR), **Wise EUR**, **Wise BRL**, **Wise Jar** (savings).
 
 ### 1. A new merchant, then a rule
@@ -393,13 +442,15 @@ Categories from the default list. Accounts as in [03](03-transfers.md):
 - The preview: "31 transactions change from Transport to Eating out, 24 of them
   in closed months. Food 200 covers Eating out: October and November go over
   their envelope; the carry-over into December changes by −64.20."
-- The user can save (whole history), or tick "only from 1 December" if
-  `applies_from` exists (open decision 4), or cancel.
+- The user can save (the whole history changes) or cancel. There is no "only
+  from 1 December"; to keep October and November as Transport, the user fixes
+  those by hand.
 
 ### 4. Across currencies
 
 - Wise BRL −86.00 BRL at a Brazilian supermarket the user labelled Groceries
-  before (same IBAN): suggested at 0.90, auto-accepted.
+  by hand before (same IBAN): suggested at 0.90 with a confirmed similar
+  transaction, auto-accepted.
 - The December Groceries total in the main income's currency (EUR) shows the
   EUR spending, and "+1 transaction in BRL not included" until reference rates
   exist.
@@ -409,44 +460,51 @@ Categories from the default list. Accounts as in [03](03-transfers.md):
 - BPI −150 to Wise Jar: flow `saving`, no category. Analytics show it under
   "Kept: Wise Jar", not under any category.
 
+## Decided
+
+Answered by the operator on the spec's PR.
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Hierarchy | **One level**: parent and children |
+| 2 | Default set | **Fixed built-in categories made by Rahvo, plus the user's own** ([Built-in and own categories](#built-in-and-own-categories)) |
+| 3 | Kind on the category | **Always `expense` or `income`**; no kind-free categories |
+| 4 | History when a rule changes | **Recompute the whole history**, with a preview naming closed periods and the carry-over effect; no `applies_from` |
+| 5 | Auto-accept | **At 0.85 and only when the user confirmed the category on a similar transaction**; always changeable by the user ([Auto-accept](#auto-accept)) |
+| 7 | Plan item sets the category | **No** |
+| 8 | One category in several plan items | **No**, at most one per period |
+| 9 | Split transactions | **Not for now**: one category per transaction. To revisit later |
+| 10 | Uncategorised in the review queue | **Yes**, grouped by counterparty, in the same queue as transfers |
+| 11 | Categories on transfers and savings | **None** |
+| 12 | Removing a category with history | **Archive or merge only**; delete only when nothing ever pointed at it |
+
 ## Open decisions
 
 For the operator to choose. Each has the option this spec assumes in bold; the
 spec changes if another is chosen.
 
-1. **Hierarchy.** **One level** (parent and children, as spec 01 says) — or
-   flat categories with free tags, or unlimited depth.
-2. **Default set.** **A short default list created per user at sign-up** (the
-   table above) — or start empty, or let the user pick from a list at onboarding.
-3. **Kind on the category.** **Each category is `expense` or `income`**, and the
-   picker shows only the right kind — or kind-free categories usable on both.
-4. **History when a rule changes.** **Recompute the whole history, with a
-   preview that names closed periods and the carry-over effect**; no
-   `applies_from` — or offer an optional `applies_from` date on rules ("from now
-   on") — or never let a rule change touch closed periods (they freeze at
-   close).
-5. **Suggestions auto-accepted.** **Yes, at 0.85 like transfers**, marked
-   "auto", one tap to undo — or never auto-accept categories (always asked), or
-   a different threshold.
-6. **Built-in merchant list.** **No built-in list at first**; suggestions come
-   from the user's own history and the bank's MCC — or ship a small public list
-   per country (PT, BR…), maintained in the repository.
-7. **Plan item sets the category.** **No**: linking a transaction to a plan
-   item leaves its category alone — or a plan item may name a default category,
-   given (as a `rule`-like row) to the transactions linked to it with none.
-8. **One category covered by several plan items.** **Not allowed** (at most one
-   per period) — or allowed, with the transaction counted against the first
-   one in plan order.
-9. **Split transactions** (one supermarket receipt, Groceries and Home).
-   **Out of scope**: one category per transaction (spec 01) — or a split
-   annotation that divides one transaction's amount among categories, without
-   touching the record.
-10. **Uncategorised in the review queue.** **Yes, grouped by counterparty, in
-    the same queue as transfers** — or a separate screen, or not asked at all
-    (the user categorises from the list when they want).
-11. **Categories on transfers and savings.** **None counted**; savings are shown
-    by destination account — or allow a category on a saving (e.g. "Holiday
-    fund") for analytics.
-12. **Removing a category with history.** **Archive or merge only; delete only
-    when nothing ever pointed at it** — or allow delete, turning its
-    transactions uncategorised.
+6. **Built-in merchant list.** **No list at first**; a first payment at a
+   merchant gets a suggestion only from the bank's merchant category code (MCC),
+   when the bank sends one — or ship a small public list in the repository that
+   maps common merchant names per country (e.g. supermarkets, fuel stations,
+   ride apps in PT and BR) to built-in categories, so a first payment at a known
+   merchant is suggested even without an MCC. Either way it only makes a
+   question, never an automatic category (decision 5).
+
+New, from the answers above:
+
+- **A. Hiding built-in categories.** **The user can hide a built-in category**
+  they never use (out of the pickers, still shown where used) — or every
+  built-in category is always shown.
+- **B. Own categories under built-in ones.** **Allowed**: an own child under a
+  built-in parent (e.g. "Gym" under Health) — or own categories only at the top
+  level or under own parents.
+- **C. The built-in list.** **The table in
+  [Built-in and own categories](#built-in-and-own-categories)**, fixed in the
+  implementation PR — or another list. Since the user cannot rename built-in
+  ones, their names matter more now.
+- **D. What counts as "confirmed on a similar transaction".** **A `user`
+  assignment (a manual choice or a "Yes" to a suggestion) on a transaction with
+  the same counterparty IBAN, else the same normalised counterparty name, else
+  the same stripped description**; rows made by rules do not count — or rules
+  the user created count as confirmation too.
