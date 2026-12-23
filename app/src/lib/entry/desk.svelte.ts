@@ -4,6 +4,7 @@ import {
   type Account,
   type Api,
   type Change,
+  type Flow,
   type MonthItem,
   type PlanItem,
   type PlanItemVersion,
@@ -41,9 +42,11 @@ export type Mode =
   | 'edit-tx'
   | 'tx'
   | 'delete-tx'
+  | 'ignore-tx'
   | 'new-item'
   | 'edit-item'
   | 'delete-item'
+  | 'skip-item'
   | 'new-account';
 
 /** Where the focus goes when the panel changes. */
@@ -147,7 +150,7 @@ export class Desk {
   /** A fixed item still to come can be left out of this month. */
   get canSkip(): boolean {
     const now = this.monthItem;
-    return now?.type === 'fixed' && now.payments === 0;
+    return now?.type === 'fixed' && now.payments.length === 0;
   }
 
   async load(): Promise<void> {
@@ -227,7 +230,7 @@ export class Desk {
       this.item = itemDraft(this.planItem, this.start, this.currency);
     } else if (mode === 'delete-item' && this.planItem) {
       // Its payments would fall outside the plan: by default it ends after them.
-      const paid = (this.monthItem?.payments ?? 0) > 0;
+      const paid = (this.monthItem?.payments.length ?? 0) > 0;
       const later = itemState(this.planItem, this.start)?.now == null;
       this.item = { ...this.item, when: paid || later ? 'next' : 'now' };
     } else if (mode === 'new-account') {
@@ -316,6 +319,11 @@ export class Desk {
         if (!tx || tx.booked_on < this.start || tx.currency !== this.currency) return null;
         return { change: 'delete_transaction', id: tx.id };
       }
+      case 'ignore-tx': {
+        const tx = this.transaction;
+        if (!tx || tx.booked_on < this.start || tx.currency !== this.currency) return null;
+        return { change: 'set_flow', id: tx.id, flow: this.#flipped(tx) };
+      }
       case 'new-item':
       case 'edit-item': {
         if (this.item.when === 'next' || !parseMoney(this.item.amount, this.currency)) return null;
@@ -330,6 +338,12 @@ export class Desk {
         const old = this.planItem;
         if (!old || this.item.when === 'next') return null;
         return { change: 'set_plan_item_versions', id: old.id, versions: this.#ended(old) };
+      }
+      case 'skip-item': {
+        const now = this.monthItem;
+        if (!now) return null;
+        const change = now.status === 'skipped' ? 'unskip_plan_item' : 'skip_plan_item';
+        return { change, id: now.id, day: this.start };
       }
       default:
         return null;
@@ -452,17 +466,23 @@ export class Desk {
     this.#enter('tx', 'panel');
   }
 
+  /** What ignoring a transaction, or counting it again, makes it. */
+  #flipped(tx: Transaction): Flow {
+    if (tx.flow !== 'ignored') return 'ignored';
+    return tx.amount_minor > 0 ? 'income' : 'expense';
+  }
+
   /** Leaves one from the bank out of the month, or counts it again. */
   async toggleIgnored(): Promise<void> {
     const old = this.transaction;
     if (!old) return;
     const { id } = old;
     const ignore = old.flow !== 'ignored';
-    const flow = ignore ? 'ignored' : old.amount_minor > 0 ? 'income' : 'expense';
+    const flow = this.#flipped(old);
     if (!(await this.#run((api) => api.setFlow(id, flow)))) return;
     const back = old.flow;
     this.#say(t(ignore ? 'entry.ignored' : 'entry.counts_again'), (api) => api.setFlow(id, back));
-    this.focus = { on: 'panel' };
+    this.#enter('tx', 'panel');
   }
 
   async saveItem(): Promise<void> {

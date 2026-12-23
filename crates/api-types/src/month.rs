@@ -220,8 +220,8 @@ pub struct MonthItem {
     pub due_on: Option<NaiveDate>,
     #[ts(type = "string | null")]
     pub last_payment_on: Option<NaiveDate>,
-    /// How many transactions are linked to it in this period.
-    pub payments: u32,
+    /// The transactions linked to it in this period, oldest first; refunds too.
+    pub payments: Vec<MonthTransaction>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -544,6 +544,28 @@ pub enum Change {
     SetPlanItemVersions {
         id: Uuid,
         versions: Vec<PlanItemVersion>,
+    },
+    /// What `PUT /api/transactions/{id}/flow` saves.
+    SetFlow {
+        id: Uuid,
+        flow: Flow,
+    },
+    /// What `PUT /api/transactions/{id}/plan-item` saves; null unlinks it.
+    LinkPlanItem {
+        id: Uuid,
+        plan_item_id: Option<Uuid>,
+    },
+    /// What `PUT /api/plan-items/{id}/skips/{day}` saves.
+    SkipPlanItem {
+        id: Uuid,
+        #[ts(type = "string")]
+        day: NaiveDate,
+    },
+    /// What `DELETE /api/plan-items/{id}/skips/{day}` saves.
+    UnskipPlanItem {
+        id: Uuid,
+        #[ts(type = "string")]
+        day: NaiveDate,
     },
 }
 

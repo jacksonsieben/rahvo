@@ -208,9 +208,12 @@ export class Api {
     await this.send('POST', '/api/main-income/declined', body);
   }
 
-  /** A period starts on `day`, whatever was detected. */
-  async setPeriodStart(today: string, day: string): Promise<void> {
-    const body: PeriodStartRequest = { replaces: null };
+  /**
+   * A period starts on `day`, whatever was detected. With `replaces`, it is that
+   * period's start that moves; without, a new period starts.
+   */
+  async setPeriodStart(today: string, day: string, replaces: string | null = null): Promise<void> {
+    const body: PeriodStartRequest = { replaces };
     await this.send('PUT', `/api/period-starts/${day}?today=${today}`, body);
   }
 

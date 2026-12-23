@@ -61,7 +61,12 @@ fn month(loaded: &Loaded, months: &[Month], index: usize) -> api::Month {
                 .per_day_minor(this.period.days_left(ledger.today)),
         ),
         income: transactions(&this.cascade.income),
-        items: this.cascade.items.iter().map(item).collect(),
+        items: this
+            .cascade
+            .items
+            .iter()
+            .map(|line| item(line, transactions(&line.payments)))
+            .collect(),
         other_saving: transactions(&this.cascade.other_saving),
         unplanned: transactions(&this.cascade.unplanned),
         signals: api::Signals {
@@ -160,7 +165,7 @@ fn cascade(cascade: &Cascade, per_day_minor: Option<i64>) -> api::Cascade {
     }
 }
 
-fn item(line: &ItemLine) -> api::MonthItem {
+fn item(line: &ItemLine, payments: Vec<api::MonthTransaction>) -> api::MonthItem {
     api::MonthItem {
         id: line.id,
         kind: kind_to_api(line.kind),
@@ -178,7 +183,7 @@ fn item(line: &ItemLine) -> api::MonthItem {
         },
         due_on: line.due_on,
         last_payment_on: line.last_payment_on,
-        payments: count(line.payments.len()),
+        payments,
     }
 }
 

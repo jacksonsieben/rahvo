@@ -599,11 +599,21 @@ async fn set_flow(
     PathParam(id): PathParam<Uuid>,
     JsonBody(body): JsonBody<api::FlowRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let flow = settable(body.flow)?;
     let mut db = state.pool.acquire().await?;
-    must_count(&mut db, user.id, id).await?;
-    say_flow(&mut db, user.id, id, flow).await?;
+    set_flow_of(&mut db, user.id, id, body.flow).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Says what a transaction is: `PUT /api/transactions/{id}/flow` and its preview.
+pub(crate) async fn set_flow_of(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+    flow: api::Flow,
+) -> Result<(), ApiError> {
+    let flow = settable(flow)?;
+    must_count(db, user_id, id).await?;
+    say_flow(db, user_id, id, flow).await
 }
 
 async fn say_flow(
@@ -632,20 +642,32 @@ async fn set_plan_item(
     JsonBody(body): JsonBody<api::PlanItemLinkRequest>,
 ) -> Result<StatusCode, ApiError> {
     let mut connection = state.pool.acquire().await?;
-    must_count(&mut connection, user.id, id).await?;
-    match body.plan_item_id {
-        Some(item) => link(&mut connection, user.id, id, item).await?,
+    link_to(&mut connection, user.id, id, body.plan_item_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Links a transaction to a plan item, or to none:
+/// `PUT /api/transactions/{id}/plan-item` and its preview.
+pub(crate) async fn link_to(
+    connection: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+    item: Option<Uuid>,
+) -> Result<(), ApiError> {
+    must_count(connection, user_id, id).await?;
+    match item {
+        Some(item) => link(connection, user_id, id, item).await?,
         None => {
             sqlx::query(
                 "DELETE FROM transaction_plan_items WHERE transaction_id = $1 AND user_id = $2",
             )
             .bind(id)
-            .bind(user.id)
-            .execute(&mut *connection)
+            .bind(user_id)
+            .execute(connection)
             .await?;
         }
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 async fn link(

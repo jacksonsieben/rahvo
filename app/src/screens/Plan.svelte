@@ -26,7 +26,7 @@
   let { api, desk, error, onRetry }: { api: Api; desk: Desk; error: unknown; onRetry: () => void } =
     $props();
 
-  const MODES: Mode[] = ['new-item', 'edit-item', 'delete-item'];
+  const MODES: Mode[] = ['new-item', 'edit-item', 'delete-item', 'skip-item'];
 
   const wide = new MediaQuery('(min-width: 1100px)');
   const month = $derived(desk.open);
@@ -59,7 +59,7 @@
       const over = (now?.over_minor ?? 0) > 0;
       return over ? mark('diamond', TINT.diamond) : mark(base, TINT[base]);
     }
-    if (now && now.payments > 0) return mark(base, TINT[base]);
+    if (now && now.payments.length > 0) return mark(base, TINT[base]);
     return now?.status === 'skipped' ? mark('bar', TINT.bar) : mark('ring', TINT[base]);
   }
 </script>

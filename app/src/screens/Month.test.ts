@@ -19,12 +19,19 @@ const ALEX: Me = {
 /** A server with one month to show per period asked for (`open` without one). */
 function server(months: Record<string, Month>, refuse?: { status: number; code: string }) {
   const writes: { method: string; path: string; body?: unknown }[] = [];
+  /** The changes the month was asked to try, without saving them. */
+  const previews: unknown[] = [];
   const state = { signedIn: true };
   const error = (status: number, code: string) =>
     Response.json({ error: { code, message: code } }, { status });
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost');
     const method = init?.method ?? 'GET';
+    if (url.pathname === '/api/month/preview') {
+      previews.push(init?.body ? JSON.parse(String(init.body)) : undefined);
+      const view = { today: TODAY, currency: 'EUR', month: months['open'] };
+      return Response.json({ before: view, after: view });
+    }
     if (method !== 'GET') {
       if (refuse) return error(refuse.status, refuse.code);
       const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
@@ -42,7 +49,7 @@ function server(months: Record<string, Month>, refuse?: { status: number; code: 
     }
     return error(404, 'not_found');
   });
-  return { api: new Api('', fetchFn), writes, state };
+  return { api: new Api('', fetchFn), writes, previews, state };
 }
 
 async function show(...args: Parameters<typeof server>) {
@@ -163,6 +170,37 @@ describe('what is behind a line', () => {
     await show({ open: december() });
     await fireEvent.click(row('Variable'));
     expect(screen.getByText('€410.00 of €600.00 · 5 payments · €190.00 left')).toBeInTheDocument();
+  });
+
+  it('an item opens its payments', async () => {
+    await show({ open: december() });
+    await fireEvent.click(row('Variable'));
+    expect(sheet().queryByText('Bakery')).not.toBeInTheDocument();
+
+    const toggle = sheet().getByRole('button', { name: 'See its 5 payments' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(sheet().getByText('Bakery')).toBeInTheDocument();
+    expect(sheet().getAllByText('Market')).toHaveLength(3);
+    expect(sheet().getByText('Everyday · 3 Dec')).toBeInTheDocument();
+
+    await fireEvent.click(sheet().getByRole('button', { name: 'Hide payments' }));
+    expect(sheet().queryByText('Bakery')).not.toBeInTheDocument();
+  });
+
+  it('an item with nothing linked has no payments to open', async () => {
+    await show({ open: december() });
+    await fireEvent.click(row('Fixed'));
+    expect(sheet().getAllByRole('button', { name: 'See its payment' })).toHaveLength(1);
+  });
+
+  it('overrun shows the transactions that went over', async () => {
+    await show({ open: december() });
+    await fireEvent.click(row('Overrun'));
+    expect(sheet().getByText('Payments to Rent')).toBeInTheDocument();
+    expect(sheet().getByText('Landlord')).toBeInTheDocument();
+    expect(sheet().getByText('Everyday · 1 Dec')).toBeInTheDocument();
   });
 
   it('every line opens', async () => {
@@ -303,10 +341,17 @@ describe('signals', () => {
   it('a bill nobody paid can be skipped, or linked to the expense that paid it', async () => {
     const month = december({ signals: { heavier: null, missing: ['Phone'], suggestion: null } });
     month.items = month.items.map((i) => (i.id === 'Phone' ? { ...i, status: 'missing' } : i));
-    const { writes } = await show({ open: month });
+    const { writes, previews } = await show({ open: month });
     expect(screen.getByText('Phone is missing.')).toBeInTheDocument();
 
+    // First what it changes, then nothing is saved until it is confirmed.
     await click('Skip it this month');
+    expect(sheet().getByText('What this changes')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(previews).toEqual([{ change: 'skip_plan_item', id: 'Phone', day: '2026-11-27' }]),
+    );
+    expect(writes).toHaveLength(0);
+    await fireEvent.click(sheet().getByRole('button', { name: 'Skip it this month' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toMatchObject({
       method: 'PUT',
@@ -318,6 +363,15 @@ describe('signals', () => {
 
     await click('Link a payment');
     await fireEvent.click(sheet().getByRole('button', { name: /Shoe Shop/ }));
+    await waitFor(() =>
+      expect(previews.at(-1)).toEqual({
+        change: 'link_plan_item',
+        id: 'shoes',
+        plan_item_id: 'Phone',
+      }),
+    );
+    expect(writes).toHaveLength(1);
+    await fireEvent.click(sheet().getByRole('button', { name: 'Link it' }));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]).toEqual({
       method: 'PUT',
@@ -350,6 +404,53 @@ describe('signals', () => {
     await click('Start on this day');
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]?.path).toBe(`/api/period-starts/2026-12-17?today=${TODAY}`);
+  });
+
+  it('the open month can start earlier: its start moves, no new month begins', async () => {
+    const { writes } = await show({ open: december(), '2026-11-25': december() });
+    await fireEvent.click(row('Income received'));
+    expect(sheet().getByText('December started on 27 Nov.')).toBeInTheDocument();
+    await fireEvent.click(sheet().getByRole('button', { name: 'Move the start' }));
+
+    const move = within(screen.getByRole('dialog', { name: 'Move the start of December' }));
+    expect(move.getByText(/November ends the day before/)).toBeInTheDocument();
+    const day = move.getByLabelText('First day');
+    expect(day).toHaveValue('2026-11-27');
+    expect(day).toHaveAttribute('min', '2026-10-28');
+    expect(day).toHaveAttribute('max', TODAY);
+    // The day it already starts on moves nothing.
+    expect(move.getByRole('button', { name: 'Move the start' })).toBeDisabled();
+
+    await fireEvent.input(day, { target: { value: '2026-11-25' } });
+    await fireEvent.click(move.getByRole('button', { name: 'Move the start' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      method: 'PUT',
+      path: `/api/period-starts/2026-11-25?today=${TODAY}`,
+      body: { replaces: '2026-11-27' },
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('a closed month’s start moves too, up to its own last day', async () => {
+    const { writes } = await show({ open: december(), '2026-10-27': november() });
+    await click('Previous month: November');
+    await screen.findByRole('heading', { name: 'November' });
+    await fireEvent.click(row('Income received'));
+    await fireEvent.click(sheet().getByRole('button', { name: 'Move the start' }));
+
+    const move = within(screen.getByRole('dialog', { name: 'Move the start of November' }));
+    const day = move.getByLabelText('First day');
+    expect(day).not.toHaveAttribute('min');
+    expect(day).toHaveAttribute('max', '2026-11-26');
+    await fireEvent.input(day, { target: { value: '2026-10-30' } });
+    await fireEvent.click(move.getByRole('button', { name: 'Move the start' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({
+      method: 'PUT',
+      path: `/api/period-starts/2026-10-30?today=${TODAY}`,
+      body: { replaces: '2026-10-27' },
+    });
   });
 
   it('a regular credit is offered as the salary, and either answer is kept', async () => {

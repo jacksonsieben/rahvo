@@ -287,6 +287,26 @@ button.cz__row:hover {
 .mo-detail .lrow__meta {
   white-space: normal;
 }
+/* An item's payments, under it and indented to its text. */
+.mo-pays__toggle {
+  display: flex;
+}
+.mo-detail .mo-pays .list {
+  margin: 0 0 var(--s-2) calc(var(--s-4) + 40px + var(--s-3));
+  border-top: 1px dashed var(--line);
+  border-bottom: 0;
+}
+.mo-detail .mo-pays .lrow {
+  min-height: 48px;
+  padding: var(--s-2) var(--s-4) var(--s-2) 0;
+}
+.mo-detail .mo-pays .lrow__lead {
+  width: 32px;
+  height: 32px;
+}
+.mo-detail__sub {
+  margin: var(--s-4) 0 var(--s-2);
+}
 .mo-detail__foot {
   font-size: var(--t-sm);
   color: var(--ink-2);

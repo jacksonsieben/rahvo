@@ -255,6 +255,7 @@ async fn the_plan_is_reserved_paid_and_skipped(pool: PgPool) {
     let month = alex.month().await;
     assert_eq!(month["cascade"]["free_now_minor"], 48_000);
     assert_eq!(month["items"][0]["status"], "missing");
+    assert_eq!(month["items"][0]["payments"], json!([]));
     assert_eq!(month["signals"]["missing"], json!([insurance]));
 
     // Skipped, its money is free; expected again, it is reserved.
@@ -274,6 +275,25 @@ async fn the_plan_is_reserved_paid_and_skipped(pool: PgPool) {
     assert_eq!(month["cascade"]["overrun_minor"], 5_000);
     assert_eq!(month["cascade"]["unplanned_minor"], 0);
     assert_eq!(month["cascade"]["free_now_minor"], 43_000);
+    // The item opens the transactions behind it.
+    let envelope = month["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == groceries)
+        .unwrap();
+    assert_eq!(envelope["over_minor"], 5_000);
+    assert_eq!(
+        envelope["payments"],
+        json!([{
+            "id": shopping,
+            "booked_on": "2026-12-05",
+            "amount_minor": -45_000,
+            "name": "Market",
+            "account": "Main",
+            "main_income": false,
+        }])
+    );
 
     alex.put(&link, json!({ "plan_item_id": null })).await;
     assert_eq!(alex.month().await["cascade"]["unplanned_minor"], 45_000);
@@ -589,6 +609,21 @@ async fn no_one_reaches_another_users_money(pool: PgPool) {
             Some(json!({ "change": "delete_transaction", "id": salary })),
         ),
         (
+            Method::POST,
+            format!("/api/month/preview?{TODAY}"),
+            Some(json!({ "change": "set_flow", "id": salary, "flow": "ignored" })),
+        ),
+        (
+            Method::POST,
+            format!("/api/month/preview?{TODAY}"),
+            Some(json!({ "change": "link_plan_item", "id": own_tx, "plan_item_id": phone })),
+        ),
+        (
+            Method::POST,
+            format!("/api/month/preview?{TODAY}"),
+            Some(json!({ "change": "skip_plan_item", "id": phone, "day": "2026-12-01" })),
+        ),
+        (
             Method::PUT,
             format!("/api/transactions/{salary}/flow"),
             Some(json!({ "flow": "ignored" })),
@@ -803,6 +838,7 @@ async fn a_change_is_tried_without_saving_it(pool: PgPool) {
     let account = alex.account("EUR").await;
     alex.salaries(&account).await;
     let food = alex.plan("variable", "Groceries", 40_000, None).await;
+    let gym = alex.plan("fixed", "Gym", 3_500, Some(18)).await;
     let parking = alex
         .add("/api/transactions", by_hand(&account, -850, "Parking"))
         .await;
@@ -835,6 +871,26 @@ async fn a_change_is_tried_without_saving_it(pool: PgPool) {
             json!({ "change": "set_plan_item_versions", "id": food, "versions": [version] }),
             -5_000,
         ),
+        (
+            json!({ "change": "set_flow", "id": parking, "flow": "ignored" }),
+            850,
+        ),
+        (
+            json!({ "change": "link_plan_item", "id": parking, "plan_item_id": food }),
+            850,
+        ),
+        (
+            json!({ "change": "link_plan_item", "id": parking, "plan_item_id": null }),
+            0,
+        ),
+        (
+            json!({ "change": "skip_plan_item", "id": gym, "day": "2026-12-10" }),
+            3_500,
+        ),
+        (
+            json!({ "change": "unskip_plan_item", "id": gym, "day": "2026-12-10" }),
+            0,
+        ),
     ] {
         let path = format!("/api/month/preview?{TODAY}");
         let (status, tried) = alex.try_to(Method::POST, &path, Some(change.clone())).await;
@@ -851,6 +907,32 @@ async fn a_change_is_tried_without_saving_it(pool: PgPool) {
         alex.get("/api/plan-items").await[0]["versions"][0]["amount_minor"],
         40_000
     );
+
+    // A preview refuses what saving refuses, and saves nothing either way.
+    let path = format!("/api/month/preview?{TODAY}");
+    alex.refused(
+        Method::POST,
+        &path,
+        Some(json!({ "change": "set_flow", "id": parking, "flow": "saving" })),
+        StatusCode::BAD_REQUEST,
+        "flow_derived",
+    )
+    .await;
+    let nobody = "00000000-0000-0000-0000-000000000000";
+    for change in [
+        json!({ "change": "link_plan_item", "id": parking, "plan_item_id": nobody }),
+        json!({ "change": "skip_plan_item", "id": nobody, "day": "2026-12-10" }),
+    ] {
+        alex.refused(
+            Method::POST,
+            &path,
+            Some(change),
+            StatusCode::NOT_FOUND,
+            "not_found",
+        )
+        .await;
+    }
+    assert_eq!(alex.month().await, before);
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -942,7 +1024,18 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
 
     let late = view("late").await;
     assert_eq!(late["period"]["expected"]["late"], true);
-    assert_eq!(late["signals"]["missing"].as_array().unwrap().len(), 1);
+    // Home insurance, which has no due day: its usual day comes from its payments.
+    let missing = late["signals"]["missing"].as_array().unwrap();
+    assert_eq!(missing.len(), 1);
+    let insurance = late["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == missing[0])
+        .unwrap();
+    assert_eq!(insurance["name"], "Home insurance");
+    assert_eq!(insurance["status"], "missing");
+    assert!(insurance["due_on"].is_string());
 
     let calendar = view("calendar").await;
     assert_eq!(calendar["period"]["ending"], "calendar_month");

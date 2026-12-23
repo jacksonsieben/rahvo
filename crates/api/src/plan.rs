@@ -310,17 +310,30 @@ async fn skip(
     QueryParams(query): QueryParams<Today>,
 ) -> Result<StatusCode, ApiError> {
     let mut tx = state.pool.begin().await?;
-    must_exist(&mut tx, user.id, id).await?;
-    let period = month::period_holding(&mut tx, user.id, query.day()?, day).await?;
-    expect_again(&mut tx, user.id, id, &period).await?;
-    sqlx::query("INSERT INTO plan_item_skips (plan_item_id, user_id, day) VALUES ($1, $2, $3)")
-        .bind(id)
-        .bind(user.id)
-        .bind(period.anchor())
-        .execute(&mut *tx)
-        .await?;
+    skip_in(&mut tx, user.id, id, query.day()?, day).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Skips an item for the period holding `day`: `PUT /api/plan-items/{id}/skips/{day}`
+/// and its preview. Run it in a database transaction.
+pub(crate) async fn skip_in(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+    today: NaiveDate,
+    day: NaiveDate,
+) -> Result<(), ApiError> {
+    must_exist(db, user_id, id).await?;
+    let period = month::period_holding(db, user_id, today, day).await?;
+    expect_again(db, user_id, id, &period).await?;
+    sqlx::query("INSERT INTO plan_item_skips (plan_item_id, user_id, day) VALUES ($1, $2, $3)")
+        .bind(id)
+        .bind(user_id)
+        .bind(period.anchor())
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 async fn unskip(
@@ -330,10 +343,22 @@ async fn unskip(
     QueryParams(query): QueryParams<Today>,
 ) -> Result<StatusCode, ApiError> {
     let mut db = state.pool.acquire().await?;
-    must_exist(&mut db, user.id, id).await?;
-    let period = month::period_holding(&mut db, user.id, query.day()?, day).await?;
-    expect_again(&mut db, user.id, id, &period).await?;
+    unskip_in(&mut db, user.id, id, query.day()?, day).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Expects an item again in the period holding `day`:
+/// `DELETE /api/plan-items/{id}/skips/{day}` and its preview.
+pub(crate) async fn unskip_in(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+    today: NaiveDate,
+    day: NaiveDate,
+) -> Result<(), ApiError> {
+    must_exist(db, user_id, id).await?;
+    let period = month::period_holding(db, user_id, today, day).await?;
+    expect_again(db, user_id, id, &period).await
 }
 
 async fn expect_again(

@@ -37,6 +37,18 @@ pub(super) async fn preview(
         api::Change::SetPlanItemVersions { id, versions } => {
             plan::set_versions(&mut db, user.id, id, versions).await?;
         }
+        api::Change::SetFlow { id, flow } => {
+            record::set_flow_of(&mut db, user.id, id, flow).await?
+        }
+        api::Change::LinkPlanItem { id, plan_item_id } => {
+            record::link_to(&mut db, user.id, id, plan_item_id).await?;
+        }
+        api::Change::SkipPlanItem { id, day } => {
+            plan::skip_in(&mut db, user.id, id, today, day).await?;
+        }
+        api::Change::UnskipPlanItem { id, day } => {
+            plan::unskip_in(&mut db, user.id, id, today, day).await?;
+        }
     }
     let after = view::view(&load(&mut db, user.id, today, None).await?, None)?;
     db.rollback().await?;

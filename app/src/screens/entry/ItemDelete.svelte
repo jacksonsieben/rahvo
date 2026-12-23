@@ -14,7 +14,7 @@
   let { api, desk, item }: { api: Api; desk: Desk; item: PlanItem } = $props();
 
   const name = $derived(versionOf(item, desk.start)?.name ?? '');
-  const payments = $derived(desk.monthItem?.payments ?? 0);
+  const payments = $derived(desk.monthItem?.payments.length ?? 0);
   const paid = $derived(
     payments > 0
       ? tn('plan.payments', payments, {
@@ -47,10 +47,20 @@
     {t('plan.delete_text')}
     {#if skippable}{t('plan.skip_instead')}{/if}
   </p>
-  <Effects {api} {desk} note={t('plan.fx_nothing', { month: desk.monthName })} plan />
+  <Effects
+    {api}
+    change={desk.change}
+    today={desk.today()}
+    note={t('plan.fx_nothing', { month: desk.monthName })}
+    plan
+  />
   <Actions {desk}>
     {#if skippable}
-      <button class="btn btn--secondary" type="button" onclick={() => desk.toggleSkip()}>
+      <button
+        class="btn btn--secondary"
+        type="button"
+        onclick={() => desk.show('skip-item', item.id)}
+      >
         {t('plan.skip')}
       </button>
     {/if}

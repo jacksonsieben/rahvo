@@ -1,12 +1,15 @@
 //! Plan items (spec 01, "Plan item"): what is expected each month, versioned by
 //! period so a past month keeps the plan it had.
 
-use chrono::{Days, NaiveDate};
+use std::collections::BTreeMap;
+
+use chrono::{Datelike, Days, NaiveDate};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::median;
 use super::period::Period;
-use super::salary::on_day;
+use super::salary::{RECENT, on_day};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -91,12 +94,43 @@ impl PlanItem {
 impl PlanVersion {
     /// The day it is due inside `period`, at the latest its last one.
     pub fn due_on(&self, period: &Period) -> Option<NaiveDate> {
-        let day = self.due_day?;
-        (0..2)
-            .map(|months| on_day(period.start, months, day))
-            .find(|date| *date >= period.start)
-            .map(|date| date.min(period.end))
+        self.due_day.map(|day| due_in(period, day))
     }
+}
+
+/// Months with a payment it takes to know an item's usual day.
+pub const USUAL_DAY_NEEDS: usize = 2;
+
+/// Day `day` of the month inside `period`, at the latest its last one.
+pub fn due_in(period: &Period, day: u32) -> NaiveDate {
+    (0..2)
+        .map(|months| on_day(period.start, months, day))
+        .find(|date| *date >= period.start)
+        .unwrap_or(period.start)
+        .min(period.end)
+}
+
+/// The day of the month an item is usually paid, from the days of its past
+/// payments: the first payment of each calendar month, the median of the last
+/// [`RECENT`] months. `None` until [`USUAL_DAY_NEEDS`] months have one.
+pub fn usual_day(paid_on: impl IntoIterator<Item = NaiveDate>) -> Option<u32> {
+    let mut first: BTreeMap<(i32, u32), u32> = BTreeMap::new();
+    for date in paid_on {
+        first
+            .entry((date.year(), date.month()))
+            .and_modify(|day| *day = (*day).min(date.day()))
+            .or_insert(date.day());
+    }
+    let days: Vec<i64> = first
+        .values()
+        .rev()
+        .take(RECENT)
+        .map(|day| (*day).into())
+        .collect();
+    if days.len() < USUAL_DAY_NEEDS {
+        return None;
+    }
+    median(&days).and_then(|day| u32::try_from(day).ok())
 }
 
 #[cfg(test)]
@@ -158,6 +192,45 @@ mod tests {
         assert_eq!(rent.due_on(&periods[1]), Some(d("2026-12-01")));
         rent.due_day = None;
         assert_eq!(rent.due_on(&periods[1]), None);
+    }
+
+    #[test]
+    fn the_usual_day_is_the_median_of_the_first_payment_of_each_month() {
+        let days = |dates: &[&str]| usual_day(dates.iter().map(|date| d(date)));
+        assert_eq!(days(&[]), None);
+        // One month is not a habit yet.
+        assert_eq!(days(&["2026-11-22"]), None);
+        assert_eq!(days(&["2026-10-21", "2026-11-22"]), Some(21));
+        assert_eq!(days(&["2026-09-20", "2026-10-22", "2026-11-21"]), Some(21));
+        // A second payment in a month does not move it; order does not matter.
+        assert_eq!(
+            days(&["2026-11-28", "2026-10-21", "2026-11-22", "2026-09-22"]),
+            Some(22)
+        );
+        // Only the last six months.
+        assert_eq!(
+            days(&[
+                "2026-01-02",
+                "2026-02-02",
+                "2026-03-02",
+                "2026-06-20",
+                "2026-07-20",
+                "2026-08-20",
+                "2026-09-20",
+                "2026-10-20",
+                "2026-11-20",
+            ]),
+            Some(20)
+        );
+    }
+
+    #[test]
+    fn a_usual_day_is_found_in_the_period() {
+        let periods = normal().periods();
+        // December runs from 27 Nov to 26 Dec.
+        assert_eq!(due_in(&periods[1], 22), d("2026-12-22"));
+        assert_eq!(due_in(&periods[1], 28), d("2026-11-28"));
+        assert_eq!(due_in(&periods[1], 31), d("2026-11-30"));
     }
 
     #[test]

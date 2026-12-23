@@ -92,7 +92,10 @@ For every plan item in the period, Rahvo compares **planned** with **actual**
 Before saving a transaction or a plan change, the app shows what it does to the
 open month. `POST /api/month/preview` makes the change in a database transaction,
 works the month out again, and rolls it back: the figures are the ones saving
-gives, by the same rules, and nothing is stored.
+gives, by the same rules, and nothing is stored. It covers writing, editing and
+deleting a transaction, saying what one is (its flow, such as ignoring it),
+linking it to a plan item, adding or changing a plan item, and skipping an item
+for a period or expecting it again.
 
 ### Saving is committed, not spent
 
@@ -124,7 +127,10 @@ next period.
   last 6 periods at the same day; shown when it is more than 1.5 times that and
   at least 50.00 above it, and only once 3 periods have closed.
 - **Fixed item missing.** A fixed item whose usual due day has passed with no
-  linked transaction.
+  linked transaction. The usual day is the item's due day when the plan has one;
+  without it, the day of the month it is usually paid: the median day of its
+  first payment in each of the last 6 calendar months before the period, once 2
+  months have one. Until then it is flagged only when the period closes.
 - **Salary late.** As above.
 
 ## Open
