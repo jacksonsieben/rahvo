@@ -1,0 +1,113 @@
+/*
+ * Rahvo mockups: credit cards (issue #48, spec 07). On top of the shell
+ * sheets (base.css, b-piste.css), the month's (month.css: cascade, sums,
+ * detail) and the entry's (entry.css: forms, rows, fields). Not app code.
+ */
+
+/* ------------------------------------------------------------- layout
+ * One column for the screen, at most 720 px. A block of alternatives
+ * (an open decision) may use the whole width, its options side by side. */
+.cd { max-width: 1180px; }
+.cd-col { max-width: 720px; }
+.cd-col > * + * { margin-top: var(--s-5); }
+.cd-back { flex: none; margin-left: -12px; }
+
+/* ---------------------------------------------------- the card header */
+.cd-owed { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-3); flex-wrap: wrap; }
+.cd-owed .figure { color: var(--ink); }
+.cd-facts { list-style: none; margin: var(--s-3) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 20px;
+  font: 500 12px/1.5 var(--font-mono); letter-spacing: .02em; text-transform: uppercase; color: var(--ink-2); }
+.cd-facts b { color: var(--ink); font-weight: 650; margin-right: 4px; }
+.cd-limit { display: block; width: 100%; max-width: 360px; height: auto; margin-top: var(--s-3); }
+
+/* Statements: a segmented choice between the open one and the last closed */
+.cd-tabs { display: flex; gap: 2px; padding: 3px; background: var(--surface-2); border-radius: var(--r-md); }
+.cd-tabs a { flex: 1; display: grid; place-items: center; min-height: 40px; padding: 4px 8px; text-align: center; text-decoration: none; color: var(--ink-2);
+  font: 600 11px/1.3 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; border-radius: calc(var(--r-md) - 2px); }
+.cd-tabs a[aria-current="page"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+
+.cd-stmt { padding: 0; }
+.cd-stmt__head { padding: var(--s-4); display: grid; gap: var(--s-2); }
+.cd-stmt__head h2 { font-size: var(--t-lg); }
+.cd-stmt__row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); flex-wrap: wrap; }
+.cd-stmt__total { font-size: var(--t-2xl); font-weight: 600; }
+.cd-stmt .list { border-top: 1px solid var(--line); }
+.cd-stmt .lrow { align-items: flex-start; }
+.cd-stmt .lrow__meta { white-space: normal; }
+.cd-stmt__foot { padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.cd-stmt .mo-sum { margin: 0 var(--s-4) var(--s-2); }
+.cd-day { font: 600 11px/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); padding: var(--s-3) var(--s-4) var(--s-2); margin: 0; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+a.lrow { color: inherit; text-decoration: none; }
+a.lrow:hover { background: var(--surface-2); }
+.cd-sub { color: var(--ink-3); }
+.cd-chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Instalment cells: one per instalment, billed ■, this one ◗, to come ○ */
+.cd-inst { display: block; height: auto; margin-top: 6px; }
+
+/* ----------------------------------------------------- months strip */
+.cd-months { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-top: var(--s-3); }
+.cd-months div { display: grid; gap: 4px; justify-items: center; }
+.cd-months svg { width: 100%; height: 64px; }
+.cd-months span { font: 500 11px/1.2 var(--font-mono); color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; text-align: center; }
+.cd-months b { font: 600 11px/1.2 var(--font-mono); }
+
+/* --------------------------------------------------- open decisions
+ * A labelled block, its options side by side from 860 px. The option the
+ * spec is written around carries "Assumed". */
+.cd-alts { border: 1px dashed var(--ink-3); padding: var(--s-4); background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.cd-alts > header { margin-bottom: var(--s-3); max-width: 72ch; }
+.cd-alts > header h2 { font-size: var(--t-lg); margin-top: 4px; }
+.cd-alts > header p { color: var(--ink-2); font-size: var(--t-sm); margin-top: 4px; }
+.cd-alts__grid { display: grid; gap: var(--s-3); }
+@media (min-width: 860px) {
+  .cd-alts__grid { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+}
+.cd-alt { border: 1px solid var(--line); background: var(--surface); padding: var(--s-4); display: grid; gap: var(--s-3); align-content: start; }
+.cd-alt > b { font-size: var(--t-md); }
+.cd-alt__tag { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cd-alt__tag span { font: 600 11px/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
+.cd-alt > p, .cd-alt li { font-size: var(--t-sm); color: var(--ink-2); }
+.cd-alt ul.cd-pros { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.cd-alt .card { box-shadow: none; }
+.cd-alt .list > li .lrow { padding-left: var(--s-3); padding-right: var(--s-3); }
+.cd-alt .cz__row { min-height: 0; padding: var(--s-2) var(--s-3); }
+.cd-alt .lrow__meta { white-space: normal; }
+.cd-alt .banner { font-size: var(--t-sm); }
+
+/* ------------------------------------------------------------ forms
+ * Shown inline here; in the app they open where entry/ puts its forms. */
+.cd-form { padding: var(--s-4); }
+.cd-form .en-acts { position: static; margin: var(--s-5) calc(-1 * var(--s-4)) calc(-1 * var(--s-4)); }
+.cd-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
+.cd-two > .field { margin-top: 0 !important; }
+.cd-preview { background: var(--surface-2); padding: var(--s-3); }
+.cd-preview .overline { margin-bottom: var(--s-2); }
+.cd-preview .mo-sum { border-top: 0; }
+.cd-preview .mo-sum div { border-color: var(--dot); padding: 8px 0; }
+.cd-preview p:not(.overline) { font-size: var(--t-sm); color: var(--ink-2); margin-top: var(--s-2); }
+.cd-where { font-size: var(--t-sm); color: var(--ink-2); }
+
+/* ----------------------------------------------------------- review */
+.cd-pair { display: grid; gap: 0; }
+.cd-pair__link { display: flex; align-items: center; gap: 8px; padding: 6px var(--s-4); font: 600 11px/1 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); border-top: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.cd-why { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font: 500 12px/1.5 var(--font-mono); color: var(--ink-2); }
+.cd-why li { display: flex; justify-content: space-between; gap: var(--s-3); }
+.cd-why li b { color: var(--ink); font-weight: 650; }
+.cd-review { padding: var(--s-4); display: grid; gap: var(--s-3); }
+.cd-review h2 { font-size: var(--t-lg); }
+.cd-acts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.cd-acts .btn { flex: 1 1 auto; }
+
+/* ------------------------------------------------------------ index */
+.cd-state { padding: var(--s-4); border: 1px solid var(--line); background: var(--surface); }
+.cd-state b { display: block; font-size: var(--t-lg); margin-bottom: 4px; }
+.cd-state p { color: var(--ink-2); font-size: var(--t-sm); }
+.cd-state nav { display: flex; gap: var(--s-4); margin-top: var(--s-2); }
+.cd-state nav a { display: inline-flex; align-items: center; min-height: 40px; color: var(--ink); font: 600 12px/1 var(--font-mono); }
+.cd-state .chip { margin-top: var(--s-2); }
+
+/* The mockup pill keeps clear of the content on wide screens */
+@media (min-width: 720px) { .mock { top: auto; bottom: 8px; right: auto; left: calc(var(--en-nav) + var(--s-5)); } :root { --en-nav: 88px; } }
+@media (min-width: 1100px) { :root { --en-nav: 248px; } }
+@media (max-width: 719px) { .content.cd { padding-bottom: calc(var(--nav-h) + 72px + env(safe-area-inset-bottom)); } }
