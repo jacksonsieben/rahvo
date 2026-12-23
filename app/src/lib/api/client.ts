@@ -268,8 +268,13 @@ export class Api {
   }
 
   /** The newest transactions of every account, the deleted ones too. */
-  transactions(): Promise<Transaction[]> {
-    return this.json('GET', '/api/transactions?deleted=true');
+  async transactions(): Promise<Transaction[]> {
+    // The API answers either the ones that count or the deleted ones.
+    const [counted, deleted] = await Promise.all([
+      this.json<Transaction[]>('GET', '/api/transactions'),
+      this.json<Transaction[]>('GET', '/api/transactions?deleted=true'),
+    ]);
+    return [...counted, ...deleted];
   }
 
   addTransaction(body: NewTransaction): Promise<Transaction> {

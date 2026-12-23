@@ -215,11 +215,15 @@ async fn update_profile(
     JsonBody(body): JsonBody<ProfileUpdate>,
 ) -> Result<Json<Me>, ApiError> {
     let name = normalize_name(&body.name)?;
+    let mut db = state.pool.begin().await?;
     sqlx::query("UPDATE users SET name = $2 WHERE id = $1")
         .bind(user.id)
         .bind(&name)
-        .execute(&state.pool)
+        .execute(&mut *db)
         .await?;
+    // Transfers to oneself are found by it too.
+    crate::transfers::recompute(&mut db, user.id).await?;
+    db.commit().await?;
     me(State(state), user).await
 }
 

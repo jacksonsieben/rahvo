@@ -17,8 +17,10 @@ mod json;
 mod month;
 pub mod open_banking;
 mod plan;
+pub mod rates;
 mod record;
 pub mod sync;
+pub mod transfers;
 pub mod vault;
 pub mod web;
 
@@ -139,6 +141,7 @@ fn money(state: AppState) -> Router<AppState> {
         .merge(open_banking::routes())
         .merge(connections::routes())
         .merge(sync::routes())
+        .merge(transfers::routes())
         .route_layer(middleware::from_fn_with_state(
             state,
             auth::session::require_session,

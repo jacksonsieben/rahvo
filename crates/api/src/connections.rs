@@ -671,7 +671,8 @@ async fn update_account(
 ) -> Result<Json<month_api::Account>, ApiError> {
     let name = body.name.as_deref().map(record::name).transpose()?;
     let kind = body.kind.map(|kind| domain_kind(kind).as_str());
-    let mut db = state.pool.acquire().await?;
+    let mut db = state.pool.begin().await?;
+    crate::transfers::lock(&mut db, user.id).await?;
     let changed = sqlx::query(
         "UPDATE accounts SET name = COALESCE($3, name), kind = COALESCE($4, kind),
                              tracked = COALESCE($5, tracked)
@@ -687,7 +688,10 @@ async fn update_account(
     if changed.rows_affected() == 0 {
         return Err(ApiError::not_found("No such account"));
     }
-    Ok(Json(one_account(&mut db, user.id, id).await?))
+    crate::transfers::recompute(&mut db, user.id).await?;
+    let account = one_account(&mut db, user.id, id).await?;
+    db.commit().await?;
+    Ok(Json(account))
 }
 
 #[derive(sqlx::FromRow)]
@@ -734,6 +738,7 @@ async fn merge(
             .execute(&mut *tx)
             .await?;
     }
+    crate::transfers::lock(&mut tx, user.id).await?;
     let rows: Vec<MergeRow> = sqlx::query_as(
         "SELECT a.id, a.by_hand, a.currency, a.connection_id, a.provider_account_id,
                 a.uid_sealed, a.iban, a.history_start,
@@ -744,7 +749,19 @@ async fn merge(
                                           WHERE f.user_id = t.user_id AND f.transaction_id = t.id)
                                OR EXISTS (SELECT 1 FROM transaction_plan_items p
                                           WHERE p.user_id = t.user_id
-                                            AND p.transaction_id = t.id))) AS history
+                                            AND p.transaction_id = t.id)
+                               OR EXISTS (SELECT 1 FROM transfers x
+                                          WHERE x.user_id = t.user_id AND x.source = 'user'
+                                            AND t.id IN (x.debit_tx_id, x.credit_tx_id))
+                               OR EXISTS (SELECT 1 FROM transfer_rejections x
+                                          WHERE x.user_id = t.user_id
+                                            AND t.id IN (x.debit_tx_id, x.credit_tx_id))))
+                OR EXISTS (SELECT 1 FROM transfers x
+                           WHERE x.user_id = a.user_id AND x.source = 'user'
+                             AND x.counter_account_id = a.id)
+                OR EXISTS (SELECT 1 FROM transfer_rejections x
+                           WHERE x.user_id = a.user_id AND x.counter_account_id = a.id)
+                    AS history
          FROM accounts a WHERE a.user_id = $1 AND a.id IN ($2, $3)
          ORDER BY a.id FOR UPDATE",
     )
@@ -822,6 +839,7 @@ async fn merge(
     .bind(synced.history_start)
     .execute(&mut *tx)
     .await?;
+    crate::transfers::recompute(&mut tx, user.id).await?;
     let account = one_account(&mut tx, user.id, manual.id).await?;
     tx.commit().await?;
     Ok(Json(account))

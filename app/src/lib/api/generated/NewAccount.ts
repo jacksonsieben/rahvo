@@ -12,4 +12,9 @@ currency: string,
 /**
  * What is in it today; without it the account shows no balance.
  */
-balance_minor: number | null, };
+balance_minor: number | null, 
+/**
+ * Money to and from this IBAN is then a transfer, though nothing is
+ * written on the account.
+ */
+iban?: string, };

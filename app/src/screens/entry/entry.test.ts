@@ -63,6 +63,7 @@ function tx(id: string, name: string, amount_minor: number, rest: Partial<Transa
     counterparty_name: null,
     flow: amount_minor > 0 ? 'income' : 'expense',
     plan_item_id: null,
+    transfer: null,
     ...rest,
   };
   return made;
@@ -110,7 +111,7 @@ function server(change: Partial<State> = {}) {
   let made = 0;
 
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const { pathname } = new URL(String(input), 'http://localhost');
+    const { pathname, searchParams } = new URL(String(input), 'http://localhost');
     const method = init?.method ?? 'GET';
     const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
     const view = { today: TODAY, currency: 'EUR', month: state.month };
@@ -124,7 +125,11 @@ function server(change: Partial<State> = {}) {
       if (place === 'accounts') return Response.json(state.accounts);
       if (place === 'plan-items') return Response.json(state.items);
       if (place === 'transactions' && action === 'history') return Response.json([]);
-      if (place === 'transactions') return Response.json(state.transactions);
+      if (place === 'transactions') {
+        // Either the ones that count or the deleted ones, never both.
+        const deleted = searchParams.get('deleted') === 'true';
+        return Response.json(state.transactions.filter((one) => one.deleted === deleted));
+      }
       return error(404, 'not_found');
     }
     if (state.refuse) {
@@ -205,6 +210,8 @@ const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBe
 const openNew = async (name: string) => {
   const [first] = await screen.findAllByRole('button', { name });
   await fireEvent.click(first as HTMLElement);
+  // It opens once everything has loaded.
+  await screen.findByRole('dialog');
 };
 
 beforeEach(() => {
@@ -412,6 +419,37 @@ describe('transactions by hand', () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toMatchObject({ method: 'PUT', body: { flow: 'ignored' } });
     expect(await dialog().findByRole('button', { name: 'Count it again' })).toBeInTheDocument();
+  });
+
+  it('a transfer says where the money went, and that Rahvo matched it', async () => {
+    const matched = { auto: true, in_transit: false, confidence_pct: 100 };
+    const bank = { account_id: 'bank', manual: false, booked_on: '2026-12-15' };
+    const [out, back, saved] = [
+      { ...matched, account_id: 'cash', transaction_id: 'in', booked_on: '2026-12-16' },
+      { ...matched, account_id: 'bank', transaction_id: 'out', booked_on: '2026-12-15' },
+      { ...matched, account_id: 'cash', transaction_id: null, booked_on: null, in_transit: true },
+    ];
+    await show('/transactions', {
+      transactions: [
+        tx('out', 'Withdrawal', -6000, { ...bank, flow: 'transfer', transfer: out }),
+        tx('in', 'Into the drawer', 6000, { flow: 'transfer', transfer: back }),
+        tx('jar', 'Put aside', -3000, { ...bank, flow: 'saving', transfer: saved }),
+      ],
+    });
+    // Neither spent nor received: no sign, and the same way on both sides.
+    const row = await button(/Withdrawal/);
+    expect(row).toHaveTextContent('Transfer · auto · Everyday → Cash');
+    expect(within(row).getByText('€60.00')).toHaveClass('amount--transfer');
+    expect(await button(/Into the drawer/)).toHaveTextContent('Transfer · auto · Everyday → Cash');
+    expect(await button(/Put aside/)).toHaveTextContent('Saving · auto · Everyday → Cash');
+
+    await fireEvent.click(row);
+    expect(dialog().getByText('To').nextElementSibling).toHaveTextContent(/^Cash · .*16 Dec/);
+    expect(dialog().getByText('By Rahvo, on its own')).toBeInTheDocument();
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    await closed();
+    await press(/Put aside/);
+    expect(dialog().getByText('To').nextElementSibling).toHaveTextContent('Cash · not there yet');
   });
 
   it('finds by name, and shows the deleted ones when asked', async () => {

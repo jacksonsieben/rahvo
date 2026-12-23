@@ -36,8 +36,9 @@ use crate::{
     json::{JsonBody, PathParam, QueryParams},
     month::{
         Today,
-        load::{load, unexpected},
+        load::{flow_of, load, unexpected},
     },
+    transfers,
 };
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -164,16 +165,18 @@ async fn add_account(
     let name = record::name(&body.name)?;
     let currency = record::currency(&body.currency)?;
     let balance_minor = body.balance_minor.map(record::balance).transpose()?;
+    let iban = record::iban(body.iban.as_deref())?;
     let kind = domain_kind(body.kind);
     let mut tx = state.pool.begin().await?;
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO accounts (user_id, name, kind, currency, by_hand)
-         VALUES ($1, $2, $3, $4, true) RETURNING id",
+        "INSERT INTO accounts (user_id, name, kind, currency, by_hand, iban)
+         VALUES ($1, $2, $3, $4, true, $5) RETURNING id",
     )
     .bind(user.id)
     .bind(&name)
     .bind(kind.as_str())
     .bind(&currency)
+    .bind(&iban)
     .fetch_one(&mut *tx)
     .await?;
     if let Some(amount) = balance_minor {
@@ -190,6 +193,7 @@ async fn add_account(
         .execute(&mut *tx)
         .await?;
     }
+    transfers::recompute(&mut tx, user.id).await?;
     tx.commit().await?;
     Ok((
         StatusCode::CREATED,
@@ -201,7 +205,7 @@ async fn add_account(
             by_hand: true,
             connection_id: None,
             tracked: true,
-            iban: None,
+            iban,
             balance_minor,
             transactions: 0,
             last_booked_on: None,
@@ -226,16 +230,38 @@ struct Row {
     plan_item_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     voided_at: Option<DateTime<Utc>>,
+    saves: bool,
+    transfer_into: Option<String>,
+    other_account_id: Option<Uuid>,
+    other_transaction_id: Option<Uuid>,
+    other_booked_on: Option<NaiveDate>,
+    in_transit: Option<bool>,
+    transfer_source: Option<String>,
+    confidence_pct: Option<i32>,
 }
 
 impl TryFrom<Row> for api::Transaction {
     type Error = ApiError;
 
     fn try_from(row: Row) -> Result<Self, ApiError> {
-        let flow = match row.flow {
-            Some(flow) => Flow::parse(&flow).ok_or_else(|| unexpected("flow", &flow))?,
-            None => Flow::by_default(row.amount_minor),
-        };
+        let flow = flow_of(
+            row.flow.as_deref(),
+            row.transfer_into.as_deref(),
+            row.saves,
+            row.amount_minor,
+        )?;
+        // Called something else since, it is no transfer to show.
+        let transfer = row
+            .other_account_id
+            .filter(|_| flow.is_internal())
+            .map(|account_id| api::TransactionTransfer {
+                account_id,
+                transaction_id: row.other_transaction_id,
+                booked_on: row.other_booked_on,
+                auto: row.transfer_source.as_deref() != Some("user"),
+                in_transit: row.in_transit.unwrap_or(false),
+                confidence_pct: row.confidence_pct.and_then(|pct| u32::try_from(pct).ok()),
+            });
         Ok(Self {
             id: row.id,
             account_id: row.account_id,
@@ -255,6 +281,7 @@ impl TryFrom<Row> for api::Transaction {
                 Flow::Ignored => api::Flow::Ignored,
             },
             plan_item_id: row.plan_item_id,
+            transfer,
         })
     }
 }
@@ -265,7 +292,10 @@ macro_rules! select_rows {
         concat!(
             "SELECT t.id, t.account_id, t.source, t.booked_on, t.amount_minor, t.currency,
                     t.description, t.counterparty_name, t.created_at, t.voided_at,
-                    f.flow, l.plan_item_id
+                    f.flow, l.plan_item_id, COALESCE(i.type = 'saving', false) AS saves,
+                    x.kind AS transfer_into, s.other_account_id, s.other_transaction_id,
+                    s.other_booked_on, s.in_transit, s.source AS transfer_source,
+                    s.confidence_pct
              FROM ",
             $from,
             " t
@@ -273,7 +303,11 @@ macro_rules! select_rows {
                  ON f.transaction_id = t.id AND f.user_id = t.user_id AND f.source <> 'suggestion'
              LEFT JOIN transaction_plan_items l
                  ON l.transaction_id = t.id AND l.user_id = t.user_id
-                     AND l.source <> 'suggestion' ",
+                     AND l.source <> 'suggestion'
+             LEFT JOIN plan_items i ON i.id = l.plan_item_id AND i.user_id = l.user_id
+             LEFT JOIN transfer_sides s
+                 ON s.transaction_id = t.id AND s.user_id = t.user_id AND s.review IS NULL
+             LEFT JOIN accounts x ON x.id = s.to_account_id AND x.user_id = s.user_id ",
             $rest
         )
     };
@@ -359,14 +393,46 @@ async fn add_transaction(
     JsonBody(body): JsonBody<api::NewTransaction>,
 ) -> Result<(StatusCode, Json<api::Transaction>), ApiError> {
     let mut tx = state.pool.begin().await?;
-    let id = write(&mut tx, user.id, &body, None).await?;
+    let id = add(&mut tx, user.id, &body).await?;
     let transaction = find_one(&mut tx, user.id, id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(transaction)))
 }
 
+/// Writes a transaction by hand: `POST /api/transactions` and its preview.
+pub(crate) async fn add(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    new: &api::NewTransaction,
+) -> Result<Uuid, ApiError> {
+    let id = write(db, user_id, new, None).await?;
+    transfers::recompute(db, user_id).await?;
+    Ok(id)
+}
+
+/// Writes one by hand again, in the place of `old`: `PUT /api/transactions/{id}`
+/// and its preview.
+pub(crate) async fn replace(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    old: Uuid,
+    new: &api::NewTransaction,
+) -> Result<Uuid, ApiError> {
+    void_one(db, user_id, old).await?;
+    let id = write(db, user_id, new, Some(old)).await?;
+    transfers::carry_over(db, user_id, old, id).await?;
+    transfers::recompute(db, user_id).await?;
+    Ok(id)
+}
+
+/// Voids one written by hand: `DELETE /api/transactions/{id}` and its preview.
+pub(crate) async fn delete(db: &mut PgConnection, user_id: Uuid, id: Uuid) -> Result<(), ApiError> {
+    void_one(db, user_id, id).await?;
+    transfers::recompute(db, user_id).await
+}
+
 /// Writes a transaction by hand, in the place of the voided one it `replaces`.
-pub(crate) async fn write(
+async fn write(
     db: &mut PgConnection,
     user_id: Uuid,
     new: &api::NewTransaction,
@@ -424,8 +490,7 @@ async fn edit(
     JsonBody(body): JsonBody<api::NewTransaction>,
 ) -> Result<Json<api::Transaction>, ApiError> {
     let mut tx = state.pool.begin().await?;
-    void_one(&mut tx, user.id, id).await?;
-    let id = write(&mut tx, user.id, &body, Some(id)).await?;
+    let id = replace(&mut tx, user.id, id, &body).await?;
     let transaction = find_one(&mut tx, user.id, id).await?;
     tx.commit().await?;
     Ok(Json(transaction))
@@ -436,18 +501,15 @@ async fn void(
     user: CurrentUser,
     PathParam(id): PathParam<Uuid>,
 ) -> Result<StatusCode, ApiError> {
-    let mut db = state.pool.acquire().await?;
-    void_one(&mut db, user.id, id).await?;
+    let mut tx = state.pool.begin().await?;
+    delete(&mut tx, user.id, id).await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// The record is insert-only: one written by hand is marked void, and the
 /// database refuses any other change.
-pub(crate) async fn void_one(
-    db: &mut PgConnection,
-    user_id: Uuid,
-    id: Uuid,
-) -> Result<(), ApiError> {
+async fn void_one(db: &mut PgConnection, user_id: Uuid, id: Uuid) -> Result<(), ApiError> {
     let voided = sqlx::query(
         "UPDATE transactions SET voided_at = now()
          WHERE id = $1 AND user_id = $2 AND source = 'manual' AND voided_at IS NULL",
@@ -504,6 +566,8 @@ async fn restore(
             .execute(&mut *tx)
             .await?;
     }
+    transfers::carry_over(&mut tx, user.id, id, again).await?;
+    transfers::recompute(&mut tx, user.id).await?;
     let transaction = find_one(&mut tx, user.id, again).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(transaction)))
@@ -542,7 +606,15 @@ async fn history(
         .collect();
     let transactions: Vec<api::Transaction> = rows
         .into_iter()
-        .map(TryInto::try_into)
+        .map(|row| {
+            // What was written and said, not what Rahvo matched it with since.
+            Row {
+                transfer_into: None,
+                other_account_id: None,
+                ..row
+            }
+            .try_into()
+        })
         .collect::<Result<_, _>>()?;
     Ok(Json(
         events(&written)
@@ -599,8 +671,9 @@ async fn set_flow(
     PathParam(id): PathParam<Uuid>,
     JsonBody(body): JsonBody<api::FlowRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let mut db = state.pool.acquire().await?;
-    set_flow_of(&mut db, user.id, id, body.flow).await?;
+    let mut tx = state.pool.begin().await?;
+    set_flow_of(&mut tx, user.id, id, body.flow).await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -613,7 +686,8 @@ pub(crate) async fn set_flow_of(
 ) -> Result<(), ApiError> {
     let flow = settable(flow)?;
     must_count(db, user_id, id).await?;
-    say_flow(db, user_id, id, flow).await
+    say_flow(db, user_id, id, flow).await?;
+    transfers::recompute(db, user_id).await
 }
 
 async fn say_flow(
@@ -641,8 +715,9 @@ async fn set_plan_item(
     PathParam(id): PathParam<Uuid>,
     JsonBody(body): JsonBody<api::PlanItemLinkRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let mut connection = state.pool.acquire().await?;
-    link_to(&mut connection, user.id, id, body.plan_item_id).await?;
+    let mut tx = state.pool.begin().await?;
+    link_to(&mut tx, user.id, id, body.plan_item_id).await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -663,11 +738,11 @@ pub(crate) async fn link_to(
             )
             .bind(id)
             .bind(user_id)
-            .execute(connection)
+            .execute(&mut *connection)
             .await?;
         }
     }
-    Ok(())
+    transfers::recompute(connection, user_id).await
 }
 
 async fn link(

@@ -46,8 +46,9 @@ committed.
 
 - **Every row belongs to a user** (VISION principle 8). Every table after `users`
   has `user_id uuid NOT NULL REFERENCES users (id)`, and every query filters on
-  it. `crates/api/tests/db.rs` fails when a table lacks it. The one exception is
-  `data_key`, the server's own encryption key.
+  it. `crates/api/tests/db.rs` fails when a table lacks it. The two exceptions
+  hold nobody's data: `data_key`, the server's own encryption key, and
+  `reference_rates`, the exchange rates the European Central Bank publishes.
 - **What opens a bank connection is encrypted** (session ids and account `uid`s):
   through `vault.rs`, in a `bytea` column named `…_sealed` listed in
   `SEALED_COLUMNS`. No API response or log has one.

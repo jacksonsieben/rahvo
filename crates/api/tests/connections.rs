@@ -1076,6 +1076,59 @@ async fn a_transaction_comes_once_however_often_the_bank_syncs(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_sync_matches_what_moved_between_the_accounts(pool: PgPool) {
+    let (app, shared) = server(pool.clone()).await;
+    let (alex, _) = two_users(&app).await;
+    let mut out = sent(Some("T-1"), "BOOK", 2, "-50.00", "Monthly saving");
+    out["creditor_account"] = json!({ "iban": "PT50000000000000000000002" });
+    let bring = |uid: &str, movements: Vec<Value>| {
+        let mut bank = shared.lock().unwrap();
+        bank.transactions.insert(uid.to_owned(), movements);
+    };
+    bring(UID_DAILY, vec![out]);
+    bring(
+        UID_SAVINGS,
+        vec![sent(Some("T-0"), "BOOK", 9, "1.00", "Interest")],
+    );
+    let (connection, daily) = connect(&alex, &shared).await;
+
+    let left = async || {
+        let transactions = alex.get("/api/transactions").await;
+        transactions
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["account_id"] == daily.as_str())
+            .unwrap()
+            .clone()
+    };
+    // It left for a synced account: on its way, and already a saving.
+    let before = left().await;
+    assert_eq!(before["flow"], "saving");
+    assert_eq!(before["transfer"]["in_transit"], true);
+    assert_eq!(before["transfer"]["transaction_id"], Value::Null);
+
+    // The next sync brings the other side.
+    bring(
+        UID_SAVINGS,
+        vec![
+            sent(Some("T-0"), "BOOK", 9, "1.00", "Interest"),
+            sent(Some("T-2"), "BOOK", 1, "50.00", "Monthly saving"),
+        ],
+    );
+    forget_last_syncs(&pool).await;
+    let path = format!("/api/connections/{connection}/sync");
+    let (status, answer) = alex.try_to(Method::POST, &path, None).await;
+    assert!(status.is_success(), "{answer}");
+    settle(&shared).await;
+    let after = left().await;
+    assert_eq!(after["flow"], "saving");
+    assert_eq!(after["transfer"]["in_transit"], false);
+    assert_eq!(after["transfer"]["booked_on"], days_ago(1));
+    assert!(after["transfer"]["transaction_id"].is_string());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn a_sync_that_fails_says_why_and_keeps_what_it_had(pool: PgPool) {
     let (app, shared) = server(pool.clone()).await;
     let (alex, _) = two_users(&app).await;

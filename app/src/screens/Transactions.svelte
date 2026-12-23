@@ -6,7 +6,7 @@
   import type { Api, Transaction } from '../lib/api/client';
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
   import { nameOf } from '../lib/entry/draft';
-  import { dayHeading, shapeOf, whatFor } from '../lib/entry/text';
+  import { dayHeading, movement, shapeOf, whatFor } from '../lib/entry/text';
   import { locale, t } from '../lib/i18n/index.svelte';
   import { money } from '../lib/money';
   import { amount } from '../lib/month/text';
@@ -32,8 +32,8 @@
 
   const about = (tx: Transaction) =>
     [
-      desk.accountOf(tx.account_id)?.name,
-      whatFor(tx, desk.items, desk.start),
+      movement(tx, desk.accounts) ??
+        `${desk.accountOf(tx.account_id)?.name ?? ''} · ${whatFor(tx, desk.items, desk.start)}`,
       tx.deleted && t('transactions.deleted'),
     ]
       .filter(Boolean)
@@ -42,7 +42,8 @@
   function matches(tx: Transaction, wanted: string): boolean {
     // Hidden amounts are dots here too: a search must not reveal them.
     const figure = amount(tx.amount_minor, tx.currency, { sign: true });
-    const text = `${nameOf(tx)} ${whatFor(tx, desk.items, desk.start)} ${figure}`;
+    const what = whatFor(tx, desk.items, desk.start);
+    const text = `${nameOf(tx)} ${what} ${movement(tx, desk.accounts) ?? ''} ${figure}`;
     return text.toLowerCase().includes(wanted);
   }
 
@@ -149,9 +150,16 @@
                       </span>
                     </span>
                     <span class="lrow__trail">
-                      <span class="amount" class:amount--in={tx.flow === 'income'}>
-                        {amount(tx.amount_minor, tx.currency, { sign: true })}
-                      </span>
+                      {#if tx.transfer}
+                        <!-- Neither gained nor spent: the line under the name says where it went. -->
+                        <span class="amount amount--transfer">
+                          {amount(Math.abs(tx.amount_minor), tx.currency)}
+                        </span>
+                      {:else}
+                        <span class="amount" class:amount--in={tx.flow === 'income'}>
+                          {amount(tx.amount_minor, tx.currency, { sign: true })}
+                        </span>
+                      {/if}
                     </span>
                   </button>
                 </li>

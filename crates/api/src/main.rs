@@ -165,6 +165,9 @@ async fn serve() -> Result<(), String> {
         // Four syncs a day of every connection, each at its own minutes.
         rahvo_api::sync::schedule(state.pool.clone(), open);
     }
+    // Whoever's transfers were never matched, or by an older matcher.
+    rahvo_api::transfers::schedule(state.pool.clone());
+    rahvo_api::rates::schedule(state.pool.clone());
     if state.sign_up == SignUp::Open {
         tracing::info!("sign-up is open: anyone who reaches this server can create an account");
     }

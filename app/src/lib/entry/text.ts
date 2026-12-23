@@ -66,6 +66,41 @@ export function whatFor(tx: Transaction, items: readonly PlanItem[], start: stri
   }
 }
 
+/**
+ * What a side of a transfer says in the list instead of its account: "Transfer ·
+ * auto · Checking → Savings". Null when the other side isn't known.
+ */
+export function movement(
+  tx: Transaction,
+  accounts: readonly { id: string; name: string }[],
+): string | null {
+  if (!tx.transfer) return null;
+  const nameIn = (wanted: string) => accounts.find(({ id }) => id === wanted)?.name ?? '';
+  const [here, there] = [nameIn(tx.account_id), nameIn(tx.transfer.account_id)];
+  const [from, to] = tx.amount_minor < 0 ? [here, there] : [there, here];
+  return [
+    t(tx.flow === 'saving' ? 'month.line_saving' : 'transactions.transfer'),
+    tx.transfer.auto && t('transactions.auto'),
+    `${from} → ${to}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** The other side of a transfer: its account, and when the money was there. */
+export function otherSide(
+  tx: Transaction,
+  accounts: readonly { id: string; name: string }[],
+): [label: string, value: string] | null {
+  const { transfer } = tx;
+  if (!transfer) return null;
+  const parts = [accounts.find(({ id }) => id === transfer.account_id)?.name ?? ''];
+  if (transfer.booked_on && transfer.booked_on !== tx.booked_on)
+    parts.push(weekDay(transfer.booked_on));
+  if (transfer.in_transit) parts.push(t('entry.in_transit'));
+  return [t(tx.amount_minor < 0 ? 'entry.moved_to' : 'entry.moved_from'), parts.join(' · ')];
+}
+
 /** "Today · 18 Dec", "Wednesday, 16 Dec" */
 export function dayHeading(day: string, today: string, yesterday: string): string {
   if (day === today) return `${t('entry.today')} · ${shortDay(day)}`;

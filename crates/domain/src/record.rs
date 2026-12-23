@@ -47,6 +47,7 @@ pub enum Invalid {
     TextTooLong,
     AmountInvalid,
     CurrencyInvalid,
+    IbanInvalid,
     DateInvalid,
     DueDayInvalid,
 }
@@ -59,6 +60,7 @@ impl Invalid {
             Self::TextTooLong => "text_too_long",
             Self::AmountInvalid => "amount_invalid",
             Self::CurrencyInvalid => "currency_invalid",
+            Self::IbanInvalid => "iban_invalid",
             Self::DateInvalid => "date_invalid",
             Self::DueDayInvalid => "due_day_invalid",
         }
@@ -70,6 +72,7 @@ impl Invalid {
             Self::TextTooLong => "The text is too long (at most 254 characters)",
             Self::AmountInvalid => "The amount is not valid",
             Self::CurrencyInvalid => "The currency must be a three-letter code, like EUR",
+            Self::IbanInvalid => "The IBAN is not valid",
             Self::DateInvalid => "The date must be between 1970 and 2199",
             Self::DueDayInvalid => "The due day must be between 1 and 31",
         }
@@ -97,6 +100,29 @@ pub fn currency(value: &str) -> Result<String, Invalid> {
         Ok(code)
     } else {
         Err(Invalid::CurrencyInvalid)
+    }
+}
+
+/// An IBAN without its spaces, in capitals: a country, two digits, and up to 30
+/// letters and digits. `None` when there is nothing in it.
+pub fn iban(value: Option<&str>) -> Result<Option<String>, Invalid> {
+    let iban: String = value
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<String>()
+        .to_ascii_uppercase();
+    if iban.is_empty() {
+        return Ok(None);
+    }
+    let bytes = iban.as_bytes();
+    if (15..=34).contains(&bytes.len())
+        && bytes[..2].iter().all(u8::is_ascii_uppercase)
+        && bytes[2..4].iter().all(u8::is_ascii_digit)
+        && bytes.iter().all(u8::is_ascii_alphanumeric)
+    {
+        Ok(Some(iban))
+    } else {
+        Err(Invalid::IbanInvalid)
     }
 }
 
@@ -145,6 +171,24 @@ pub fn due_day(value: Option<u32>) -> Result<Option<u32>, Invalid> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_iban_is_kept_without_spaces() {
+        assert_eq!(
+            iban(Some("pt50 0000 0000 0000 0000 0015 4")),
+            Ok(Some("PT50000000000000000000154".to_owned()))
+        );
+        assert_eq!(iban(None), Ok(None));
+        assert_eq!(iban(Some("  ")), Ok(None));
+        for wrong in [
+            "PT50",
+            "5000PT0000000000000000154",
+            "PT50-0000-0000-0000-0000",
+            "PT5é0000000000000000154",
+        ] {
+            assert_eq!(iban(Some(wrong)), Err(Invalid::IbanInvalid), "{wrong}");
+        }
+    }
 
     #[test]
     fn text_is_trimmed_and_bounded() {

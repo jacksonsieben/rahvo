@@ -76,6 +76,7 @@ describe('a transaction', () => {
       counterparty_name: 'Parking',
       flow: 'expense',
       plan_item_id: null,
+      transfer: null,
     };
     expect(transactionBody(transactionDraft(old), 'EUR', ITEMS, old)).toEqual(bodyOf(old));
   });

@@ -45,6 +45,9 @@ const ALLOW_NONE: &str = "preview-allow-none";
 /// Not a secret: 32 bytes of text, for a preview of fake data.
 pub const MASTER_KEY: &[u8; 32] = b"rahvo preview only, not a key!!!";
 
+const DAILY_IBAN: &str = "PT50000000000000000000154";
+const SAVINGS_IBAN: &str = "PT50000000000000000000262";
+
 static SESSIONS: AtomicU64 = AtomicU64::new(0);
 
 #[tokio::main(flavor = "current_thread")]
@@ -180,7 +183,7 @@ fn accounts() -> Value {
         {
             "uid": "preview-daily",
             "identification_hash": "cHJldmlldy1kYWlseQ",
-            "account_id": { "iban": "PT50000000000000000000154" },
+            "account_id": { "iban": DAILY_IBAN },
             "name": "Alex Doe",
             "details": "Conta à ordem",
             "currency": "EUR",
@@ -189,7 +192,7 @@ fn accounts() -> Value {
         {
             "uid": "preview-savings",
             "identification_hash": "cHJldmlldy1zYXZpbmdz",
-            "account_id": { "iban": "PT50000000000000000000262" },
+            "account_id": { "iban": SAVINGS_IBAN },
             "product": "Poupança",
             "currency": "EUR",
             "cash_account_type": "SVGS",
@@ -249,6 +252,8 @@ struct Tx {
     text: &'static str,
     status: &'static str,
     id: Option<&'static str>,
+    /// The other side's account, when the bank says it.
+    iban: Option<&'static str>,
 }
 
 const fn tx(days_ago: i64, amount: &'static str, party: &'static str, text: &'static str) -> Tx {
@@ -260,11 +265,17 @@ const fn tx(days_ago: i64, amount: &'static str, party: &'static str, text: &'st
         text,
         status: "BOOK",
         id: None,
+        iban: None,
     }
 }
 
 const fn with_id(mut tx: Tx, id: &'static str) -> Tx {
     tx.id = Some(id);
+    tx
+}
+
+const fn to_or_from(mut tx: Tx, iban: &'static str) -> Tx {
+    tx.iban = Some(iban);
     tx
 }
 
@@ -280,7 +291,8 @@ const fn usd(mut tx: Tx) -> Tx {
 
 /// What each account moved, over two months. Some have the bank's id and some
 /// none (Rahvo hashes those), two coffees are the same, a card payment was in
-/// dollars, and two are still pending.
+/// dollars, and two are still pending. What goes to the savings account names
+/// it, and arrives there the same day.
 fn movements(uid: &str) -> Vec<Tx> {
     match uid {
         "preview-daily" => vec![
@@ -290,7 +302,10 @@ fn movements(uid: &str) -> Vec<Tx> {
             tx(45, "-140.00", "Águas e Luz", "Electricity and water"),
             tx(40, "-3.20", "Café Avenida", "Coffee"),
             tx(40, "-3.20", "Café Avenida", "Coffee"),
-            with_id(tx(36, "-300.00", "Alex Doe", "To savings"), "pv-d-003"),
+            to_or_from(
+                with_id(tx(36, "-300.00", "Alex Doe", "To savings"), "pv-d-003"),
+                SAVINGS_IBAN,
+            ),
             tx(30, "-18.90", "Cloud Music", "Card payment USD 20.00"),
             with_id(tx(22, "2450.00", "Northwind Ltd", "Salary"), "pv-d-004"),
             with_id(tx(20, "-850.00", "Senhorio Lda", "Rent"), "pv-d-005"),
@@ -298,19 +313,28 @@ fn movements(uid: &str) -> Vec<Tx> {
             tx(14, "-25.00", "Telefonia Norte", "Phone"),
             tx(9, "-3.20", "Café Avenida", "Coffee"),
             tx(6, "-41.30", "Mercado Central", "Groceries"),
-            with_id(tx(5, "-300.00", "Alex Doe", "To savings"), "pv-d-006"),
+            to_or_from(
+                with_id(tx(5, "-300.00", "Alex Doe", "To savings"), "pv-d-006"),
+                SAVINGS_IBAN,
+            ),
             tx(2, "-12.00", "Livraria do Porto", "Books"),
             pending(tx(1, "-35.10", "Restaurante Mar", "Dinner")),
             pending(tx(0, "-7.00", "Metro", "Transport")),
         ],
         "preview-savings" => vec![
-            with_id(
-                tx(36, "300.00", "Alex Doe", "From current account"),
-                "pv-s-001",
+            to_or_from(
+                with_id(
+                    tx(36, "300.00", "Alex Doe", "From current account"),
+                    "pv-s-001",
+                ),
+                DAILY_IBAN,
             ),
-            with_id(
-                tx(5, "300.00", "Alex Doe", "From current account"),
-                "pv-s-002",
+            to_or_from(
+                with_id(
+                    tx(5, "300.00", "Alex Doe", "From current account"),
+                    "pv-s-002",
+                ),
+                DAILY_IBAN,
             ),
         ],
         _ => vec![
@@ -338,6 +362,14 @@ fn as_sent(tx: &Tx) -> Value {
         "remittance_information": [tx.text],
     });
     sent[if sign == "DBIT" { "creditor" } else { "debtor" }] = party;
+    if let Some(iban) = tx.iban {
+        let account = if sign == "DBIT" {
+            "creditor_account"
+        } else {
+            "debtor_account"
+        };
+        sent[account] = json!({ "iban": iban });
+    }
     if tx.text.starts_with("Card payment USD") {
         sent["exchange_rate"] = json!({
             "unit_currency": "USD",

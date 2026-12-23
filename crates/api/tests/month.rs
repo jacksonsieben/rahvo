@@ -1002,7 +1002,7 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .unwrap();
-    let app = server(pool);
+    let app = server(pool.clone());
     let view = async |who: &str| {
         let user = sign_in(&app, &format!("{who}@example.com"), "rahvo preview only").await;
         user.get(&format!("/api/month?today={today}")).await["month"].clone()
@@ -1050,6 +1050,50 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     let calendar = view("calendar").await;
     assert_eq!(calendar["period"]["ending"], "calendar_month");
     assert_eq!(calendar["signals"]["suggestion"]["payer"], "Northwind Ltd");
+
+    // Nobody asked: the server does it on its own.
+    assert_eq!(
+        rahvo_api::transfers::recompute_stale(&pool).await.unwrap(),
+        7
+    );
+    let transfers = view("transfers").await;
+    assert_eq!(transfers["cascade"]["income_minor"], 259_500);
+    assert_eq!(transfers["cascade"]["saving_minor"], 3_000);
+    assert_eq!(transfers["cascade"]["unplanned_minor"], 31_930);
+    assert_eq!(transfers["cascade"]["free_now_minor"], 224_570);
+    let tess = sign_in(&app, "transfers@example.com", "rahvo preview only").await;
+    let mut matched: Vec<(String, String, u64)> = tess
+        .get("/api/transactions")
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tx| !tx["transfer"].is_null())
+        .map(|tx| {
+            (
+                tx["description"].as_str().unwrap().to_owned(),
+                tx["flow"].as_str().unwrap().to_owned(),
+                tx["transfer"]["confidence_pct"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    matched.sort();
+    let row = |text: &str, flow: &str, pct| (text.to_owned(), flow.to_owned(), pct);
+    assert_eq!(
+        matched,
+        [
+            row("Converted from EUR", "transfer", 100),
+            row("Converted to BRL", "transfer", 100),
+            row("From Main", "transfer", 100),
+            row("From Wallet EUR", "saving", 100),
+            row("To Caixa", "transfer", 95),
+            row("To Everyday", "transfer", 90),
+            row("To Everyday", "transfer", 100),
+            row("To Jar", "saving", 100),
+        ]
+    );
+    // Alex's month is the same after matching.
+    assert_eq!(view("alex").await["cascade"], normal["cascade"]);
 
     let close = view("close").await;
     assert_eq!(close["just_closed"], true);
