@@ -63,6 +63,7 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 BEGIN;
 
 TRUNCATE connections, connection_starts, accounts, plan_items, income_sources, declined_payers,
+    declined_ibans,
     period_starts, period_carries, transfer_passes, reference_rates CASCADE;
 
 -- One booked transaction, unless its day hasn't come. `item` is the plan item it
