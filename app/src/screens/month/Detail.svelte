@@ -1,6 +1,7 @@
 <!--
   What is behind one line: its transactions, its plan items with planned
-  against actual, or the sum written out. Beside the cascade on a wide screen,
+  against actual (each opens its payments), or the sum written out. Overrun
+  lists the payments of each item that went over. Beside the cascade on a wide screen,
   in a bottom sheet on a phone.
 -->
 <script lang="ts">
@@ -265,6 +266,12 @@
           },
         ]}
       />
+      {#each over as item (item.id)}
+        {#if item.payments.length > 0}
+          <p class="overline mo-detail__sub">{t('month.payments_of', { name: item.name })}</p>
+          <TransactionList transactions={item.payments} {currency} />
+        {/if}
+      {/each}
     {:else}
       <p class="mo-detail__foot">{t('month.meta_not_over')}.</p>
     {/if}

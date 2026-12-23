@@ -148,7 +148,7 @@ export class Desk {
   /** A fixed item still to come can be left out of this month. */
   get canSkip(): boolean {
     const now = this.monthItem;
-    return now?.type === 'fixed' && now.payments === 0;
+    return now?.type === 'fixed' && now.payments.length === 0;
   }
 
   async load(): Promise<void> {
@@ -228,7 +228,7 @@ export class Desk {
       this.item = itemDraft(this.planItem, this.start, this.currency);
     } else if (mode === 'delete-item' && this.planItem) {
       // Its payments would fall outside the plan: by default it ends after them.
-      const paid = (this.monthItem?.payments ?? 0) > 0;
+      const paid = (this.monthItem?.payments.length ?? 0) > 0;
       const later = itemState(this.planItem, this.start)?.now == null;
       this.item = { ...this.item, when: paid || later ? 'next' : 'now' };
     } else if (mode === 'new-account') {

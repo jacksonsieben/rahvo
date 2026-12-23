@@ -165,6 +165,37 @@ describe('what is behind a line', () => {
     expect(screen.getByText('€410.00 of €600.00 · 5 payments · €190.00 left')).toBeInTheDocument();
   });
 
+  it('an item opens its payments', async () => {
+    await show({ open: december() });
+    await fireEvent.click(row('Variable'));
+    expect(sheet().queryByText('Bakery')).not.toBeInTheDocument();
+
+    const toggle = sheet().getByRole('button', { name: 'See its 5 payments' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(sheet().getByText('Bakery')).toBeInTheDocument();
+    expect(sheet().getAllByText('Market')).toHaveLength(3);
+    expect(sheet().getByText('Everyday · 3 Dec')).toBeInTheDocument();
+
+    await fireEvent.click(sheet().getByRole('button', { name: 'Hide payments' }));
+    expect(sheet().queryByText('Bakery')).not.toBeInTheDocument();
+  });
+
+  it('an item with nothing linked has no payments to open', async () => {
+    await show({ open: december() });
+    await fireEvent.click(row('Fixed'));
+    expect(sheet().getAllByRole('button', { name: 'See its payment' })).toHaveLength(1);
+  });
+
+  it('overrun shows the transactions that went over', async () => {
+    await show({ open: december() });
+    await fireEvent.click(row('Overrun'));
+    expect(sheet().getByText('Payments to Rent')).toBeInTheDocument();
+    expect(sheet().getByText('Landlord')).toBeInTheDocument();
+    expect(sheet().getByText('Everyday · 1 Dec')).toBeInTheDocument();
+  });
+
   it('every line opens', async () => {
     await show({ open: december() });
     for (const name of ['Income received', 'Saving', 'Free to spend', 'Unplanned so far']) {

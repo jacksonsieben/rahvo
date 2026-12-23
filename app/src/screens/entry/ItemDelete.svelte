@@ -14,7 +14,7 @@
   let { api, desk, item }: { api: Api; desk: Desk; item: PlanItem } = $props();
 
   const name = $derived(versionOf(item, desk.start)?.name ?? '');
-  const payments = $derived(desk.monthItem?.payments ?? 0);
+  const payments = $derived(desk.monthItem?.payments.length ?? 0);
   const paid = $derived(
     payments > 0
       ? tn('plan.payments', payments, {
