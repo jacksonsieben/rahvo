@@ -188,7 +188,11 @@ impl Ledger {
             .any(|skip| skip.plan_item == item.id && period.contains(skip.day));
 
         let status = match item.kind {
-            PlanItemType::Variable | PlanItemType::ExpectedIncome => ItemStatus::Envelope,
+            PlanItemType::ExpectedIncome => ItemStatus::Envelope,
+            // A skipped envelope reserves nothing; what was already spent on
+            // it still counts.
+            PlanItemType::Variable if skipped => ItemStatus::Skipped,
+            PlanItemType::Variable => ItemStatus::Envelope,
             _ if paid => ItemStatus::Paid,
             _ if skipped => ItemStatus::Skipped,
             _ if closed => ItemStatus::Missing,
@@ -202,7 +206,7 @@ impl Ledger {
             (PlanItemType::ExpectedIncome, _) => 0,
             // An envelope stays reserved in full; at close, what is left of it
             // returns to free.
-            (PlanItemType::Variable, _) if !closed => planned,
+            (PlanItemType::Variable, ItemStatus::Envelope) if !closed => planned,
             (PlanItemType::Variable, _) | (_, ItemStatus::Paid) => actual.min(planned),
             (_, ItemStatus::Skipped) => 0,
             // Reserved until paid, also past its day; never paid counts nothing.
@@ -445,6 +449,30 @@ mod tests {
             .txs
             .push(linked("Home insurance", "2026-12-18", 12_000));
         assert_eq!(december(&ledger).cascade.free_now_minor, before);
+    }
+
+    #[test]
+    fn a_skipped_envelope_reserves_only_what_was_spent() {
+        let mut ledger = normal();
+        let before = december(&ledger);
+        let spent = item(&before, "Personal").actual_minor;
+        ledger.skips.push(Skip {
+            plan_item: item_id("Personal"),
+            day: d("2026-12-01"),
+        });
+        let month = december(&ledger);
+        let personal = item(&month, "Personal");
+        assert_eq!(personal.status, ItemStatus::Skipped);
+        assert_eq!(personal.counted_minor, spent.min(8_000));
+        assert_eq!(
+            month.cascade.variable_minor,
+            before.cascade.variable_minor - 8_000 + spent.min(8_000)
+        );
+        assert_eq!(
+            month.cascade.free_now_minor,
+            before.cascade.free_now_minor + 8_000 - spent.min(8_000)
+        );
+        sum_holds(&month.cascade);
     }
 
     // "Saving".
