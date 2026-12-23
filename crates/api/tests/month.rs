@@ -266,6 +266,16 @@ async fn the_plan_is_reserved_paid_and_skipped(pool: PgPool) {
     alex.delete(&skip).await;
     assert_eq!(alex.month().await["cascade"]["free_now_minor"], 48_000);
 
+    // A skipped envelope reserves nothing either.
+    let skip = format!("/api/plan-items/{groceries}/skips/2026-12-01?{TODAY}");
+    alex.put(&skip, json!({})).await;
+    let month = alex.month().await;
+    assert_eq!(month["cascade"]["variable_minor"], 0);
+    assert_eq!(month["cascade"]["free_now_minor"], 88_000);
+    assert_eq!(month["items"][1]["status"], "skipped");
+    alex.delete(&skip).await;
+    assert_eq!(alex.month().await["cascade"]["free_now_minor"], 48_000);
+
     // Over the envelope, the excess is only on its own line.
     let shopping = alex.book(&account, "2026-12-05", -45_000, "Market").await;
     let link = format!("/api/transactions/{shopping}/plan-item");
