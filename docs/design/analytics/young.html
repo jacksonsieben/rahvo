@@ -1387,9 +1387,10 @@ body[data-view="accounts"] .sheet__panel { border: 1px solid var(--line); }
 .op-range::before { content: ""; position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: var(--line); }
 .op-range i { position: absolute; top: 4px; height: 14px; background: color-mix(in srgb, var(--c-green, #2e9b5c) 30%, transparent); border: 1px solid var(--c-green, #2e9b5c); }
 .op-range b { position: absolute; top: 0; width: 2px; height: 22px; background: var(--ink); }
-.op-frame { display: block; width: 390px; height: 560px; border: 0; transform: scale(.72); transform-origin: 0 0; margin-bottom: -157px; margin-right: -109px; }
-.op-alt__body:has(.op-frame) { overflow: hidden; padding: 0; }
-.op-frame--tall { height: 760px; margin-bottom: -213px; }
+/* Views drawn inline in options.html: always the phone version. */
+.op-inline .an-where { margin: 0; }
+.op-inline .an-trend--12 { display: none !important; }
+.op-inline .an-trend--6 { display: block !important; }
 </style>
 <script>/* ../shell/assets/dotmatrix.js */
 /*
@@ -2680,7 +2681,7 @@ body[data-view="accounts"] .sheet__panel { border: 1px solid var(--line); }
   }
   function trendBlock(sel, opts) {
     opts = opts || {};
-    var alt = q("alt");
+    var alt = opts.alt || q("alt");
     if (!opts.per30 && (alt === "bars" || alt === "diff")) {
       var f = alt === "bars" ? trendBars : trendDiff, s6 = f(A.CUR - 5, sel), s12 = f(0, sel);
       var key2 = alt === "bars"
@@ -3031,6 +3032,13 @@ body[data-view="accounts"] .sheet__panel { border: 1px solid var(--line); }
 
   document.addEventListener("DOMContentLoaded", function () {
     DM = window.rahvoDM; T = DM.tint;
+    /* options.html draws some of these views inline, without the screen. */
+    window.rahvoAnViews = {
+      trend: function (alt) { return trendBlock(A.CUR, { alt: alt }); },
+      where: function (how) { return whereItWent(A.period(A.CUR), how); },
+      late: STARTS.late
+    };
+    if (!document.getElementById("an-main")) return;
     state = document.body.dataset.state;
     if (STARTS[state]) STARTS[state]();
     main = document.getElementById("an-main"); sheet = document.querySelector(".an-sheet"); sheetBody = sheet.querySelector(".mo-sheet-body");

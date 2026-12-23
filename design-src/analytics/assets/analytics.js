@@ -245,7 +245,7 @@
   }
   function trendBlock(sel, opts) {
     opts = opts || {};
-    var alt = q("alt");
+    var alt = opts.alt || q("alt");
     if (!opts.per30 && (alt === "bars" || alt === "diff")) {
       var f = alt === "bars" ? trendBars : trendDiff, s6 = f(A.CUR - 5, sel), s12 = f(0, sel);
       var key2 = alt === "bars"
@@ -596,6 +596,13 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     DM = window.rahvoDM; T = DM.tint;
+    /* options.html draws some of these views inline, without the screen. */
+    window.rahvoAnViews = {
+      trend: function (alt) { return trendBlock(A.CUR, { alt: alt }); },
+      where: function (how) { return whereItWent(A.period(A.CUR), how); },
+      late: STARTS.late
+    };
+    if (!document.getElementById("an-main")) return;
     state = document.body.dataset.state;
     if (STARTS[state]) STARTS[state]();
     main = document.getElementById("an-main"); sheet = document.querySelector(".an-sheet"); sheetBody = sheet.querySelector(".mo-sheet-body");

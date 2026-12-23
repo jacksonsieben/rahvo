@@ -5,7 +5,7 @@
  */
 (function () {
   "use strict";
-  var A, E, t, eur, plus, DM, T;
+  var A, E, t, eur, plus, DM, T, V;
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function lang(url) { return url + (url.indexOf("?") < 0 ? "?" : "&") + "lang=" + E.lang; }
@@ -46,9 +46,9 @@
 
     out.push(q(14, t("Where it went under the month: how many categories", "Para onde foi embaixo do mês: quantas categorias"),
       t("The section under the cascade, on the phone. All categories are always on the analytics screen.", "A seção embaixo da cascata, no celular. Todas as categorias estão sempre na tela de análises."), [
-        alt(t("3 and the rest", "3 e o resto"), '<iframe class="op-frame" src="' + lang("month.html?where=3") + '#where-h" title="3" loading="lazy"></iframe>', '<a href="' + lang("month.html?where=3") + '">' + t("Open", "Abrir") + "</a>", true),
-        alt("5", '<iframe class="op-frame" src="' + lang("month.html?where=5") + '#where-h" title="5" loading="lazy"></iframe>', '<a href="' + lang("month.html?where=5") + '">' + t("Open", "Abrir") + "</a>"),
-        alt(t("The proportion bar only", "Só a barra de proporção"), '<iframe class="op-frame" src="' + lang("month.html?where=bar") + '#where-h" title="bar" loading="lazy"></iframe>', '<a href="' + lang("month.html?where=bar") + '">' + t("Open", "Abrir") + "</a>")]));
+        alt(t("3 and the rest", "3 e o resto"), '<div class="op-inline">' + V.where("3") + '</div>', '<a href="' + lang("month.html?where=3") + '">' + t("Open", "Abrir") + "</a>", true),
+        alt("5", '<div class="op-inline">' + V.where("5") + '</div>', '<a href="' + lang("month.html?where=5") + '">' + t("Open", "Abrir") + "</a>"),
+        alt(t("The proportion bar only", "Só a barra de proporção"), '<div class="op-inline">' + V.where("bar") + '</div>', '<a href="' + lang("month.html?where=bar") + '">' + t("Open", "Abrir") + "</a>")]));
 
     out.push(q(3, t("How the rest of the period is projected", "Como o resto do período é projetado"),
       t("December, day 22. The same Free now, ", "Dezembro, dia 22. O mesmo Livre agora, ") + eur(pr.free) + t(", three ways to say where it lands.", ", três jeitos de dizer onde ele para."), [
@@ -154,7 +154,11 @@
         alt(t("In Kept", "Em Guardado"), line(t("Spent at close", "Gasto no fechamento"), eur(-pr.spentAtClose)) + line(t("Kept at close", "Guardado no fechamento"), eur(-E.SAVING)), t("Kept is never spending, as everywhere else in analytics.", "Guardado nunca é gasto, como em todo o resto das análises."), true),
         alt(t("In Spent, as the spec reads", "Em Gasto, como o spec diz"), line(t("Spent at close", "Gasto no fechamento"), eur(-(pr.spentAtClose + pr.savingLeft))) + line(t("Kept at close", "Guardado no fechamento"), eur(-cur.keptTotal)), t("The spec's formula, word for word. Saving would show as spending.", "A fórmula do spec, ao pé da letra. A poupança apareceria como gasto."))]));
 
-    var fr = function (alt) { var u = lang("late.html" + (alt ? "?alt=" + alt : "")); return '<iframe class="op-frame op-frame--tall" src="' + u + '#trend-h" title="' + (alt || "cells") + '" loading="lazy"></iframe>'; };
+    /* The late-salary December, drawn inline in each version (no iframe). */
+    var keep = { today: A.S.today, late: A.S.late }, charts = {};
+    V.late(); ["cells", "bars", "diff"].forEach(function (k) { charts[k] = V.trend(k); });
+    A.S.today = keep.today; A.S.late = keep.late;
+    var fr = function (alt) { return '<div class="op-inline op-inline--trend">' + charts[alt || "cells"] + "</div>"; };
     var op = function (alt) { var u = lang("late.html" + (alt ? "?alt=" + alt : "")); return '<a href="' + u + '">' + t("Open (phone)", "Abrir (celular)") + "</a> · " + t("on a wide window it shows 12 periods", "numa janela larga mostra 12 períodos"); };
     out.push(q(16, t("Spent per period: how to draw it", "Gasto por período: como desenhar"),
       t("Asked on the PR: the ▲ and ○ cells don't make it clear what is happening. Three versions of the same series (the late-salary December), to choose one.", "Pedido no PR: as células ▲ e ○ não deixam claro o que está acontecendo. Três versões da mesma série (o dezembro do salário atrasado), para escolher uma."), [
@@ -166,7 +170,7 @@
   }
 
   document.addEventListener("DOMContentLoaded", function () {
-    A = window.rahvoAn; E = A.E; t = A.t; eur = E.eur; plus = E.plus; DM = window.rahvoDM; T = DM.tint;
+    V = window.rahvoAnViews; A = window.rahvoAn; E = A.E; t = A.t; eur = E.eur; plus = E.plus; DM = window.rahvoDM; T = DM.tint;
     document.documentElement.lang = t("en", "pt-BR");
     document.querySelector("h1").textContent = t("Analytics: the open decisions", "Análises: as decisões em aberto");
     document.querySelector(".lead").textContent = t("Spec 06 leaves these for the operator. Each one shows its alternatives side by side, with the same December as the other pages. The framed one is what the spec assumes and the other pages show.",
