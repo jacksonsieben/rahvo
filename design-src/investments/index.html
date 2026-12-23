@@ -50,6 +50,7 @@
     <div class="mo-states">
       <div class="en-state"><b>December, Saving open</b><p>The cascade as approved; the deposit fills the saving item “Invest”, on the bank’s date.</p><nav><a href="month.html?lang=en">English</a><a href="month.html?lang=pt">Português</a></nav></div>
       <div class="en-state"><b>The first deposit, asked once</b><p>Same amount, a day apart, no IBAN on the Trading 212 side: Rahvo asks, and the answer becomes a rule.</p><nav><a href="review.html?lang=en">English</a><a href="review.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>December with a withdrawal to Checking</b><p>€250 out of Trading 212 to Checking on 17 Dec is taken from savings (decision 2, decided): Saving €50.00, Free now €362.70.</p><nav><a href="month-withdrawal.html?lang=en">English</a><a href="month-withdrawal.html?lang=pt">Português</a></nav></div>
     </div>
   </section>
 
@@ -57,8 +58,8 @@
     <h2>Open decisions, side by side</h2>
     <p class="small muted" style="margin-bottom: 12px">Also on the page: 1 where the key lives, 4 and 7 how fresh the value is, 5 fees, 9 key expiry, 10 an untracked account, 11 demo.</p>
     <div class="mo-states">
-      <div class="en-state"><b>All of them</b><p>Each open decision of spec 08 that changes a screen, with its alternatives next to each other.</p><nav><a href="compare.html?lang=en">English</a><a href="compare.html?lang=pt">Português</a></nav></div>
-      <div class="en-state"><b>2 · How a withdrawal counts</b><p>A transfer, negative saving, or asked.</p><nav><a href="compare.html?lang=en#d2">English</a><a href="compare.html?lang=pt#d2">Português</a></nav></div>
+      <div class="en-state"><b>All of them</b><p>Each decision of spec 08 that changes a screen (2 is decided), with its alternatives next to each other.</p><nav><a href="compare.html?lang=en">English</a><a href="compare.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>2 · How a withdrawal counts · decided</b><p>To Checking: taken from savings. To a savings account: a plain transfer.</p><nav><a href="compare.html?lang=en#d2">English</a><a href="compare.html?lang=pt#d2">Português</a></nav></div>
       <div class="en-state"><b>3 · Dividends in the cascade</b><p>Kept out while in the broker, or income when paid.</p><nav><a href="compare.html?lang=en#d3">English</a><a href="compare.html?lang=pt#d3">Português</a></nav></div>
       <div class="en-state"><b>6 · Profit and loss</b><p>Not shown, or Trading 212’s own figures.</p><nav><a href="compare.html?lang=en#d6">English</a><a href="compare.html?lang=pt#d6">Português</a></nav></div>
       <div class="en-state"><b>12 · Holdings detail</b><p>Positions and fills, or only the total.</p><nav><a href="compare.html?lang=en#d12">English</a><a href="compare.html?lang=pt#d12">Português</a></nav></div>
@@ -68,6 +69,7 @@
   <section>
     <h2>What is decided here</h2>
     <ul class="mo-q">
+      <li><b>A withdrawal counts by where it lands</b> (decision 2, decided on the PR). Out of Trading 212 into Checking, or any account that is not savings: taken from savings, so it lowers the month’s Saving and raises Free now. Into a savings account such as Wise Jar: a plain transfer, counted nowhere.</li>
       <li><b>Investments live in Accounts.</b> No sixth place in the navigation: a group in the account list, after the bank connections, and Trading 212 is one more thing “Add” offers.</li>
       <li><b>The key is checked before anything is saved.</b> One call per permission. A 401 marks key and secret; a 403 names the permission to turn on in Trading 212. A key that can also place orders works, with a warning.</li>
       <li><b>The secret is never shown again.</b> The connection shows the key’s last 4 characters, the date it was added, real money or demo, and when it last synced.</li>

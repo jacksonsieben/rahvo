@@ -15,10 +15,13 @@ português (Brasil). Nenhum código do app.
   calcula ganho nem percentual: mostra o que entrou e saiu ao lado do que vale.
 - Um depósito é poupança: preenche o item de poupança, uma vez, na data do
   banco. O dezembro aprovado fica igual: Livre agora €112,70.
+- **Decisão 2, decidida no PR:** um saque da Trading 212 que cai na conta
+  corrente (uma conta que não é poupança) é tirado da poupança: reduz a
+  Poupança do mês e sobe o Livre agora (€250 em 17/12 → €362,70). Se cair numa
+  poupança, como o Wise Jar, é uma transferência simples e nada muda.
 
 **Para o operador escolher** (lado a lado em
-[compare.html](compare.html)): 1 onde fica a chave, 2 como um saque conta,
-3 dividendos na cascata, 4 + 7 frequência do valor e retenção, 5 taxas,
+[compare.html](compare.html)): 1 onde fica a chave, 3 dividendos na cascata, 4 + 7 frequência do valor e retenção, 5 taxas,
 6 lucro e prejuízo, 8 exportação CSV, 9 validade da chave, 10 conta não
 acompanhada, 11 ambiente demo, 12 detalhe dos ativos. Mais três questões de
 design no fim deste README.
@@ -44,8 +47,9 @@ language. Open a page on a wide window (1100 px or more) for the desktop layout.
 | `revoked.html` | The key was deleted in Trading 212: syncing stops, everything stays, a new key fixes it |
 | `replace.html` | Replace the key with one from another Trading 212 account: refused |
 | `month.html` | December with Saving open: "Invest · to Trading 212" done 15 Dec, both sides of the deposit |
+| `month-withdrawal.html` | The same December with €250 taken out of Trading 212 to Checking on 17 Dec: Saving €50.00, Free now €362.70, both sides of the withdrawal |
 | `review.html` | The first deposit, asked once (score 0.58), with what "Yes" changes and the rule it makes |
-| `compare.html` | The open decisions of spec 08, with their alternatives side by side (anchors `#d1` … `#d12`) |
+| `compare.html` | The decisions of spec 08, with their alternatives side by side (anchors `#d1` … `#d12`); `#d2` shows decision 2's two decided cases |
 
 ## The data
 
@@ -63,6 +67,19 @@ public market data; the account, its key and every amount are made up.
   €100. Free now stays €112.70.
 
 ## Decided here
+
+- **A withdrawal counts by where it lands** (spec 08's decision 2, decided by
+  the operator on PR #61; spec 08 is merged, so the decision is recorded here).
+  - Out of Trading 212 into Checking, or any account that is not of kind
+    `savings` or `investment`: **taken from savings**. It lowers the month's
+    Saving line ("€250.00 taken from savings"), once, on the date it left
+    Trading 212 (the debit side, as spec 03 counts a saving), so Free now
+    rises: €112.70 → €362.70 in the example. A deposit and a withdrawal in the
+    same month cancel out.
+  - Into a savings account such as Wise Jar: **a plain transfer**, counted
+    nowhere. The money is still saved.
+  - On the account, a withdrawal to Checking reads "Taken from savings · to
+    Checking".
 
 - **Investments live in Accounts**, after the bank connections; "Add" offers
   Trading 212 next to a bank and an account kept by hand.
@@ -86,13 +103,13 @@ public market data; the account, its key and every amount are made up.
 
 ## Open decisions of spec 08
 
-The screens follow the option the spec assumes. [compare.html](compare.html)
+Decision 2 is decided (above) and no longer here. For the others, the screens
+follow the option the spec assumes. [compare.html](compare.html)
 shows the others next to it, on the same December.
 
 | # | Decision | Assumed | Alternatives shown |
 |---|---|---|---|
 | 1 | Where the key lives | Per connection, sealed in the database | One key the operator sets in a server file |
-| 2 | How a withdrawal counts (€250 out on 17 Dec) | A plain transfer: Free now stays €112.70 | Negative saving: Free now €362.70; asked each time, in Review |
 | 3 | Dividends and interest in the cascade | Not while in the broker | Income when paid: Free now €133.79 |
 | 4, 7 | Value refresh and retention | Hourly plus on opening; hourly kept 90 days, then daily | With the history sync, 4 a day; every 15 min in market hours. Retention changes no screen beyond what “Over time” can draw |
 | 5 | Fees (a €0.70 card-deposit fee) | Inside the account | An expense in the month: Free now €112.00 |
@@ -122,4 +139,4 @@ python3 design-src/investments/build.py
 ```
 
 It inlines every stylesheet and script, so each page opens on its own, and lists
-the 16 pages it wrote. Edit the sources, then run it and commit both.
+the 17 pages it wrote. Edit the sources, then run it and commit both.

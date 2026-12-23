@@ -2173,15 +2173,15 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
     if (x.type === "fee") return t("Fee", "Taxa");
     return pos(x.tk).name + " · " + t("dividend", "dividendo");
   }
-  function moveShape(x) { return x.type === "deposit" ? "vbar" : x.type === "withdraw" ? "bar" : x.type === "fee" ? "quarter" : "circle"; }
+  function moveShape(x) { return x.type === "deposit" ? "vbar" : x.type === "withdraw" ? "vbar" : x.type === "fee" ? "quarter" : "circle"; }
   function moveMeta(x) {
     if (x.type === "deposit") return t("Saving · from Checking", "Poupança · da Conta corrente");
-    if (x.type === "withdraw") return t("Between my accounts · to Checking", "Entre minhas contas · para a Conta corrente");
+    if (x.type === "withdraw") return t("Taken from savings · to Checking", "Tirado da poupança · para a Conta corrente");
     if (x.type === "dividend") return x.shares + t(" shares · stays in the account", " cotas · fica na conta");
     return t("Stays in the account", "Fica na conta");
   }
   function moveRow(x) {
-    return line(mark(moveShape(x), x.type === "withdraw" ? "var(--ink)" : null), esc(moveName(x)), day(x.date) + " · " + moveMeta(x),
+    return line(mark(moveShape(x)), esc(moveName(x)), day(x.date) + " · " + moveMeta(x),
       '<span class="amount' + (x.amount > 0 && x.type !== "deposit" ? " amount--in" : "") + '">' + plus(x.amount) + "</span>");
   }
   function pos(tk) { return I.POSITIONS.filter(function (p) { return p.tk === tk; })[0]; }
@@ -2446,6 +2446,14 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
         '<span class="cz__bar">' + cells(l) + "</span></" + tag + "></li>";
     }).join("") + "</ol>" + (opts.static ? "" : '<p class="cz__key">' + t("One cell ≈ €100 · ● in · ■ fixed · ▮ saving · ▲ variable · ◔ unplanned · ◆ over · ◗ free", "Uma célula ≈ €100 · ● entrou · ■ fixo · ▮ poupança · ▲ variável · ◔ não planejado · ◆ excesso · ◗ livre") + "</p>");
   }
+  /* Decision 2, decided on PR #61: money out of Trading 212 into an account that
+   * is not savings or investment (Checking) is taken from savings: it lowers
+   * the Saving line. Into a savings account it stays a plain transfer. */
+  var WD = 25000;
+  function withdrawn(m) {
+    return Object.assign({}, m, { saving: m.saving - WD, withdrawn: true,
+      savingMeta: t("2 of 2 done · " + eur(-WD) + " taken from savings", "2 de 2 feitos · " + eur(-WD) + " tirados da poupança") });
+  }
   function free(m) { return m.income + m.carried - m.fixed - m.saving - m.variable - m.unplanned - m.over; }
   function monthHTML() {
     return '<section class="card hero mo-hero"><button type="button" class="mo-hero__btn" data-line="free"><span class="overline">' + t("Free now", "Livre agora") + '</span><span class="mo-hero__fig">' + figure(free(M), 44) + "</span></button>" +
@@ -2459,12 +2467,20 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
         ? line('<span class="mo-lead">' + mark("ring", T.vbar) + "</span>", t("Invest", "Investir"), t("Due 16 Dec · to Trading 212 Invest · a deposit is waiting for your answer", "Vence 16 dez · para a Trading 212 Invest · um depósito espera sua resposta"), '<span class="amount">' + eur(-10000) + "</span>")
         : line('<span class="mo-lead">' + mark("vbar") + "</span>", t("Invest", "Investir"), t("Done 15 Dec · to Trading 212 Invest", "Feito 15 dez · para a Trading 212 Invest"), '<span class="amount">' + eur(-10000) + "</span>")
     ];
+    if (m.withdrawn) rows.push(line('<span class="mo-lead">' + mark("vbar") + "</span>", t("Taken from savings", "Tirado da poupança"), t("17 Dec · from Trading 212 Invest · to Checking", "17 dez · da Trading 212 Invest · para a Conta corrente"), '<span class="amount amount--in">' + plus(WD) + "</span>"));
     return '<ul class="list">' + rows.join("") + "</ul>";
+  }
+  function withdrawalPair() {
+    return '<p class="overline" style="margin-top:16px">' + t("The withdrawal, both sides", "O saque, os dois lados") + '</p><div class="iv-pair">' +
+      '<div><span class="overline">Trading 212 · ' + day("2026-12-17") + '</span><b class="amount">' + eur(-WD) + "</b><span>" + t("Withdrawal", "Saque") + "</span></div>" +
+      '<span class="iv-pair__to" aria-hidden="true">→</span>' +
+      '<div><span class="overline">' + t("Checking", "Conta corrente") + " · " + day("2026-12-18") + '</span><b class="amount amount--in">' + plus(WD) + "</b><span>Trading 212 · " + t("transfer", "transferência") + "</span></div></div>" +
+      '<p class="mo-detail__foot">' + t("Checking is not a savings account, so the money left savings: it comes off this month's Saving, once, on the date it left Trading 212 (the debit side, as spec 03 counts a saving). Had it gone to Wise Jar, it would still be saved, and nothing here would move.", "A Conta corrente não é poupança, então o dinheiro saiu da poupança: sai da Poupança deste mês, uma vez, na data em que saiu da Trading 212 (o lado do débito, como o spec 03 conta uma poupança). Se tivesse ido para o Wise Jar, continuaria guardado, e nada aqui mudaria.") + "</p>";
   }
   function detail(k) {
     var over = '<p class="overline">' + t("December · ", "Dezembro · ");
     if (k === "saving") return '<div class="mo-detail">' + over + t("Saving", "Poupança") + '</p><p class="mo-detail__fig amount">' + eur(-M.saving) + "</p>" +
-      '<p class="mo-detail__why">' + t("Money put away comes off the top like a fixed cost, but it is kept: it shows on the account it went to.", "Dinheiro guardado sai do topo como um custo fixo, mas fica com você: aparece na conta para onde foi.") + "</p>" + savingRows({}) +
+      '<p class="mo-detail__why">' + t("Money put away comes off the top like a fixed cost, but it is kept: it shows on the account it went to.", "Dinheiro guardado sai do topo como um custo fixo, mas fica com você: aparece na conta para onde foi.") + "</p>" + savingRows(M) + (M.withdrawn ? withdrawalPair() : "") +
       '<p class="overline" style="margin-top:16px">' + t("The deposit, both sides", "O depósito, os dois lados") + '</p><div class="iv-pair">' +
       '<div><span class="overline">' + t("Checking", "Conta corrente") + " · " + day("2026-12-15") + '</span><b class="amount">' + eur(-10000) + "</b><span>Trading 212 · " + t("transfer", "transferência") + "</span></div>" +
       '<span class="iv-pair__to" aria-hidden="true">→</span>' +
@@ -2502,7 +2518,7 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
 
   /* -------------------------------------------- screen: open decisions */
   function alt(name, tag, inner, note) {
-    return '<div class="iv-alt' + (tag === "default" ? " iv-alt--default" : "") + '"><p class="iv-alt__tag">' + (tag === "default" ? t("Assumed by the spec", "Assumida pelo spec") : t("Alternative", "Alternativa")) + '</p><h3>' + name + "</h3>" + inner + (note ? '<p class="iv-alt__note">' + note + "</p>" : "") + "</div>";
+    return '<div class="iv-alt' + (tag === "default" || tag === "decided" ? " iv-alt--default" : "") + '"><p class="iv-alt__tag">' + (tag === "decided" ? t("Decided", "Decidido") : tag === "default" ? t("Assumed by the spec", "Assumida pelo spec") : t("Alternative", "Alternativa")) + '</p><h3>' + name + "</h3>" + inner + (note ? '<p class="iv-alt__note">' + note + "</p>" : "") + "</div>";
   }
   function decision(n, id, title, q, alts) {
     return '<section class="iv-dec" id="' + id + '"><div class="section-title"><h2>' + n + " · " + title + "</h2></div><p class=\"iv-dec__q\">" + q + '</p><div class="iv-alts iv-alts--' + alts.length + '">' + alts.join("") + "</div></section>";
@@ -2511,13 +2527,12 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
   function cascadeMini(m, markLines) { return '<div class="card card--flush iv-mini">' + cascade(m, { static: true, mark: markLines }) + "</div>"; }
   function compareHTML() {
     var W = 25000, DV = 2109, FEE = 70;
-    var out = '<p class="en-foot" style="margin-bottom:8px">' + t("Each open decision of spec 08 that changes a screen, with its alternatives side by side. The screens of this design follow the assumed one. Decision 8 (CSV exports) changes no screen except the first sync's wording; it is in the README.", "Cada decisão em aberto do spec 08 que muda uma tela, com as alternativas lado a lado. As telas deste design seguem a assumida. A decisão 8 (exportações CSV) não muda nenhuma tela além do texto da primeira sincronização; está no README.") + "</p>";
+    var out = '<p class="en-foot" style="margin-bottom:8px">' + t("Each decision of spec 08 that changes a screen, with its alternatives side by side. Decision 2 is decided, with both of its cases; for the others, the screens follow the assumed one. Decision 8 (CSV exports) changes no screen except the first sync's wording; it is in the README.", "Cada decisão do spec 08 que muda uma tela, com as alternativas lado a lado. A decisão 2 está decidida, com os dois casos; nas outras, as telas seguem a assumida. A decisão 8 (exportações CSV) não muda nenhuma tela além do texto da primeira sincronização; está no README.") + "</p>";
 
-    out += decision(2, "d2", t("How a withdrawal counts in the month", "Como um saque conta no mês"),
-      t("Say you take " + eur(W) + " out of Trading 212 to Checking on 17 Dec.", "Digamos que você saque " + eur(W) + " da Trading 212 para a Conta corrente em 17 dez."), [
-        alt(t("A: a plain transfer", "A: uma transferência simples"), "default", cascadeMini(M, []), t("Nothing moves: Free now stays " + eur(free(M)) + ". Money taken out of savings doesn't raise it; plan for it, or skip a saving item.", "Nada muda: Livre agora fica " + eur(free(M)) + ". Dinheiro tirado da poupança não o aumenta; planeje, ou pule um item de poupança.")),
-        alt(t("B: negative saving", "B: poupança negativa"), "", cascadeMini(Object.assign({}, M, { saving: M.saving - W, savingMeta: t("2 of 2 done · " + eur(-W) + " taken from savings", "2 de 2 feitos · " + eur(-W) + " tirados da poupança") }), ["saving", "free"]), t("Saving shows “Taken from savings”: a deposit and a withdrawal in the same month cancel out. Free now rises to " + eur(free(M) + W) + ".", "Poupança mostra “Tirado da poupança”: um depósito e um saque no mesmo mês se anulam. Livre agora sobe para " + eur(free(M) + W) + ".")),
-        alt(t("C: asked each time", "C: perguntado a cada vez"), "", mini('<p class="overline">' + t("Review · 1", "Revisão · 1") + '</p><p style="margin:6px 0 4px"><b>' + t(eur(W) + " came from Trading 212.", eur(W) + " vieram da Trading 212.") + "</b></p><p class=\"small\">" + t("Is it for spending this month?", "É para gastar neste mês?") + '</p><div class="iv-q__acts">' + '<button class="btn" type="button">' + t("Yes · it counts as B", "Sim · conta como B") + '</button><button class="btn btn--secondary" type="button">' + t("No · as A", "Não · como A") + "</button></div>"), t("One more question in the queue per withdrawal; the answer could become a rule.", "Uma pergunta a mais na fila por saque; a resposta pode virar regra."))
+    out += decision(2, "d2", t("How a withdrawal counts in the month · decided", "Como um saque conta no mês · decidido"),
+      t("Decided on this PR: it depends on where the money lands. Say you take " + eur(W) + " out of Trading 212 on 17 Dec.", "Decidido neste PR: depende de onde o dinheiro cai. Digamos que você saque " + eur(W) + " da Trading 212 em 17 dez."), [
+        alt(t("To Checking: taken from savings", "Para a Conta corrente: tirado da poupança"), "decided", cascadeMini(withdrawn(M), ["saving", "free"]), t("It left savings for an account that is not one: Saving shows “" + eur(-W) + " taken from savings”, so a deposit and a withdrawal in the same month cancel out. Free now rises to " + eur(free(M) + W) + ". <a href=\"month-withdrawal.html\">The month with it</a>", "Saiu da poupança para uma conta que não é poupança: Poupança mostra “" + eur(-W) + " tirados da poupança”, então um depósito e um saque no mesmo mês se anulam. Livre agora sobe para " + eur(free(M) + W) + ". <a href=\"month-withdrawal.html\">O mês com ele</a>")),
+        alt(t("To Wise Jar, a savings account: a plain transfer", "Para o Wise Jar, uma conta poupança: uma transferência simples"), "decided", cascadeMini(M, []), t("It stays saved, only somewhere else: counted nowhere. Free now stays " + eur(free(M)) + ".", "Continua guardado, só em outro lugar: não conta em lugar nenhum. Livre agora fica " + eur(free(M)) + "."))
       ]);
 
     out += decision(3, "d3", t("Dividends and interest in the cascade", "Dividendos e juros na cascata"),
@@ -2626,7 +2641,8 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
       open("connect", { replace: true, d: Object.assign(connectData(), { key: "88112233ZyXwVuTs41KD", secret: "s3cr3t-placeholder" }), err: {
         top: "<b>" + t("This key belongs to another Trading 212 account.", "Esta chave é de outra conta da Trading 212.") + "</b> " + t("To add that account, use “Add another Trading 212 account”. This one keeps its old key until you give one of its own.", "Para adicionar aquela conta, use “Adicionar outra conta da Trading 212”. Esta mantém a chave antiga até você dar uma dela.") } });
     },
-    month: function () { ui = { line: "saving", sheet: true }; }
+    month: function () { ui = { line: "saving", sheet: true }; },
+    withdrawal: function () { ui = { line: "saving", sheet: true }; }
   };
 
   var NOTES = {
@@ -2640,12 +2656,14 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
       t("The cash check is spec 02's reconciliation on the cash part. The holdings' value is never derived, so never checked.", "A conferência do caixa é a reconciliação do spec 02 na parte do caixa. O valor dos ativos nunca é derivado, então nunca é conferido.")],
     dividends: [
       t("Dividends and interest are transactions on the investment account: income there, outside the cascade by default (open decision 3).", "Dividendos e juros são transações na conta de investimento: receita lá, fora da cascata por padrão (decisão em aberto 3).")],
-    month: [
+    month: function () { return M.withdrawn ? [
+      t("December with " + eur(WD) + " taken out of Trading 212 to Checking on 17 Dec. Decision 2, decided: money out of an investment into an account that is not savings is taken from savings.", "Dezembro com " + eur(WD) + " sacados da Trading 212 para a Conta corrente em 17 dez. Decisão 2, decidida: dinheiro que sai de um investimento para uma conta que não é poupança é tirado da poupança."),
+      t("Saving drops from " + eur(30000) + " to " + eur(M.saving) + ", and Free now rises from " + eur(free(M) - WD) + " to " + eur(free(M)) + ". Into Wise Jar instead, nothing would move.", "Poupança cai de " + eur(30000) + " para " + eur(M.saving) + ", e Livre agora sobe de " + eur(free(M) - WD) + " para " + eur(free(M)) + ". Para o Wise Jar, nada mudaria.")] : [
       t("The approved month, with the second saving item being “Invest · to Trading 212”. Every figure is the same: Free now " + eur(free(M)) + ".", "O mês aprovado, com o segundo item de poupança sendo “Investir · para a Trading 212”. Todo número é o mesmo: Livre agora " + eur(free(M)) + "."),
-      t("A deposit is a transfer into an investment account, so it is saving: it fills the saving item, once, on the bank's date.", "Um depósito é uma transferência para uma conta de investimento, então é poupança: preenche o item de poupança, uma vez, na data do banco.")],
+      t("A deposit is a transfer into an investment account, so it is saving: it fills the saving item, once, on the bank's date.", "Um depósito é uma transferência para uma conta de investimento, então é poupança: preenche o item de poupança, uma vez, na data do banco.")]; },
     review: [
       t("Nothing new in the matcher: the first deposit is asked once, and the answer becomes a rule.", "Nada novo no pareamento: o primeiro depósito é perguntado uma vez, e a resposta vira regra.")],
-    compare: [t("Alternatives side by side. Nothing here is chosen: the operator picks one per decision.", "Alternativas lado a lado. Nada aqui está escolhido: o operador escolhe uma por decisão.")]
+    compare: [t("Alternatives side by side. Decision 2 is decided (PR #61); for the others, the operator picks one.", "Alternativas lado a lado. A decisão 2 está decidida (PR #61); nas outras, o operador escolhe uma.")]
   };
   function frame() {
     var names = { month: t("Month", "Mês"), transactions: t("Transactions", "Transações"), review: t("Review", "Revisão"), accounts: t("Accounts", "Contas"), settings: t("Settings", "Ajustes") };
@@ -2675,7 +2693,7 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
       accounts: t("Where your money is", "Onde está o seu dinheiro"), investment: ACCOUNT + " · " + t("in euros", "em euros"),
       dividends: ACCOUNT + " · 2026", month: t("27 Nov – 26 Dec · day 22 of 30", "27 nov – 26 dez · dia 22 de 30"),
       review: t("1 question", "1 pergunta"), compare: t("Spec 08 · choose one per decision", "Spec 08 · escolha uma por decisão") }[view];
-    document.querySelector(".dn ul").innerHTML = NOTES[view].map(function (x) { return "<li>" + x + "</li>"; }).join("");
+    document.querySelector(".dn ul").innerHTML = (typeof NOTES[view] === "function" ? NOTES[view]() : NOTES[view]).map(function (x) { return "<li>" + x + "</li>"; }).join("");
     var b = document.createElement("button");
     b.type = "button";
     b.textContent = t("EN → PT", "PT → EN");
@@ -2707,6 +2725,7 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
   document.addEventListener("DOMContentLoaded", function () {
     view = document.body.dataset.view;
     start = document.body.dataset.start;
+    if (start === "withdrawal") M = withdrawn(M);
     main = document.getElementById("en-main"); aside = document.querySelector(".mo-aside"); sheet = document.querySelector(".en-sheet");
     frame();
     if (STARTS[start]) STARTS[start]();
