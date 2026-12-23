@@ -24,6 +24,7 @@ For each user, the set of `transfer` rows (spec 01):
 | **Pair** | set | set | null | Both sides are on synced accounts and both were found |
 | **To an external own account** | set | null | an account with no connection | The money left for an account of yours Rahvo does not sync |
 | **In transit** | set | null | a synced account | The money left for one of your synced accounts; the credit side has not been seen yet |
+| **From an external own account** | null | set | an account with no connection | The money came from an account of yours Rahvo does not sync |
 
 A transaction in a transfer gets the flow `transfer`, or `saving` when the
 destination account is of kind `savings` or `investment` (spec 01). Both sides
@@ -32,8 +33,7 @@ booked date.
 
 "In transit" is new relative to spec 01, where `counter_account_id` only meant
 an external account. It reuses the same column: the destination is known, the
-credit is not. See [Open decisions](#open-decisions), item 1, for the reverse
-case (money *in* from an external own account).
+credit is not.
 
 ## Which transactions are candidates
 
@@ -350,13 +350,46 @@ income; the month shows 500 spent and 500 received. On every later recompute
 that pair is skipped. If the user changes their mind, removing the rejection
 from "rejected pairs" brings back the auto-accepted pair on the next pass.
 
+## As built
+
+What the matcher (`crates/domain/src/transfer/`) and its storage
+(`crates/api/src/transfers.rs`, `migrations/0009_transfers.sql`) settle where
+the text above leaves room:
+
+- **Where the money can't be seen.** A debit to an own account is *in transit*
+  only when that account would show it: synced, tracked, and with a history that
+  reaches that day. Otherwise (kept by hand, untracked, or older than the bank's
+  history) it is a one-sided transfer to it, at 0.95. The same holds for money
+  in: a credit from an own account that can't show its debit.
+- **A rejection reaches the one-sided case.** After "not a transfer" on a pair,
+  neither side becomes in transit to the other's account; they are expense and
+  income, as example 7 says. A one-sided transfer is rejected by its transaction
+  and its account.
+- **What is linked to the plan stays there.** A transaction the user or a rule
+  linked to a plan item is not matched, unless the item is a saving.
+- **References** are the `entry_reference` (only between accounts of one
+  connection), the `reference_number` and the exchange's
+  `contract_identification`, when they have six characters or more and a digit.
+- **Own names:** the name in the profile. More than one is not there yet.
+- **Order within a day:** the time Rahvo first had the transaction, then its id.
+  The provider's own order is not stored.
+- **When it runs:** after every sync, and with every change to a transaction, an
+  account or the name. The server does it by itself for whoever a new
+  `matcher_version`, new reference rates or a day gone by (with money in
+  transit) leaves out of date.
+- **Undoing** goes by transaction, since the rows are written again each time:
+  `DELETE /api/transactions/{id}/transfer`, `GET /api/transfers/rejected` and
+  `DELETE /api/transfers/rejected/{id}`.
+- **An external own account** is an account kept by hand with an IBAN
+  (`iban` in `POST /api/accounts`).
+
 ## Open decisions
 
 For the operator to choose. Each has the default this spec assumes.
 
-1. **Money in from an external own account.** Spec 01 makes `debit_tx_id`
-   required, so a credit *from* Caixa BR into Wise cannot be a transfer.
-   *Assumed:* make the model symmetric (exactly one of `debit_tx_id` /
+1. **Money in from an external own account.** Spec 01 made `debit_tx_id`
+   required, so a credit *from* Caixa BR into Wise could not be a transfer.
+   *Assumed, and built:* make the model symmetric (exactly one of `debit_tx_id` /
    `credit_tx_id` may be null when `counter_account_id` is set) and update
    spec 01. Alternative: treat such credits as income unless a rule sets flow
    `transfer`.

@@ -43,7 +43,8 @@ async fn every_table_belongs_to_a_user(pool: PgPool) {
         FROM information_schema.tables t
         WHERE t.table_schema = 'public'
           AND t.table_type = 'BASE TABLE'
-          AND t.table_name NOT IN ('users', '_sqlx_migrations', 'data_key')
+          -- The server's own key, and public exchange rates: nobody's data.
+          AND t.table_name NOT IN ('users', '_sqlx_migrations', 'data_key', 'reference_rates')
           AND NOT (
             EXISTS (
               SELECT 1

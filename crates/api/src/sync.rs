@@ -492,6 +492,7 @@ pub async fn run(
     .bind(i32::try_from(sync::RUNS_KEPT_DAYS).unwrap_or(i32::MAX))
     .execute(pool)
     .await?;
+    crate::transfers::recompute_user(pool, user_id).await?;
     lock.commit().await?;
     Ok(Synced::Done)
 }

@@ -1,0 +1,569 @@
+//! Money between a user's own accounts (docs/spec/03-transfers.md). The rules
+//! are in `rahvo_domain::transfer`; this reads what they need and keeps what
+//! they find.
+//!
+//! | Route | What |
+//! |---|---|
+//! | `DELETE /api/transactions/{id}/transfer` | "not a transfer": undoes the one this transaction is in |
+//! | `GET /api/transfers/rejected` | what the user said is no transfer, newest first |
+//! | `DELETE /api/transfers/rejected/{id}` | takes that back: it can be found again |
+//!
+//! [`recompute`] runs after every sync and every change that matters, always
+//! over the whole history, and replaces everything the matcher found before. What
+//! the user said is never touched. [`schedule`] does it for the users whose
+//! transfers an older matcher found, or nobody looked for yet.
+
+use std::{collections::HashSet, time::Duration};
+
+use api_types::month as api;
+use axum::{
+    Json, Router,
+    extract::State,
+    http::StatusCode,
+    routing::{delete, get},
+};
+use chrono::{DateTime, NaiveDate, Utc};
+use rahvo_domain::{
+    annotation::AnnotationSource,
+    flow::Flow,
+    month::plan::PlanItemType,
+    sync::minor_units,
+    transfer::{
+        Account, Conversion, MATCHER_VERSION, Pool, Rejection, Review, Sides, Tx,
+        rates::{Rate, Rates},
+        takes_part,
+    },
+};
+use serde_json::Value;
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use crate::{ApiError, AppState, auth::CurrentUser, json::PathParam, month::load::unexpected};
+
+/// How often the server looks for users whose transfers are out of date.
+const LOOK_EVERY: Duration = Duration::from_secs(30);
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/transactions/{id}/transfer", delete(undo))
+        .route("/api/transfers/rejected", get(rejected))
+        .route("/api/transfers/rejected/{id}", delete(accept_again))
+}
+
+/* --------------------------------------------------------------- routes */
+
+async fn undo(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    PathParam(id): PathParam<Uuid>,
+) -> Result<Json<api::TransferUndone>, ApiError> {
+    let mut db = state.pool.begin().await?;
+    lock(&mut db, user.id).await?;
+    let found: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT transfer_id, source FROM transfer_sides
+         WHERE user_id = $1 AND transaction_id = $2 ORDER BY source = 'user' DESC LIMIT 1",
+    )
+    .bind(user.id)
+    .bind(id)
+    .fetch_optional(&mut *db)
+    .await?;
+    let (transfer_id, source) =
+        found.ok_or_else(|| ApiError::not_found("This transaction is in no transfer"))?;
+    let rejection_id = if source == "user" {
+        // Only the wrong side may have been picked: nothing is rejected.
+        sqlx::query("DELETE FROM transfers WHERE user_id = $1 AND id = $2")
+            .bind(user.id)
+            .bind(transfer_id)
+            .execute(&mut *db)
+            .await?;
+        None
+    } else {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO transfer_rejections
+                 (user_id, debit_tx_id, credit_tx_id, counter_account_id)
+             SELECT user_id, debit_tx_id, credit_tx_id, counter_account_id
+             FROM transfers WHERE user_id = $1 AND id = $2
+             RETURNING id",
+        )
+        .bind(user.id)
+        .bind(transfer_id)
+        .fetch_one(&mut *db)
+        .await?;
+        Some(id)
+    };
+    recompute(&mut db, user.id).await?;
+    db.commit().await?;
+    Ok(Json(api::TransferUndone { rejection_id }))
+}
+
+#[derive(sqlx::FromRow)]
+struct RejectedRow {
+    id: Uuid,
+    debit_tx_id: Option<Uuid>,
+    credit_tx_id: Option<Uuid>,
+    counter_account_id: Option<Uuid>,
+    created_at: DateTime<Utc>,
+}
+
+async fn rejected(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> Result<Json<Vec<api::RejectedTransfer>>, ApiError> {
+    let rows: Vec<RejectedRow> = sqlx::query_as(
+        "SELECT id, debit_tx_id, credit_tx_id, counter_account_id, created_at
+         FROM transfer_rejections WHERE user_id = $1 ORDER BY created_at DESC, id",
+    )
+    .bind(user.id)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|row| api::RejectedTransfer {
+                id: row.id,
+                debit_transaction_id: row.debit_tx_id,
+                credit_transaction_id: row.credit_tx_id,
+                account_id: row.counter_account_id,
+                rejected_at: row.created_at,
+            })
+            .collect(),
+    ))
+}
+
+async fn accept_again(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    PathParam(id): PathParam<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let mut db = state.pool.begin().await?;
+    let gone = sqlx::query("DELETE FROM transfer_rejections WHERE user_id = $1 AND id = $2")
+        .bind(user.id)
+        .bind(id)
+        .execute(&mut *db)
+        .await?
+        .rows_affected();
+    if gone == 0 {
+        return Err(ApiError::not_found("Nothing was rejected with that id"));
+    }
+    recompute(&mut db, user.id).await?;
+    db.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/* ------------------------------------------------------------ recompute */
+
+/// One recompute of a user at a time, until the transaction ends. The last one
+/// to run sees what every other wrote. Taken before any row that a transfer
+/// refers to is locked against that.
+pub(crate) async fn lock(db: &mut PgConnection, user_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(user_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Works out a user's transfers again. `db` must be in a database transaction,
+/// so nobody sees them half done.
+pub(crate) async fn recompute(db: &mut PgConnection, user_id: Uuid) -> Result<(), ApiError> {
+    lock(db, user_id).await?;
+    let today = Utc::now().date_naive();
+    let found = load(db, user_id, today).await?.transfers();
+
+    sqlx::query("DELETE FROM transfers WHERE user_id = $1 AND source IN ('rule', 'suggestion')")
+        .bind(user_id)
+        .execute(&mut *db)
+        .await?;
+    let (mut debits, mut credits, mut accounts) = (Vec::new(), Vec::new(), Vec::new());
+    for transfer in &found {
+        let (debit, credit, account) = match transfer.sides {
+            Sides::Pair { debit, credit } => (Some(debit), Some(credit), None),
+            Sides::To { debit, account } => (Some(debit), None, Some(account)),
+            Sides::From { credit, account } => (None, Some(credit), Some(account)),
+        };
+        debits.push(debit);
+        credits.push(credit);
+        accounts.push(account);
+    }
+    let confidence: Vec<i32> = found
+        .iter()
+        .map(|t| i32::try_from(t.confidence_pct).unwrap_or(100))
+        .collect();
+    let review: Vec<Option<&str>> = found.iter().map(|t| t.review.map(Review::as_str)).collect();
+    sqlx::query(
+        "INSERT INTO transfers
+             (user_id, debit_tx_id, credit_tx_id, counter_account_id, source, confidence_pct,
+              matcher_version, review)
+         SELECT $1, r.debit, r.credit, r.account, 'suggestion', r.confidence, $2, r.review
+         FROM unnest($3::uuid[], $4::uuid[], $5::uuid[], $6::integer[], $7::text[])
+              AS r(debit, credit, account, confidence, review)",
+    )
+    .bind(user_id)
+    .bind(MATCHER_VERSION)
+    .bind(debits)
+    .bind(credits)
+    .bind(accounts)
+    .bind(confidence)
+    .bind(review)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query(
+        "INSERT INTO transfer_passes (user_id, matcher_version, ran_on) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id) DO UPDATE
+         SET matcher_version = excluded.matcher_version, ran_on = excluded.ran_on",
+    )
+    .bind(user_id)
+    .bind(MATCHER_VERSION)
+    .bind(today)
+    .execute(&mut *db)
+    .await?;
+    Ok(())
+}
+
+/// [`recompute`], in a database transaction of its own.
+pub(crate) async fn recompute_user(pool: &PgPool, user_id: Uuid) -> Result<(), ApiError> {
+    let mut db = pool.begin().await?;
+    recompute(&mut db, user_id).await?;
+    db.commit().await?;
+    Ok(())
+}
+
+/// Works out the transfers of every user whose last pass was by another matcher
+/// or never ran, and once a day of the ones with money on its way: it may be
+/// late by now. Says how many users it did.
+pub async fn recompute_stale(pool: &PgPool) -> Result<usize, sqlx::Error> {
+    let users: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT u.id FROM users u
+         LEFT JOIN transfer_passes p ON p.user_id = u.id
+         WHERE p.user_id IS NULL OR p.matcher_version <> $1
+            OR (p.ran_on < $2 AND EXISTS (
+                    SELECT 1 FROM transfer_sides s
+                    WHERE s.user_id = u.id AND s.in_transit AND s.review IS NULL))
+         ORDER BY u.id",
+    )
+    .bind(MATCHER_VERSION)
+    .bind(Utc::now().date_naive())
+    .fetch_all(pool)
+    .await?;
+    for &user_id in &users {
+        if let Err(error) = recompute_user(pool, user_id).await {
+            tracing::warn!("matching a user's transfers failed: {}", error.code());
+        }
+    }
+    Ok(users.len())
+}
+
+/// [`recompute_stale`] when the server starts and twice a minute from then on.
+pub fn schedule(pool: PgPool) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(LOOK_EVERY);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            match recompute_stale(&pool).await {
+                Ok(0) => {}
+                Ok(users) => tracing::info!("matched the transfers of {users} user(s)"),
+                Err(error) => tracing::warn!("cannot look for transfers to match: {error}"),
+            }
+        }
+    });
+}
+
+/// A transaction written by hand was written again: what the user said about its
+/// transfers is about the new one, unless the money now goes the other way.
+pub(crate) async fn carry_over(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    old: Uuid,
+    new: Uuid,
+) -> Result<(), sqlx::Error> {
+    for update in [
+        "UPDATE transfers x SET debit_tx_id = n.id FROM transactions o, transactions n
+         WHERE x.user_id = $1 AND x.debit_tx_id = $2 AND x.source = 'user'
+           AND o.user_id = $1 AND o.id = $2 AND n.user_id = $1 AND n.id = $3
+           AND sign(o.amount_minor) = sign(n.amount_minor)",
+        "UPDATE transfers x SET credit_tx_id = n.id FROM transactions o, transactions n
+         WHERE x.user_id = $1 AND x.credit_tx_id = $2 AND x.source = 'user'
+           AND o.user_id = $1 AND o.id = $2 AND n.user_id = $1 AND n.id = $3
+           AND sign(o.amount_minor) = sign(n.amount_minor)",
+        "UPDATE transfer_rejections x SET debit_tx_id = n.id FROM transactions o, transactions n
+         WHERE x.user_id = $1 AND x.debit_tx_id = $2
+           AND o.user_id = $1 AND o.id = $2 AND n.user_id = $1 AND n.id = $3
+           AND sign(o.amount_minor) = sign(n.amount_minor)",
+        "UPDATE transfer_rejections x SET credit_tx_id = n.id FROM transactions o, transactions n
+         WHERE x.user_id = $1 AND x.credit_tx_id = $2
+           AND o.user_id = $1 AND o.id = $2 AND n.user_id = $1 AND n.id = $3
+           AND sign(o.amount_minor) = sign(n.amount_minor)",
+    ] {
+        sqlx::query(update)
+            .bind(user_id)
+            .bind(old)
+            .bind(new)
+            .execute(&mut *db)
+            .await?;
+    }
+    Ok(())
+}
+
+/* ----------------------------------------------------- what it reads */
+
+#[derive(sqlx::FromRow)]
+struct TxRow {
+    id: Uuid,
+    account_id: Uuid,
+    connection_id: Option<Uuid>,
+    booked_on: NaiveDate,
+    value_on: Option<NaiveDate>,
+    amount_minor: i64,
+    description: String,
+    counterparty_name: Option<String>,
+    counterparty_iban: Option<String>,
+    created_at: DateTime<Utc>,
+    entry_reference: Option<String>,
+    reference_number: Option<String>,
+    exchange: Option<String>,
+    flow: Option<String>,
+    flow_source: Option<String>,
+    linked: Option<String>,
+}
+
+async fn load(db: &mut PgConnection, user_id: Uuid, today: NaiveDate) -> Result<Pool, ApiError> {
+    let name: String = sqlx::query_scalar("SELECT COALESCE(name, '') FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&mut *db)
+        .await?;
+    let accounts: Vec<(Uuid, String, Option<String>, Option<NaiveDate>)> = sqlx::query_as(
+        "SELECT id, currency, iban,
+                CASE WHEN tracked AND connection_id IS NOT NULL THEN history_start END
+         FROM accounts WHERE user_id = $1 ORDER BY id",
+    )
+    .bind(user_id)
+    .fetch_all(&mut *db)
+    .await?;
+    let accounts: Vec<Account> = accounts
+        .into_iter()
+        .map(|(id, currency, iban, seen_from)| Account {
+            id,
+            currency,
+            iban,
+            seen_from,
+        })
+        .collect();
+
+    let rows: Vec<TxRow> = sqlx::query_as(
+        "SELECT t.id, t.account_id, a.connection_id, t.booked_on, t.value_on, t.amount_minor,
+                t.description, t.counterparty_name, t.counterparty_iban, t.created_at,
+                t.raw #>> '{transaction,entry_reference}' AS entry_reference,
+                t.raw #>> '{transaction,reference_number}' AS reference_number,
+                t.raw #>> '{transaction,exchange_rate}' AS exchange,
+                f.flow, f.source AS flow_source, i.type AS linked
+         FROM transactions t
+         JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
+         LEFT JOIN transaction_flows f ON f.transaction_id = t.id AND f.user_id = t.user_id
+         LEFT JOIN transaction_plan_items l
+             ON l.transaction_id = t.id AND l.user_id = t.user_id AND l.source <> 'suggestion'
+         LEFT JOIN plan_items i ON i.id = l.plan_item_id AND i.user_id = l.user_id
+         WHERE t.user_id = $1 AND t.voided_at IS NULL
+           AND (a.tracked OR a.connection_id IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM transfer_sides s
+                           WHERE s.user_id = $1 AND s.transaction_id = t.id
+                             AND s.source = 'user')
+         ORDER BY t.id",
+    )
+    .bind(user_id)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut txs = Vec::with_capacity(rows.len());
+    for row in rows {
+        if takes_part(stated(&row)?, linked(&row)?) {
+            txs.push(tx(row));
+        }
+    }
+
+    let currencies: HashSet<&str> = accounts.iter().map(|a| a.currency.as_str()).collect();
+    let mut rates = Rates::default();
+    if currencies.len() > 1 {
+        let currencies: Vec<&str> = currencies.into_iter().collect();
+        let rows: Vec<(NaiveDate, String, i64)> = sqlx::query_as(
+            "SELECT day, currency, per_euro_billionths FROM reference_rates
+             WHERE currency = ANY($1)",
+        )
+        .bind(currencies)
+        .fetch_all(&mut *db)
+        .await?;
+        for (day, currency, billionths) in rows {
+            if let Some(rate) = Rate::from_billionths(billionths) {
+                rates.add(day, &currency, rate);
+            }
+        }
+    }
+
+    Ok(Pool {
+        accounts,
+        txs,
+        own_names: vec![name],
+        rejections: rejections(db, user_id).await?,
+        rates,
+        today,
+    })
+}
+
+fn stated(row: &TxRow) -> Result<Option<(Flow, AnnotationSource)>, ApiError> {
+    let (Some(flow), Some(source)) = (&row.flow, &row.flow_source) else {
+        return Ok(None);
+    };
+    let source = match source.as_str() {
+        "user" => AnnotationSource::User,
+        "rule" => AnnotationSource::Rule,
+        "suggestion" => AnnotationSource::Suggestion,
+        other => return Err(unexpected("source", other)),
+    };
+    let flow = Flow::parse(flow).ok_or_else(|| unexpected("flow", flow))?;
+    Ok(Some((flow, source)))
+}
+
+fn linked(row: &TxRow) -> Result<Option<PlanItemType>, ApiError> {
+    row.linked
+        .as_deref()
+        .map(|kind| PlanItemType::parse(kind).ok_or_else(|| unexpected("plan item type", kind)))
+        .transpose()
+}
+
+fn tx(row: TxRow) -> Tx {
+    let exchange: Value = row
+        .exchange
+        .as_deref()
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or_default();
+    let mut references = Vec::new();
+    // The bank's own id of a movement says nothing at another bank.
+    if let (Some(connection), Some(reference)) = (row.connection_id, &row.entry_reference) {
+        references.extend(reference_of(reference).map(|r| format!("{connection}/{r}")));
+    }
+    references.extend(row.reference_number.as_deref().and_then(reference_of));
+    references.extend(
+        exchange["contract_identification"]
+            .as_str()
+            .and_then(reference_of),
+    );
+    Tx {
+        id: row.id,
+        account: row.account_id,
+        booked_on: row.booked_on,
+        value_on: row.value_on,
+        amount_minor: row.amount_minor,
+        description: row.description,
+        counterparty_name: row.counterparty_name,
+        counterparty_iban: row.counterparty_iban,
+        conversion: conversion(&exchange),
+        references,
+        seen_at: row.created_at,
+    }
+}
+
+/// A reference that can tell one movement from another: banks also fill the
+/// field with `NOTPROVIDED`, or a short counter.
+fn reference_of(text: &str) -> Option<String> {
+    let text = text.trim();
+    (text.len() >= 6 && text.bytes().any(|b| b.is_ascii_digit())).then(|| text.to_owned())
+}
+
+/// Enable Banking's `exchange_rate`: one `unit_currency` is `exchange_rate` of
+/// the other currency.
+fn conversion(exchange: &Value) -> Conversion {
+    let text = |value: &Value| match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    };
+    let rate = || {
+        let unit = exchange["unit_currency"].as_str()?;
+        let rate = Rate::parse(&text(&exchange["exchange_rate"])?)?;
+        Some((unit.to_owned(), rate))
+    };
+    let instructed = || {
+        let asked = &exchange["instructed_amount"];
+        let currency = asked["currency"].as_str()?;
+        let minor = minor_units(&text(&asked["amount"])?, currency)?;
+        Some((currency.to_owned(), minor))
+    };
+    Conversion {
+        rate: rate(),
+        instructed: instructed(),
+    }
+}
+
+async fn rejections(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Rejection>, ApiError> {
+    type Row = (
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<Uuid>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT r.debit_tx_id, d.account_id, r.credit_tx_id, c.account_id, r.counter_account_id
+         FROM transfer_rejections r
+         LEFT JOIN transactions d ON d.id = r.debit_tx_id AND d.user_id = r.user_id
+         LEFT JOIN transactions c ON c.id = r.credit_tx_id AND c.user_id = r.user_id
+         WHERE r.user_id = $1",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| match row {
+            (Some(debit), Some(debit_account), Some(credit), Some(credit_account), None) => {
+                Some(Rejection::Pair {
+                    debit,
+                    debit_account,
+                    credit,
+                    credit_account,
+                })
+            }
+            (Some(tx), _, None, _, Some(account)) | (None, _, Some(tx), _, Some(account)) => {
+                Some(Rejection::OneSided { tx, account })
+            }
+            _ => None,
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_filler_is_no_reference() {
+        assert_eq!(reference_of(" BALANCE-42 ").as_deref(), Some("BALANCE-42"));
+        for text in ["", "NOTPROVIDED", "12345", "  1 "] {
+            assert_eq!(reference_of(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn an_exchange_is_read_as_enable_banking_writes_it() {
+        let read = conversion(&json!({
+            "unit_currency": "USD",
+            "exchange_rate": "0.945",
+            "instructed_amount": { "currency": "USD", "amount": "20.00" },
+        }));
+        assert_eq!(
+            read.rate,
+            Some(("USD".into(), Rate::parse("0.945").unwrap()))
+        );
+        assert_eq!(read.instructed, Some(("USD".into(), 2_000)));
+        let number = conversion(&json!({ "unit_currency": "EUR", "exchange_rate": 6.2 }));
+        assert_eq!(
+            number.rate,
+            Some(("EUR".into(), Rate::parse("6.2").unwrap()))
+        );
+        assert_eq!(conversion(&Value::Null), Conversion::default());
+        assert_eq!(
+            conversion(&json!({ "unit_currency": "EUR", "exchange_rate": "n/a" })),
+            Conversion::default()
+        );
+    }
+}

@@ -63,6 +63,13 @@ docker run -d -p 127.0.0.1:8080:8080 \
   ghcr.io/jacksonsieben/rahvo:latest
 ```
 
+### Exchange rates
+
+While somebody has accounts in more than one currency, the server fetches the
+European Central Bank's public reference rates (`www.ecb.europa.eu`) at most
+every six hours, to recognise a transfer between them. Nothing about anybody is
+sent. Without them everything else works.
+
 ### Sign in with a provider
 
 Besides email and password, people can sign in with Google, GitHub or an OpenID
