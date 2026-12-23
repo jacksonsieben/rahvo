@@ -214,7 +214,7 @@ async fn world(pool: PgPool) -> World {
 
     let vault = Vault::new(MasterKey::parse(&STANDARD.encode([7; 32])).unwrap());
     vault
-        .prepare(&mut *pool.acquire().await.unwrap())
+        .prepare(&mut pool.acquire().await.unwrap())
         .await
         .unwrap();
     let service = Trading212::new(vault)
