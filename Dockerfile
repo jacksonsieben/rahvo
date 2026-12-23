@@ -33,9 +33,10 @@ COPY crates crates
 COPY migrations migrations
 RUN cargo build --release --locked -p rahvo-api
 
-#    And the pretend sign-in provider and bank, for the preview only.
+#    And the pretend sign-in provider, bank and Trading 212, for the preview only.
 FROM build AS preview-provider
-RUN cargo build --release --locked -p rahvo-api --example preview_provider --example preview_bank
+RUN cargo build --release --locked -p rahvo-api \
+    --example preview_provider --example preview_bank --example preview_trading212
 
 # 3. The app, built for the API's own origin (no VITE_API_URL). The TypeScript
 #    API types are committed, so this needs no Rust.
@@ -55,6 +56,7 @@ COPY --from=app /app/dist /usr/share/rahvo/web
 COPY --from=preview-provider /src/target/release/examples/preview_provider /usr/local/bin/preview-provider
 COPY deploy/preview/provider.html /usr/share/rahvo/web/preview-provider.html
 COPY --from=preview-provider /src/target/release/examples/preview_bank /usr/local/bin/preview-bank
+COPY --from=preview-provider /src/target/release/examples/preview_trading212 /usr/local/bin/preview-trading212
 COPY deploy/preview/bank.html /usr/share/rahvo/web/preview-bank.html
 COPY deploy/preview/entrypoint.sh /usr/local/bin/rahvo-preview
 COPY deploy/preview/seed.sql /usr/share/rahvo/seed.sql
