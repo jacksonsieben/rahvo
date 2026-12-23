@@ -1,5 +1,6 @@
 //! Connecting a bank (spec 02, "Connecting a bank" and "Account identity across
-//! sessions"), and the accounts it brings.
+//! sessions"), the accounts it brings, and keeping the access alive ("Consent
+//! and renewal").
 //!
 //! | Route | What |
 //! |---|---|
@@ -7,13 +8,18 @@
 //! | `POST /api/connections` | starts signing in at a bank: answers where to go |
 //! | `GET /api/connections/callback` | public: where the bank sends the person back |
 //! | `GET /api/connections` | the user's bank connections |
+//! | `POST /api/connections/{id}/renew` | signs in again at its bank: answers where to go |
+//! | `POST /api/connections/{id}/snooze` | puts the warning off for a day |
+//! | `DELETE /api/connections/{id}` | ends the access; the accounts and their data stay |
+//! | `DELETE /api/connections/{id}/data` | of a removed one: deletes what it imported |
 //! | `PATCH /api/accounts/{id}` | renames an account, changes its kind, tracks it or not |
 //! | `POST /api/accounts/{id}/merge` | an account kept by hand takes the place of a connected one |
 //!
 //! The way back from the bank is a browser page, not a call of the app: it
-//! answers with a redirect to `/accounts?connected=<id>`, or to
-//! `/accounts?bank_error=<code>` (and `&reason=<the bank's code>`), which the
-//! app shows in the person's language.
+//! answers with a redirect to `/accounts?connected=<id>`, to
+//! `/accounts?renewed=<id>` (and `&new=<account ids>` for the accounts it had
+//! not before), or to `/accounts?bank_error=<code>` (and `&reason=<the bank's
+//! code>`, `&renewing=<id>`), which the app shows in the person's language.
 
 use std::collections::HashMap;
 
@@ -23,12 +29,12 @@ use axum::{
     extract::{Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::Utc;
 use rahvo_domain::{
-    bank::{self, AUTHORIZATION_MINUTES, BankAccount, Identity, Status},
+    bank::{self, AUTHORIZATION_MINUTES, BankAccount, Identity, SNOOZE_HOURS, Status},
     record,
 };
 use rand_core::{OsRng, RngCore};
@@ -48,6 +54,7 @@ use crate::{
     month::load::unexpected,
     open_banking::OpenBanking,
     record::{domain_kind, list_accounts},
+    sync::{Trigger, lock_key, no_connection},
     vault::{ACCOUNT_UID, CONNECTION_SESSION, VaultError},
 };
 
@@ -58,6 +65,10 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/banks", get(banks))
         .route("/api/connections", get(connections).post(start))
+        .route("/api/connections/{id}", delete(remove))
+        .route("/api/connections/{id}/renew", post(renew))
+        .route("/api/connections/{id}/snooze", post(snooze))
+        .route("/api/connections/{id}/data", delete(delete_data))
         .route("/api/accounts/{id}", axum::routing::patch(update_account))
         .route("/api/accounts/{id}/merge", post(merge))
 }
@@ -136,12 +147,44 @@ async fn start(
     headers: HeaderMap,
     JsonBody(body): JsonBody<api::NewConnection>,
 ) -> Result<Json<api::ConnectionStarted>, ApiError> {
-    let open = open_banking(&state)?;
     let country = country(&body.country)?;
-    let banks = open.banks(&country).await.map_err(|e| unavailable(&e))?;
+    authorize(&state, user.id, &headers, &body.bank, &country, None).await
+}
+
+/// The connection flow again, for the same bank (spec 02, "Renewal"). At any
+/// time, also after the access ended or was removed.
+async fn renew(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    PathParam(id): PathParam<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<api::ConnectionStarted>, ApiError> {
+    let (bank, country): (String, String) = sqlx::query_as(
+        "SELECT institution, country FROM connections WHERE user_id = $1 AND id = $2",
+    )
+    .bind(user.id)
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(no_connection)?;
+    authorize(&state, user.id, &headers, &bank, &country, Some(id)).await
+}
+
+/// Asks Enable Banking where the user signs in at `bank`, to make a connection
+/// or to renew the one given.
+async fn authorize(
+    state: &AppState,
+    user_id: Uuid,
+    headers: &HeaderMap,
+    bank: &str,
+    country: &str,
+    renews: Option<Uuid>,
+) -> Result<Json<api::ConnectionStarted>, ApiError> {
+    let open = open_banking(state)?;
+    let banks = open.banks(country).await.map_err(|e| unavailable(&e))?;
     let bank = banks
         .iter()
-        .find(|bank| bank.name == body.bank)
+        .find(|listed| listed.name == bank)
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::NOT_FOUND,
@@ -149,7 +192,7 @@ async fn start(
                 "Enable Banking has no such bank in this country",
             )
         })?;
-    let redirect_url = callback_url(open, &headers)?;
+    let redirect_url = callback_url(open, headers)?;
 
     let mut bytes = [0u8; 32];
     OsRng.fill_bytes(&mut bytes);
@@ -159,18 +202,19 @@ async fn start(
         "DELETE FROM connection_starts
          WHERE user_id = $1 AND (used_at IS NOT NULL OR expires_at <= now())",
     )
-    .bind(user.id)
+    .bind(user_id)
     .execute(&state.pool)
     .await?;
     let start_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO connection_starts (user_id, state_hash, institution, country, expires_at)
-         VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5)) RETURNING id",
+        "INSERT INTO connection_starts (user_id, state_hash, institution, country, expires_at, renews)
+         VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5), $6) RETURNING id",
     )
-    .bind(user.id)
+    .bind(user_id)
     .bind(hash(&state_value))
     .bind(&bank.name)
-    .bind(&country)
+    .bind(country)
     .bind(i32::try_from(AUTHORIZATION_MINUTES).expect("a few minutes"))
+    .bind(renews)
     .fetch_one(&state.pool)
     .await?;
 
@@ -180,7 +224,7 @@ async fn start(
         },
         bank: BankRef {
             name: bank.name.clone(),
-            country: country.clone(),
+            country: country.to_owned(),
         },
         state: state_value,
         redirect_url,
@@ -192,7 +236,7 @@ async fn start(
         Err(error) => {
             sqlx::query("DELETE FROM connection_starts WHERE id = $1 AND user_id = $2")
                 .bind(start_id)
-                .bind(user.id)
+                .bind(user_id)
                 .execute(&state.pool)
                 .await?;
             Err(match error.kind {
@@ -321,25 +365,43 @@ fn safe_code(code: &str) -> Option<String> {
     .then(|| code.to_owned())
 }
 
+/// What a way back that worked did.
+struct Kept {
+    connection_id: Uuid,
+    /// The accounts Rahvo did not have before.
+    new_accounts: Vec<Uuid>,
+}
+
 async fn callback(
     State(state): State<AppState>,
     Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
-    match finish(&state, &query, &headers).await {
-        Ok(id) => redirect(&format!(
-            "/accounts?{}",
-            encode_form(&[("connected", &id.to_string())])
-        )),
+    let mut renews = None;
+    let pairs = match finish(&state, &query, &headers, &mut renews).await {
+        Ok(kept) if renews.is_some() => {
+            let mut pairs = vec![("renewed", kept.connection_id.to_string())];
+            if !kept.new_accounts.is_empty() {
+                let ids: Vec<String> = kept.new_accounts.iter().map(Uuid::to_string).collect();
+                pairs.push(("new", ids.join(",")));
+            }
+            pairs
+        }
+        Ok(kept) => vec![("connected", kept.connection_id.to_string())],
         Err(failure) => {
             tracing::info!("connecting a bank failed: {}", failure.code());
-            let mut pairs = vec![("bank_error", failure.code())];
+            let mut pairs = vec![("bank_error", failure.code().to_owned())];
             if let Some(reason) = failure.reason() {
-                pairs.push(("reason", reason));
+                pairs.push(("reason", reason.to_owned()));
             }
-            redirect(&format!("/accounts?{}", encode_form(&pairs)))
+            if let Some(id) = renews {
+                pairs.push(("renewing", id.to_string()));
+            }
+            pairs
         }
-    }
+    };
+    let pairs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    redirect(&format!("/accounts?{}", encode_form(&pairs)))
 }
 
 /// 303, never kept by a cache.
@@ -359,20 +421,24 @@ struct Started {
     user_id: Uuid,
     institution: String,
     country: String,
+    renews: Option<Uuid>,
 }
 
-/// The way back, up to the new connection. Nothing is left behind on failure.
+/// The way back, up to the new or renewed connection. Nothing is left behind
+/// on failure. `renews` becomes the connection being renewed, once this is
+/// known to be its owner's browser.
 async fn finish(
     state: &AppState,
     query: &HashMap<String, String>,
     headers: &HeaderMap,
-) -> Result<Uuid, Failure> {
+    renews: &mut Option<Uuid>,
+) -> Result<Kept, Failure> {
     let value = query.get("state").ok_or(Failure::Expired)?;
     // Used once, whatever happens next.
     let started: Started = sqlx::query_as(
         "UPDATE connection_starts SET used_at = now()
          WHERE state_hash = $1 AND used_at IS NULL AND expires_at > now()
-         RETURNING user_id, institution, country",
+         RETURNING user_id, institution, country, renews",
     )
     .bind(hash(value))
     .fetch_optional(&state.pool)
@@ -384,6 +450,7 @@ async fn finish(
     {
         return Err(Failure::OtherUser);
     }
+    *renews = started.renews;
     if let Some(error) = query.get("error") {
         return Err(match error.as_str() {
             "access_denied" | "cancelled" | "canceled" => Failure::Cancelled,
@@ -398,12 +465,16 @@ async fn finish(
     let session = open.api.create_session(code).await?;
 
     let made = keep(state, open, &started, &session).await;
-    if let (Ok(connection_id), Some(open)) = (&made, &state.open_banking) {
-        crate::sync::first(
+    if let (Ok(kept), Some(open)) = (&made, &state.open_banking) {
+        crate::sync::signed_in(
             state.pool.clone(),
             open.clone(),
             started.user_id,
-            *connection_id,
+            kept.connection_id,
+            match started.renews {
+                Some(_) => Trigger::Renewal,
+                None => Trigger::First,
+            },
         );
     }
     if made.is_err() {
@@ -480,49 +551,142 @@ fn provider_account_id(institution: &str, found: &Found<'_>) -> String {
     }
 }
 
-/// Writes the connection and its accounts, all or nothing.
+/// Lets no sync of the connection run until `tx` ends; waits for one that does.
+/// Taken before any row, as a sync takes it.
+async fn hold_syncs(
+    tx: &mut Transaction<'_, Postgres>,
+    connection_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(lock_key(connection_id))
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// The connection's session at Enable Banking, to end it. `None` when it has
+/// none, or when it can't be opened any more: then it ends by itself.
+async fn open_session(
+    db: &mut PgConnection,
+    open: &OpenBanking,
+    connection_id: Uuid,
+    sealed: Option<Vec<u8>>,
+) -> Option<SessionId> {
+    let opened = open
+        .vault
+        .open(db, CONNECTION_SESSION.of(connection_id), &sealed?)
+        .await;
+    match opened.map(String::from_utf8) {
+        Ok(Ok(session)) => Some(SessionId::new(session)),
+        Ok(Err(_)) => None,
+        Err(error) => {
+            tracing::warn!("cannot open a bank session to end it: {error}");
+            None
+        }
+    }
+}
+
+/// Writes the connection, new or renewed, and its accounts, all or nothing.
+/// Then ends the sessions this one takes the place of.
 async fn keep(
     state: &AppState,
     open: &OpenBanking,
     started: &Started,
     session: &enable_banking::NewSession,
-) -> Result<Uuid, Failure> {
+) -> Result<Kept, Failure> {
     let found = accounts_of(open, &session.accounts).await?;
     if found.is_empty() {
         return Err(Failure::NoAccounts);
     }
-    let mut tx = state.pool.begin().await?;
-    let connection_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO connections (user_id, provider, institution, country, consent_expires_at)
-         VALUES ($1, 'enablebanking', $2, $3, $4) RETURNING id",
-    )
-    .bind(started.user_id)
-    .bind(&started.institution)
-    .bind(&started.country)
-    .bind(session.access.valid_until)
-    .fetch_one(&mut *tx)
-    .await?;
-    seal_session(
-        &mut tx,
-        open,
-        started.user_id,
-        connection_id,
-        &session.session_id,
-    )
-    .await?;
+    let user_id = started.user_id;
+    let provider_ids: Vec<String> = found
+        .iter()
+        .map(|found| provider_account_id(&started.institution, found))
+        .collect();
 
-    for found in &found {
+    let mut tx = state.pool.begin().await?;
+    // The connections these accounts are in now, and the one renewed.
+    let mut touched: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT connection_id FROM accounts
+         WHERE user_id = $1 AND provider_account_id = ANY($2) AND connection_id IS NOT NULL",
+    )
+    .bind(user_id)
+    .bind(&provider_ids)
+    .fetch_all(&mut *tx)
+    .await?;
+    touched.extend(started.renews);
+    // Always in the same order, so that two of these never wait for each other.
+    touched.sort();
+    touched.dedup();
+    for id in &touched {
+        hold_syncs(&mut tx, *id).await?;
+    }
+
+    let mut ended: Vec<SessionId> = Vec::new();
+    let connection_id = match started.renews {
+        Some(id) => {
+            let sealed: Option<Option<Vec<u8>>> = sqlx::query_scalar(
+                "SELECT session_sealed FROM connections WHERE user_id = $1 AND id = $2 FOR UPDATE",
+            )
+            .bind(user_id)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            // Gone while the person was at the bank.
+            let sealed = sealed.ok_or(Failure::Expired)?;
+            ended.extend(open_session(&mut tx, open, id, sealed).await);
+            sqlx::query(
+                "UPDATE connections
+                 SET consent_expires_at = $3, status = 'active', failing_since = NULL,
+                     last_error = NULL, snoozed_until = NULL, ended_at = NULL, removed_at = NULL
+                 WHERE user_id = $1 AND id = $2",
+            )
+            .bind(user_id)
+            .bind(id)
+            .bind(session.access.valid_until)
+            .execute(&mut *tx)
+            .await?;
+            // Until the new session shows them again, below. The old ids are of
+            // no use, and nothing replaces what was pending.
+            stop_accounts(&mut tx, user_id, id).await?;
+            sqlx::query(
+                "UPDATE accounts SET shared = false WHERE user_id = $1 AND connection_id = $2",
+            )
+            .bind(user_id)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            id
+        }
+        None => {
+            sqlx::query_scalar(
+                "INSERT INTO connections
+                     (user_id, provider, institution, country, consent_expires_at)
+                 VALUES ($1, 'enablebanking', $2, $3, $4) RETURNING id",
+            )
+            .bind(user_id)
+            .bind(&started.institution)
+            .bind(&started.country)
+            .bind(session.access.valid_until)
+            .fetch_one(&mut *tx)
+            .await?
+        }
+    };
+    seal_session(&mut tx, open, user_id, connection_id, &session.session_id).await?;
+
+    let mut new_accounts = Vec::new();
+    for (found, provider_id) in found.iter().zip(&provider_ids) {
         let account = bank_account(found.account);
-        let provider_id = provider_account_id(&started.institution, found);
         let iban = account.iban.map(|iban| iban.replace(' ', ""));
-        // The same bank account from an earlier connection: the same row, so
-        // its history stays with it.
+        // The same bank account from an earlier session: the same row, so its
+        // history stays with it.
         let known: Option<Uuid> = sqlx::query_scalar(
-            "UPDATE accounts SET connection_id = $3, iban = COALESCE($4, iban)
+            "UPDATE accounts SET connection_id = $3, iban = COALESCE($4, iban), shared = true,
+                                 paused_until = NULL
              WHERE user_id = $1 AND provider_account_id = $2 RETURNING id",
         )
-        .bind(started.user_id)
-        .bind(&provider_id)
+        .bind(user_id)
+        .bind(provider_id)
         .bind(connection_id)
         .bind(&iban)
         .fetch_optional(&mut *tx)
@@ -536,20 +700,22 @@ async fn keep(
                     &found.currency,
                     found.split,
                 );
-                sqlx::query_scalar(
+                let id: Uuid = sqlx::query_scalar(
                     "INSERT INTO accounts (user_id, name, kind, currency, iban, by_hand,
                                            connection_id, provider_account_id)
                      VALUES ($1, $2, $3, $4, $5, false, $6, $7) RETURNING id",
                 )
-                .bind(started.user_id)
+                .bind(user_id)
                 .bind(record::name(&name).unwrap_or_else(|_| started.institution.clone()))
                 .bind(bank::kind(&account).as_str())
                 .bind(&found.currency)
                 .bind(&iban)
                 .bind(connection_id)
-                .bind(&provider_id)
+                .bind(provider_id)
                 .fetch_one(&mut *tx)
-                .await?
+                .await?;
+                new_accounts.push(id);
+                id
             }
         };
         let sealed = open
@@ -557,19 +723,100 @@ async fn keep(
             .seal(&mut tx, ACCOUNT_UID.of(id), found.uid.secret().as_bytes())
             .await?;
         sqlx::query("UPDATE accounts SET uid_sealed = $3 WHERE user_id = $1 AND id = $2")
-            .bind(started.user_id)
+            .bind(user_id)
             .bind(id)
             .bind(sealed)
             .execute(&mut *tx)
             .await?;
     }
+    for other in touched.into_iter().filter(|id| *id != connection_id) {
+        ended.extend(replace_empty(&mut tx, open, user_id, other, connection_id).await?);
+    }
     tx.commit().await?;
+
+    for old in ended.iter().filter(|old| **old != session.session_id) {
+        if let Err(error) = open.api.delete_session(old).await {
+            tracing::warn!("cannot end the bank session before this one: {error}");
+        }
+    }
     tracing::info!(
-        "a bank is connected, with {} account(s): {}",
+        "a bank is {}, with {} account(s): {}",
+        if started.renews.is_some() {
+            "renewed"
+        } else {
+            "connected"
+        },
         found.len(),
         started.institution
     );
-    Ok(connection_id)
+    Ok(Kept {
+        connection_id,
+        new_accounts,
+    })
+}
+
+/// Forgets the ids that let a connection's accounts be read, and what the bank
+/// had pending in them: no sync replaces it, and the month would count it for
+/// good.
+async fn stop_accounts(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    connection_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM pending_transactions p USING accounts a
+         WHERE p.user_id = $1 AND a.user_id = $1 AND a.id = p.account_id AND a.connection_id = $2",
+    )
+    .bind(user_id)
+    .bind(connection_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE accounts SET uid_sealed = NULL, paused_until = NULL
+         WHERE user_id = $1 AND connection_id = $2",
+    )
+    .bind(user_id)
+    .bind(connection_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Drops the connection `old` if all its accounts went to `new`, so that it
+/// asks for no renewal; its runs go along. Answers its session, to end it.
+async fn replace_empty(
+    tx: &mut Transaction<'_, Postgres>,
+    open: &OpenBanking,
+    user_id: Uuid,
+    old: Uuid,
+    new: Uuid,
+) -> Result<Option<SessionId>, Failure> {
+    let empty: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS (SELECT 1 FROM accounts WHERE user_id = $1 AND connection_id = $2)",
+    )
+    .bind(user_id)
+    .bind(old)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !empty {
+        return Ok(None);
+    }
+    sqlx::query(
+        "UPDATE sync_runs SET connection_id = $3 WHERE user_id = $1 AND connection_id = $2",
+    )
+    .bind(user_id)
+    .bind(old)
+    .bind(new)
+    .execute(&mut **tx)
+    .await?;
+    let sealed: Option<Option<Vec<u8>>> = sqlx::query_scalar(
+        "DELETE FROM connections WHERE user_id = $1 AND id = $2 RETURNING session_sealed",
+    )
+    .bind(user_id)
+    .bind(old)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(open_session(tx, open, old, sealed.flatten()).await)
 }
 
 async fn seal_session(
@@ -609,6 +856,9 @@ struct ConnectionRow {
     synced_at: Option<chrono::DateTime<Utc>>,
     last_error: Option<String>,
     on_demand_at: Option<chrono::DateTime<Utc>>,
+    snoozed_until: Option<chrono::DateTime<Utc>>,
+    ended_at: Option<chrono::DateTime<Utc>>,
+    removed_at: Option<chrono::DateTime<Utc>>,
 }
 
 async fn connections(
@@ -617,7 +867,7 @@ async fn connections(
 ) -> Result<Json<Vec<api::Connection>>, ApiError> {
     let rows: Vec<ConnectionRow> = sqlx::query_as(
         "SELECT id, institution, country, status, consent_expires_at, created_at, synced_at,
-                last_error, on_demand_at
+                last_error, on_demand_at, snoozed_until, ended_at, removed_at
          FROM connections WHERE user_id = $1 ORDER BY created_at, id",
     )
     .bind(user.id)
@@ -628,11 +878,13 @@ async fn connections(
         .map(|row| {
             let stored =
                 Status::parse(&row.status).ok_or_else(|| unexpected("status", &row.status))?;
+            let status = stored.at(row.consent_expires_at, now);
+            let removed = row.removed_at.is_some();
             Ok(api::Connection {
                 id: row.id,
                 institution: row.institution,
                 country: row.country,
-                status: match stored.at(row.consent_expires_at, now) {
+                status: match status {
                     Status::Active => api::ConnectionStatus::Active,
                     Status::Expiring => api::ConnectionStatus::Expiring,
                     Status::Expired => api::ConnectionStatus::Expired,
@@ -644,10 +896,185 @@ async fn connections(
                 synced_at: row.synced_at,
                 last_error: row.last_error,
                 sync_again_at: rahvo_domain::sync::on_demand_wait(row.on_demand_at, now),
+                warning: !removed && status.warns(row.snoozed_until, now),
+                stopped_at: match status {
+                    Status::Expired => Some(row.consent_expires_at),
+                    Status::Revoked => row
+                        .removed_at
+                        .or(row.ended_at)
+                        .or(row.synced_at)
+                        .or(Some(row.created_at)),
+                    _ => None,
+                },
+                removed,
             })
         })
         .collect::<Result<_, ApiError>>()
         .map(Json)
+}
+
+async fn snooze(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    PathParam(id): PathParam<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let found =
+        sqlx::query("UPDATE connections SET snoozed_until = $3 WHERE user_id = $1 AND id = $2")
+            .bind(user.id)
+            .bind(id)
+            .bind(Utc::now() + chrono::Duration::hours(SNOOZE_HOURS))
+            .execute(&state.pool)
+            .await?;
+    if found.rows_affected() == 0 {
+        return Err(no_connection());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(sqlx::FromRow)]
+struct Removing {
+    status: String,
+    consent_expires_at: chrono::DateTime<Utc>,
+    session_sealed: Option<Vec<u8>>,
+    removed_at: Option<chrono::DateTime<Utc>>,
+}
+
+/// Spec 02, "Removing a connection": the access ends at the bank and what
+/// opened it is erased here. The accounts and their transactions stay.
+async fn remove(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    PathParam(id): PathParam<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = state.pool.begin().await?;
+    hold_syncs(&mut tx, id).await?;
+    let connection: Removing = sqlx::query_as(
+        "SELECT status, consent_expires_at, session_sealed, removed_at
+         FROM connections WHERE user_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(user.id)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(no_connection)?;
+    if connection.removed_at.is_some() {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    let over = Status::parse(&connection.status)
+        .ok_or_else(|| unexpected("status", &connection.status))?
+        .at(connection.consent_expires_at, Utc::now())
+        .is_over();
+    match state.open_banking.as_deref() {
+        Some(open) => {
+            let session = open_session(&mut tx, open, id, connection.session_sealed).await;
+            if let Some(session) = session
+                && let Err(error) = open.api.delete_session(&session).await
+            {
+                // Erasing the session now would leave the access open at the
+                // bank with no way to end it from here: better to try again.
+                if !over && matches!(error.kind, ErrorKind::Unavailable | ErrorKind::RateLimited) {
+                    return Err(unavailable(&error));
+                }
+                tracing::warn!("a removed connection's session was not ended: {error}");
+            }
+        }
+        None => tracing::warn!(
+            "a connection is removed on a server without credentials: \
+             its access ends at the bank by itself"
+        ),
+    }
+    stop_accounts(&mut tx, user.id, id).await?;
+    sqlx::query(
+        "UPDATE connections
+         SET status = 'revoked', session_sealed = NULL, removed_at = now(), failing_since = NULL,
+             last_error = NULL, snoozed_until = NULL
+         WHERE user_id = $1 AND id = $2",
+    )
+    .bind(user.id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    // Without an account there is nothing left to show.
+    sqlx::query(
+        "DELETE FROM connections c WHERE c.user_id = $1 AND c.id = $2
+           AND NOT EXISTS (SELECT 1 FROM accounts a
+                           WHERE a.user_id = c.user_id AND a.connection_id = c.id)",
+    )
+    .bind(user.id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes what a removed connection imported, with everything said about it.
+/// What the user wrote stays: an account that was kept by hand before it was
+/// connected is kept by hand again.
+async fn delete_data(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    PathParam(id): PathParam<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = state.pool.begin().await?;
+    hold_syncs(&mut tx, id).await?;
+    let removed: bool = sqlx::query_scalar(
+        "SELECT removed_at IS NOT NULL FROM connections
+         WHERE user_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(user.id)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(no_connection)?;
+    if !removed {
+        return Err(ApiError::conflict(
+            "connection_in_use",
+            "Remove the connection first: its data can be deleted after that",
+        ));
+    }
+    let by_hand: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT a.id FROM accounts a WHERE a.user_id = $1 AND a.connection_id = $2
+           AND (EXISTS (SELECT 1 FROM transactions t
+                        WHERE t.user_id = a.user_id AND t.account_id = a.id
+                          AND t.source = 'manual')
+                OR EXISTS (SELECT 1 FROM balance_snapshots b
+                           WHERE b.user_id = a.user_id AND b.account_id = a.id
+                             AND b.source = 'manual'))",
+    )
+    .bind(user.id)
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM accounts WHERE user_id = $1 AND connection_id = $2 AND id <> ALL($3)")
+        .bind(user.id)
+        .bind(id)
+        .bind(&by_hand)
+        .execute(&mut *tx)
+        .await?;
+    for delete in [
+        "DELETE FROM transactions
+         WHERE user_id = $1 AND account_id = ANY($2) AND source = 'import'",
+        "DELETE FROM balance_snapshots
+         WHERE user_id = $1 AND account_id = ANY($2) AND source = 'import'",
+        "DELETE FROM account_gaps WHERE user_id = $1 AND account_id = ANY($2)",
+        "UPDATE accounts SET by_hand = true, connection_id = NULL, provider_account_id = NULL,
+                             history_start = NULL, synced_at = NULL, shared = true
+         WHERE user_id = $1 AND id = ANY($2)",
+    ] {
+        sqlx::query(delete)
+            .bind(user.id)
+            .bind(&by_hand)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("DELETE FROM connections WHERE user_id = $1 AND id = $2")
+        .bind(user.id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /* -------------------------------------------------------------- accounts */
@@ -700,6 +1127,8 @@ struct MergeRow {
     uid_sealed: Option<Vec<u8>>,
     iban: Option<String>,
     history_start: Option<chrono::NaiveDate>,
+    synced_at: Option<chrono::DateTime<Utc>>,
+    shared: bool,
     history: bool,
 }
 
@@ -729,14 +1158,11 @@ async fn merge(
             .fetch_optional(&mut *tx)
             .await?;
     if let Some(Some(connection_id)) = connection {
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(crate::sync::lock_key(connection_id))
-            .execute(&mut *tx)
-            .await?;
+        hold_syncs(&mut tx, connection_id).await?;
     }
     let rows: Vec<MergeRow> = sqlx::query_as(
         "SELECT a.id, a.by_hand, a.currency, a.connection_id, a.provider_account_id,
-                a.uid_sealed, a.iban, a.history_start,
+                a.uid_sealed, a.iban, a.history_start, a.synced_at, a.shared,
                 EXISTS (SELECT 1 FROM transactions t
                         WHERE t.user_id = a.user_id AND t.account_id = a.id
                           AND (t.source = 'manual'
@@ -810,7 +1236,8 @@ async fn merge(
         .await?;
     sqlx::query(
         "UPDATE accounts SET by_hand = false, connection_id = $3, provider_account_id = $4,
-                             uid_sealed = $5, iban = COALESCE(iban, $6), history_start = $7
+                             uid_sealed = $5, iban = COALESCE(iban, $6), history_start = $7,
+                             synced_at = $8, shared = $9
          WHERE user_id = $1 AND id = $2",
     )
     .bind(user.id)
@@ -820,6 +1247,8 @@ async fn merge(
     .bind(uid_sealed)
     .bind(&synced.iban)
     .bind(synced.history_start)
+    .bind(synced.synced_at)
+    .bind(synced.shared)
     .execute(&mut *tx)
     .await?;
     let account = one_account(&mut tx, user.id, manual.id).await?;

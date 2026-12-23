@@ -7,7 +7,7 @@
 //! | `POST /api/connections/{id}/sync` | syncs a connection now: at most every 15 minutes |
 //! | `GET /api/connections/{id}/runs` | its last syncs, newest first |
 //!
-//! A connection also syncs right after it is made ([`first`]) and four times a
+//! A connection also syncs right after it is made or renewed ([`signed_in`]) and four times a
 //! day on its own ([`schedule`]). One sync of a connection runs at a time (a
 //! Postgres lock), and each account commits on its own, so a sync that stops
 //! half-way keeps what it imported and a new one is always safe.
@@ -169,7 +169,7 @@ async fn runs(
     Ok(Json(list_runs(&mut db, user.id, id).await?))
 }
 
-fn no_connection() -> ApiError {
+pub(crate) fn no_connection() -> ApiError {
     ApiError::not_found("No such connection")
 }
 
@@ -239,13 +239,20 @@ async fn list_runs(
 
 /* ------------------------------------------------------------ triggers */
 
-/// The first sync of a new connection, in the background: many banks give long
-/// history only within minutes of the person signing in.
-pub(crate) fn first(pool: PgPool, open: Arc<OpenBanking>, user_id: Uuid, connection_id: Uuid) {
+/// The sync right after the person signed in at the bank, in the background: a
+/// new connection's first, or the catch-up of a renewed one. Many banks give
+/// long history only within minutes of the sign-in.
+pub(crate) fn signed_in(
+    pool: PgPool,
+    open: Arc<OpenBanking>,
+    user_id: Uuid,
+    connection_id: Uuid,
+    trigger: Trigger,
+) {
     let task = open.clone();
     open.spawn(async move {
-        if let Err(error) = run(&pool, &task, user_id, connection_id, Trigger::First, None).await {
-            tracing::warn!("the first sync of a connection failed: {}", error.code());
+        if let Err(error) = run(&pool, &task, user_id, connection_id, trigger, None).await {
+            tracing::warn!("the sync after signing in failed: {}", error.code());
         }
     });
 }
@@ -302,6 +309,8 @@ struct Target {
     history_start: Option<NaiveDate>,
     last_booked: Option<NaiveDate>,
     paused_until: Option<DateTime<Utc>>,
+    /// When its last sync ended well.
+    synced_at: Option<DateTime<Utc>>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -313,6 +322,8 @@ struct TargetRow {
     history_start: Option<NaiveDate>,
     last_booked: Option<NaiveDate>,
     paused_until: Option<DateTime<Utc>>,
+    /// When its last sync ended well.
+    synced_at: Option<DateTime<Utc>>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -401,14 +412,15 @@ pub async fn run(
     .await?
     .ok_or_else(no_connection)?;
     let status = Status::parse(&connection.status)
-        .ok_or_else(|| unexpected("status", &connection.status))?;
-    if !connection.has_session || matches!(status, Status::Expired | Status::Revoked) {
+        .ok_or_else(|| unexpected("status", &connection.status))?
+        .at(connection.consent_expires_at, now);
+    if !connection.has_session || status.is_over() {
         return Err(ApiError::conflict(
             "connection_ended",
-            "The access to this bank ended: connect it again to sync",
+            "The access to this bank ended: renew it to sync",
         ));
     }
-    if matches!(trigger, Trigger::Scheduled | Trigger::First) {
+    if trigger != Trigger::OnDemand {
         sqlx::query("UPDATE connections SET scheduled_at = $3 WHERE user_id = $1 AND id = $2")
             .bind(user_id)
             .bind(connection_id)
@@ -419,7 +431,7 @@ pub async fn run(
 
     let rows: Vec<TargetRow> = sqlx::query_as(
         "SELECT a.id, a.provider_account_id, a.currency, a.uid_sealed, a.history_start,
-                a.paused_until,
+                a.paused_until, a.synced_at,
                 (SELECT max(t.booked_on) FROM transactions t
                  WHERE t.account_id = a.id AND t.user_id = a.user_id AND t.source = 'import')
                     AS last_booked
@@ -452,6 +464,7 @@ pub async fn run(
             history_start: row.history_start,
             last_booked: row.last_booked,
             paused_until: row.paused_until,
+            synced_at: row.synced_at,
         };
         match groups.iter_mut().find(|(known, _)| *known == uid) {
             Some((_, targets)) => targets.push(target),
@@ -509,12 +522,13 @@ async fn finish(
     if problems.iter().any(|p| p.failure == Failure::SessionEnded) {
         let status = sync::ended(connection.consent_expires_at, now);
         sqlx::query(
-            "UPDATE connections SET status = $3, last_error = 'session_ended'
+            "UPDATE connections SET status = $3, last_error = 'session_ended', ended_at = $4
              WHERE user_id = $1 AND id = $2",
         )
         .bind(user_id)
         .bind(connection_id)
         .bind(status.as_str())
+        .bind(now)
         .execute(pool)
         .await?;
         tracing::info!(
@@ -707,6 +721,12 @@ impl Context<'_> {
                 _ => stray.push(fetched.raw),
             }
         }
+        // How far back the bank went, in whatever currency.
+        let earliest = read
+            .iter()
+            .filter(|tx| tx.booked)
+            .map(|tx| tx.booked_on)
+            .min();
         for (index, (target, window)) in targets.iter().zip(&windows).enumerate() {
             let mine: Vec<&Read> = read
                 .iter()
@@ -732,6 +752,7 @@ impl Context<'_> {
                 today,
             )
             .await?;
+            self.store_gap(&mut tx, target, window, earliest).await?;
             self.write_run_in(&mut tx, target, window, started, &counts, None)
                 .await?;
             tx.commit().await?;
@@ -882,11 +903,47 @@ impl Context<'_> {
                 .execute(&mut *db)
                 .await?;
         }
-        sqlx::query("UPDATE accounts SET paused_until = NULL WHERE user_id = $1 AND id = $2")
-            .bind(self.user_id)
-            .bind(target.id)
-            .execute(&mut *db)
-            .await?;
+        sqlx::query(
+            "UPDATE accounts SET paused_until = NULL, synced_at = now()
+             WHERE user_id = $1 AND id = $2",
+        )
+        .bind(self.user_id)
+        .bind(target.id)
+        .execute(&mut *db)
+        .await?;
+        Ok(())
+    }
+
+    /// After a while without syncs, the days the bank no longer gave (spec 02,
+    /// "Gaps").
+    async fn store_gap(
+        &self,
+        db: &mut PgConnection,
+        target: &Target,
+        window: &Window,
+        earliest: Option<NaiveDate>,
+    ) -> Result<(), ApiError> {
+        let Some(last) = target.synced_at else {
+            return Ok(());
+        };
+        let Some(gap) = sync::gap(last.date_naive(), target.last_booked, earliest, window) else {
+            return Ok(());
+        };
+        tracing::info!("the bank no longer gives some days of an account: a gap");
+        sqlx::query(
+            "INSERT INTO account_gaps (user_id, account_id, from_on, to_on, reason)
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+        )
+        .bind(self.user_id)
+        .bind(target.id)
+        .bind(gap.from)
+        .bind(gap.to)
+        .bind(match self.trigger {
+            Trigger::Renewal | Trigger::First => "consent_lapsed",
+            Trigger::Scheduled | Trigger::OnDemand => "not_synced",
+        })
+        .execute(&mut *db)
+        .await?;
         Ok(())
     }
 
@@ -1010,7 +1067,7 @@ impl Context<'_> {
 
 /// Writes the imported history of the account `from` again on the account
 /// `to`, in the same currency: booked transactions, reported balances and the
-/// pending ones. Its runs follow. For a merge, before `from` goes.
+/// pending ones. Its runs and gaps follow. For a merge, before `from` goes.
 pub(crate) async fn copy_history(
     db: &mut PgConnection,
     user_id: Uuid,
@@ -1057,12 +1114,17 @@ pub(crate) async fn copy_history(
     .bind(to)
     .execute(&mut *db)
     .await?;
-    sqlx::query("UPDATE sync_runs SET account_id = $3 WHERE user_id = $1 AND account_id = $2")
-        .bind(user_id)
-        .bind(from)
-        .bind(to)
-        .execute(&mut *db)
-        .await?;
+    for follow in [
+        "UPDATE sync_runs SET account_id = $3 WHERE user_id = $1 AND account_id = $2",
+        "UPDATE account_gaps SET account_id = $3 WHERE user_id = $1 AND account_id = $2",
+    ] {
+        sqlx::query(follow)
+            .bind(user_id)
+            .bind(from)
+            .bind(to)
+            .execute(&mut *db)
+            .await?;
+    }
     Ok(())
 }
 

@@ -25,4 +25,17 @@ last_error: string | null,
 /**
  * When "Sync now" works again (at most every 15 minutes). Null: now.
  */
-sync_again_at: string | null, };
+sync_again_at: string | null, 
+/**
+ * Ask for a renewal now: the access ends within 14 days or ended, and the
+ * user did not put it off (`POST /api/connections/{id}/snooze`).
+ */
+warning: boolean, 
+/**
+ * Since when nothing syncs, once the access is over. Null while it lasts.
+ */
+stopped_at: string | null, 
+/**
+ * The user removed it: only its accounts and their data are left.
+ */
+removed: boolean, };

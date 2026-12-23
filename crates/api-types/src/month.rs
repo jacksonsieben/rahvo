@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::bank::AccountGap;
+
 /// Body of `GET /api/month`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
@@ -43,6 +45,21 @@ pub struct Month {
     pub main_income: Option<MainIncome>,
     /// Transactions of this period in another currency, left out of the figures.
     pub other_currencies: u32,
+    /// Days of this period that the bank of an account never gave.
+    pub gaps: Vec<MonthGap>,
+}
+
+/// Days missing from an account that counts in the month, both included. They
+/// may begin before the period or end after it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct MonthGap {
+    /// The account's name.
+    pub account: String,
+    #[ts(type = "string")]
+    pub from: NaiveDate,
+    #[ts(type = "string")]
+    pub to: NaiveDate,
 }
 
 /// From one arrival of the main income to the day before the next, or a
@@ -366,6 +383,10 @@ pub struct Account {
     /// zero, a transaction is missing or doubled. Null when not checked.
     #[ts(type = "number | null")]
     pub balance_off_minor: Option<i64>,
+    /// False: its connection was renewed without it, so it no longer syncs.
+    pub shared: bool,
+    /// Days missing from its history, oldest first.
+    pub gaps: Vec<AccountGap>,
 }
 
 /// Body of `POST /api/accounts`: an account kept by hand.
