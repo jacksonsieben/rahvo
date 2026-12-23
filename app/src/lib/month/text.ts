@@ -16,7 +16,9 @@ export function amount(minor: number, currency: string, options?: MoneyOptions):
   return prefs.hideAmounts ? HIDDEN : money(minor, currency, options);
 }
 
-export function isClosed(month: Month): boolean {
+type InPeriod = Pick<Month, 'period'>;
+
+export function isClosed(month: InPeriod): boolean {
   return month.period.ending === 'closed';
 }
 
@@ -35,7 +37,7 @@ export function expectedRange(month: Month): string {
  * Where the month stands with its end: closed, the calendar, a salary to wait
  * for, one that is due about now, or one that is late.
  */
-export function ending(month: Month): 'closed' | 'calendar' | 'salary' | 'due' | 'late' {
+export function ending(month: InPeriod): 'closed' | 'calendar' | 'salary' | 'due' | 'late' {
   const { period } = month;
   if (period.ending === 'closed') return 'closed';
   if (period.ending === 'calendar_month') return 'calendar';
@@ -44,7 +46,7 @@ export function ending(month: Month): 'closed' | 'calendar' | 'salary' | 'due' |
 }
 
 /** The line under the title: "27 Nov – 26 Dec · day 22 of 30". */
-export function subtitle(month: Month): string {
+export function subtitle(month: InPeriod): string {
   const { start, end, day, days } = month.period;
   const range = dayRange(start, end);
   switch (ending(month)) {

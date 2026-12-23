@@ -6,6 +6,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import type { Opened } from '../lib/analytics.svelte';
   import type { Api, Carry, Change, MonthItem, MonthTransaction } from '../lib/api/client';
   import { capital, monthName, nextMonth, shortDay } from '../lib/dates';
   import { errorText } from '../lib/errors';
@@ -26,6 +27,7 @@
   import Signals from './month/Signals.svelte';
   import StartForm from './month/StartForm.svelte';
   import TransactionList from './month/TransactionList.svelte';
+  import Where from './month/Where.svelte';
 
   let {
     api,
@@ -33,6 +35,7 @@
     today,
     questions = 0,
     onOpen,
+    onAnalytics,
   }: {
     api: Api;
     data: MonthData;
@@ -42,6 +45,8 @@
     questions?: number;
     /** Shows the period holding a day, or the open one. */
     onOpen: (period: string | null) => Promise<void>;
+    /** Goes to the analytics of the month on screen, with something open. */
+    onAnalytics: (opened: Opened | null) => void;
   } = $props();
 
   const month = $derived(data.view?.month ?? null);
@@ -256,6 +261,7 @@
       />
       <Hero {month} {currency} onOpen={() => select('free_now')} />
       <Cascade {month} {currency} selected={wide.current ? line : null} onSelect={select} />
+      <Where {api} {month} {today} onOpen={onAnalytics} />
       {#if month.other_currencies > 0}
         <p class="small muted">{tn('month.other_currencies', month.other_currencies)}</p>
       {/if}
