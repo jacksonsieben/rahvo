@@ -349,6 +349,8 @@ export const ptBR: Messages = {
   'month.link_title': 'Ligar um pagamento a {name}',
   'month.link_text':
     'Escolha o gasto que o pagou. Ele sai de Não planejado e vai para a linha dele.',
+  'month.link_ask': 'Ligar “{name}” a {item}?',
+  'month.link': 'Ligar',
   'month.link_none': 'Não há gasto sem item do plano neste mês.',
 
   'transactions.search': 'Buscar descrição ou valor',
@@ -600,6 +602,11 @@ export const ptBR: Messages = {
     'Foi o banco que informou esta transação, então ela não pode ser editada nem apagada. Se não deve contar, ignore-a.',
   'entry.ignore': 'Ignorar',
   'entry.count_again': 'Voltar a contar',
+  'entry.ignore_ask': 'Ignorar “{name}”?',
+  'entry.ignore_text': 'Ela continua na lista, mas nenhuma linha do mês a conta.',
+  'entry.count_again_ask': 'Voltar a contar “{name}”?',
+  'entry.count_again_text': 'Ela volta a contar no mês.',
+  'entry.back': 'Voltar',
   'entry.history': 'Histórico',
   'entry.written': 'Lançada por você · {amount}',
   'entry.edited': 'Editada por você',
@@ -693,6 +700,11 @@ export const ptBR: Messages = {
   'plan.payments_one': '{count} pagamento ({amount}) vai contar como não planejado',
   'plan.payments_other': '{count} pagamentos ({amount}) vão contar como não planejados',
   'plan.delete_text': 'Os meses anteriores continuam com ele, e nenhum pagamento é apagado.',
+  'plan.skip_ask': 'Pular “{name}” em {month}?',
+  'plan.skip_text':
+    'Não reserva nada em {month} e não aparece como faltando. Volta no mês que vem.',
+  'plan.unskip_ask': 'Esperar “{name}” de novo em {month}?',
+  'plan.unskip_text': 'Volta a ser reservado em {month} até ser pago.',
   'plan.skip_instead': 'Se ele só não vem neste mês, é melhor pular.',
   'plan.saved': 'Salvo.',
   'plan.added': 'Adicionado ao plano.',

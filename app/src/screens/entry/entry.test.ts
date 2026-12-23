@@ -308,6 +308,18 @@ describe('transactions by hand', () => {
     expect(dialog().getByRole('button', { name: 'Ignore it' })).toBeInTheDocument();
   });
 
+  it('shows what ignoring one changes before it is ignored', async () => {
+    const { writes } = await show('/transactions');
+    await press(/Supermarket/);
+    await submit('Ignore it');
+    expect(await dialog().findByText('What this changes')).toBeInTheDocument();
+    expect(writes).toEqual([]);
+    await submit('Ignore it');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toMatchObject({ method: 'PUT', body: { flow: 'ignored' } });
+    expect(await dialog().findByRole('button', { name: 'Count it again' })).toBeInTheDocument();
+  });
+
   it('finds by name, and shows the deleted ones when asked', async () => {
     await show('/transactions');
     expect(await button(/Parking/)).toBeInTheDocument();
@@ -454,6 +466,9 @@ describe('skipping a fixed item', () => {
   it('leaves it out of this month only', async () => {
     const { writes } = await show('/plan');
     await press(/^Phone/);
+    await submit('Skip this month');
+    expect(await dialog().findByText('What this changes')).toBeInTheDocument();
+    expect(writes).toEqual([]);
     await submit('Skip this month');
     await closed();
     expect(writes).toMatchObject([

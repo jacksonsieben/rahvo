@@ -19,12 +19,19 @@ const ALEX: Me = {
 /** A server with one month to show per period asked for (`open` without one). */
 function server(months: Record<string, Month>, refuse?: { status: number; code: string }) {
   const writes: { method: string; path: string; body?: unknown }[] = [];
+  /** The changes the month was asked to try, without saving them. */
+  const previews: unknown[] = [];
   const state = { signedIn: true };
   const error = (status: number, code: string) =>
     Response.json({ error: { code, message: code } }, { status });
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost');
     const method = init?.method ?? 'GET';
+    if (url.pathname === '/api/month/preview') {
+      previews.push(init?.body ? JSON.parse(String(init.body)) : undefined);
+      const view = { today: TODAY, currency: 'EUR', month: months['open'] };
+      return Response.json({ before: view, after: view });
+    }
     if (method !== 'GET') {
       if (refuse) return error(refuse.status, refuse.code);
       const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
@@ -42,7 +49,7 @@ function server(months: Record<string, Month>, refuse?: { status: number; code: 
     }
     return error(404, 'not_found');
   });
-  return { api: new Api('', fetchFn), writes, state };
+  return { api: new Api('', fetchFn), writes, previews, state };
 }
 
 async function show(...args: Parameters<typeof server>) {
@@ -334,10 +341,17 @@ describe('signals', () => {
   it('a bill nobody paid can be skipped, or linked to the expense that paid it', async () => {
     const month = december({ signals: { heavier: null, missing: ['Phone'], suggestion: null } });
     month.items = month.items.map((i) => (i.id === 'Phone' ? { ...i, status: 'missing' } : i));
-    const { writes } = await show({ open: month });
+    const { writes, previews } = await show({ open: month });
     expect(screen.getByText('Phone is missing.')).toBeInTheDocument();
 
+    // First what it changes, then nothing is saved until it is confirmed.
     await click('Skip it this month');
+    expect(sheet().getByText('What this changes')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(previews).toEqual([{ change: 'skip_plan_item', id: 'Phone', day: '2026-11-27' }]),
+    );
+    expect(writes).toHaveLength(0);
+    await fireEvent.click(sheet().getByRole('button', { name: 'Skip it this month' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toMatchObject({
       method: 'PUT',
@@ -349,6 +363,15 @@ describe('signals', () => {
 
     await click('Link a payment');
     await fireEvent.click(sheet().getByRole('button', { name: /Shoe Shop/ }));
+    await waitFor(() =>
+      expect(previews.at(-1)).toEqual({
+        change: 'link_plan_item',
+        id: 'shoes',
+        plan_item_id: 'Phone',
+      }),
+    );
+    expect(writes).toHaveLength(1);
+    await fireEvent.click(sheet().getByRole('button', { name: 'Link it' }));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]).toEqual({
       method: 'PUT',
