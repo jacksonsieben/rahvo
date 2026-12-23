@@ -215,8 +215,8 @@ pub struct MonthItem {
     pub due_on: Option<NaiveDate>,
     #[ts(type = "string | null")]
     pub last_payment_on: Option<NaiveDate>,
-    /// How many transactions are linked to it in this period.
-    pub payments: u32,
+    /// The transactions linked to it in this period, oldest first; refunds too.
+    pub payments: Vec<MonthTransaction>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -244,7 +244,7 @@ export function itemMeta(item: MonthItem, month: Month, currency: string): strin
         actual: figures(item.actual_minor),
         planned: figures(item.planned_minor),
       }),
-      tn('month.item_payments', item.payments),
+      tn('month.item_payments', item.payments.length),
     ];
     const left = item.planned_minor - item.actual_minor;
     if (!isClosed(month) && left > 0) parts.push(t('month.item_left', { amount: figures(left) }));
