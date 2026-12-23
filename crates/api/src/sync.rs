@@ -41,6 +41,7 @@ use crate::{
     json::PathParam,
     month::load::unexpected,
     open_banking::OpenBanking,
+    trading212,
     vault::ACCOUNT_UID,
 };
 
@@ -89,26 +90,40 @@ pub enum Synced {
 
 /* --------------------------------------------------------------- routes */
 
+/// What reads a connection.
+enum Source {
+    Bank(Arc<OpenBanking>),
+    Trading212(Arc<trading212::Trading212>),
+}
+
 async fn sync_now(
     State(state): State<AppState>,
     user: CurrentUser,
     PathParam(id): PathParam<Uuid>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<api::SyncRun>>, ApiError> {
-    let open = state.open_banking.clone().ok_or_else(|| {
-        ApiError::conflict(
-            "open_banking_off",
-            "This server has no open banking credentials: banks can't be synced",
-        )
-    })?;
     let now = Utc::now();
-    let last: Option<Option<DateTime<Utc>>> =
-        sqlx::query_scalar("SELECT on_demand_at FROM connections WHERE user_id = $1 AND id = $2")
-            .bind(user.id)
-            .bind(id)
-            .fetch_optional(&state.pool)
-            .await?;
-    let last = last.ok_or_else(no_connection)?;
+    let found: Option<(String, Option<DateTime<Utc>>)> = sqlx::query_as(
+        "SELECT provider, on_demand_at FROM connections
+         WHERE user_id = $1 AND id = $2
+           AND (provider <> 'trading212' OR credentials_sealed IS NOT NULL)",
+    )
+    .bind(user.id)
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let (provider, last) = found.ok_or_else(no_connection)?;
+    // What the server needs for it, before the click counts.
+    let source = if provider == "trading212" {
+        Source::Trading212(trading212::service(&state)?.clone())
+    } else {
+        Source::Bank(state.open_banking.clone().ok_or_else(|| {
+            ApiError::conflict(
+                "open_banking_off",
+                "This server has no open banking credentials: banks can't be synced",
+            )
+        })?)
+    };
     if let Some(next) = sync::on_demand_wait(last, now) {
         let minutes = (next - now).num_minutes() + 1;
         return Err(ApiError::new(
@@ -123,15 +138,16 @@ async fn sync_now(
         .bind(now)
         .execute(&state.pool)
         .await?;
-    run(
-        &state.pool,
-        &open,
-        user.id,
-        id,
-        Trigger::OnDemand,
-        Some(psu(&headers)),
-    )
-    .await?;
+    match source {
+        Source::Bank(open) => {
+            let psu = Some(psu(&headers));
+            run(&state.pool, &open, user.id, id, Trigger::OnDemand, psu).await?;
+        }
+        Source::Trading212(service) => {
+            let trigger = trading212::sync::Trigger::OnDemand;
+            trading212::sync::run(&state.pool, &service, user.id, id, trigger).await?;
+        }
+    }
     let mut db = state.pool.acquire().await?;
     Ok(Json(list_runs(&mut db, user.id, id).await?))
 }
@@ -177,6 +193,7 @@ fn no_connection() -> ApiError {
 struct RunRow {
     id: Uuid,
     account_id: Option<Uuid>,
+    job: String,
     trigger: String,
     date_from: Option<NaiveDate>,
     date_to: Option<NaiveDate>,
@@ -197,7 +214,7 @@ async fn list_runs(
     connection_id: Uuid,
 ) -> Result<Vec<api::SyncRun>, ApiError> {
     let rows: Vec<RunRow> = sqlx::query_as(
-        "SELECT id, account_id, trigger, date_from, date_to, started_at, finished_at, received,
+        "SELECT id, account_id, job, trigger, date_from, date_to, started_at, finished_at, received,
                 inserted, known, pending, balance_off_minor, error,
                 jsonb_array_length(unread) AS unread
          FROM sync_runs WHERE user_id = $1 AND connection_id = $2
@@ -214,11 +231,17 @@ async fn list_runs(
             Ok(api::SyncRun {
                 id: row.id,
                 account_id: row.account_id,
+                job: match row.job.as_str() {
+                    "history" => api::SyncJob::History,
+                    "value" => api::SyncJob::Value,
+                    other => return Err(unexpected("sync job", other)),
+                },
                 trigger: match row.trigger.as_str() {
                     "scheduled" => api::SyncTrigger::Scheduled,
                     "on_demand" => api::SyncTrigger::OnDemand,
                     "first" => api::SyncTrigger::First,
                     "renewal" => api::SyncTrigger::Renewal,
+                    "opened" => api::SyncTrigger::Opened,
                     other => return Err(unexpected("sync trigger", other)),
                 },
                 date_from: row.date_from,
@@ -508,7 +531,7 @@ async fn finish(
 ) -> Result<(), ApiError> {
     let now = Utc::now();
     if problems.iter().any(|p| p.failure == Failure::SessionEnded) {
-        let status = sync::ended(connection.consent_expires_at, now);
+        let status = sync::ended(Some(connection.consent_expires_at), now);
         sqlx::query(
             "UPDATE connections SET status = $3, last_error = 'session_ended'
              WHERE user_id = $1 AND id = $2",
@@ -1035,9 +1058,9 @@ pub(crate) async fn copy_history(
     sqlx::query(
         "INSERT INTO balance_snapshots
              (user_id, account_id, source, amount_minor, currency, reference_date, created_at,
-              balance_type, anchor)
+              balance_type, anchor, off_minor, checked_at)
          SELECT user_id, $3, source, amount_minor, currency, reference_date, created_at,
-                balance_type, anchor
+                balance_type, anchor, off_minor, checked_at
          FROM balance_snapshots WHERE user_id = $1 AND account_id = $2 AND source = 'import'",
     )
     .bind(user_id)
@@ -1058,6 +1081,34 @@ pub(crate) async fn copy_history(
     .bind(to)
     .execute(&mut *db)
     .await?;
+    // What a Trading 212 account has besides.
+    sqlx::query(
+        "INSERT INTO investment_fills
+             (user_id, account_id, currency, provider_fill_id, provider_order_id, kind, ticker,
+              isin, name, side, quantity, price, instrument_currency, net_value_minor, fx_rate,
+              taxes, filled_at, raw, created_at)
+         SELECT user_id, $3, currency, provider_fill_id, provider_order_id, kind, ticker, isin,
+                name, side, quantity, price, instrument_currency, net_value_minor, fx_rate, taxes,
+                filled_at, raw, created_at
+         FROM investment_fills WHERE user_id = $1 AND account_id = $2
+         ON CONFLICT (account_id, provider_fill_id) DO NOTHING",
+    )
+    .bind(user_id)
+    .bind(from)
+    .bind(to)
+    .execute(&mut *db)
+    .await?;
+    for table in ["position_snapshots", "investment_histories"] {
+        // The names are constants of this program, never input.
+        sqlx::query(&format!(
+            "UPDATE {table} SET account_id = $3 WHERE user_id = $1 AND account_id = $2"
+        ))
+        .bind(user_id)
+        .bind(from)
+        .bind(to)
+        .execute(&mut *db)
+        .await?;
+    }
     sqlx::query("UPDATE sync_runs SET account_id = $3 WHERE user_id = $1 AND account_id = $2")
         .bind(user_id)
         .bind(from)
