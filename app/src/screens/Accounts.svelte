@@ -8,20 +8,24 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { Account, Api, Connection, Me, OpenBankingStatus } from '../lib/api/client';
-  import { bankReturn, chip, initials, syncState } from '../lib/banks';
-  import { shortDay } from '../lib/dates';
+  import { bankReturn, chip, endsOn, initials, openBank, stoppedOn, syncState } from '../lib/banks';
+  import type { Connections } from '../lib/connections.svelte';
+  import { dayRange, shortDay } from '../lib/dates';
   import { TINT } from '../lib/dm';
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
+  import { errorText } from '../lib/errors';
   import { locale, t, tn, type MessageKey } from '../lib/i18n/index.svelte';
   import { money } from '../lib/money';
   import { mark } from '../lib/month/cascade';
   import Amount from '../lib/ui/Amount.svelte';
   import EmptyFigure from '../lib/ui/EmptyFigure.svelte';
   import EmptyState from '../lib/ui/EmptyState.svelte';
+  import ErrorBanner from '../lib/ui/ErrorBanner.svelte';
   import Icon from '../lib/ui/Icon.svelte';
   import Svg from '../lib/ui/Svg.svelte';
   import ChooseBank from './accounts/ChooseBank.svelte';
   import ConnectionSheet from './accounts/ConnectionSheet.svelte';
+  import Warnings from './accounts/Warnings.svelte';
   import Failed from './entry/Failed.svelte';
   import Panel from './entry/Panel.svelte';
 
@@ -29,12 +33,14 @@
     api,
     me,
     desk,
+    banks,
     onRetry,
     onWrite,
   }: {
     api: Api;
     me: Me;
     desk: Desk;
+    banks: Connections;
     onRetry: () => void;
     /** Writes a transaction in an account. */
     onWrite: (account: string) => void;
@@ -58,13 +64,20 @@
   let status = $state<OpenBankingStatus>();
   const configured = $derived(status?.configured);
 
-  let connections = $state.raw<Connection[]>([]);
+  const connections = $derived(banks.list);
   let choosing = $state(false);
-  let shown = $state<Connection | null>(null);
+  let shownId = $state<string | null>(null);
+  const shown = $derived(connections.find((c) => c.id === shownId) ?? null);
   let showing = $state(false);
-  let fresh = $state(false);
+  let fresh = $state<'connected' | 'renewed' | null>(null);
+  let added = $state.raw<string[]>([]);
   /** Why the last try at a bank failed, from the bank's return. */
-  let failure = $state<{ failed: string; reason: string | null } | null>(null);
+  let failure = $state<{ failed: string; reason: string | null; renewing: string | null } | null>(
+    null,
+  );
+  /** The connection whose renewal failed: it stays as it was. */
+  const renewing = $derived(connections.find((c) => c.id === failure?.renewing) ?? null);
+  let retryError = $state('');
 
   const STATUS = {
     active: 'accounts.active',
@@ -81,27 +94,40 @@
     synced.filter((account) => !connections.some((c) => c.id === account.connection_id)),
   );
 
+  /** Why an account doesn't sync: its access ended, or left it out. */
+  function stopped(account: Account): string {
+    if (!account.shared) return t('consent.not_shared');
+    const connection = connections.find((c) => c.id === account.connection_id);
+    const day = connection && stoppedOn(connection);
+    return day ? t('consent.not_syncing', { day: shortDay(day) }) : '';
+  }
+
   function aboutConnection(connection: Connection): string {
     const count = tn('banks.accounts', accountsOf(connection).length);
-    const day = shortDay(connection.consent_expires_at.slice(0, 10));
-    const ended = ['expired', 'revoked'].includes(connection.status);
-    if (ended) return `${count} · ${t('banks.stopped', { day })}`;
+    const stopped = stoppedOn(connection);
+    if (stopped) return `${count} · ${t('banks.stopped', { day: shortDay(stopped) })}`;
+    const day = shortDay(endsOn(connection));
     return `${count} · ${syncState(connection, new Date())} · ${t('banks.until', { day })}`;
   }
 
-  async function loadConnections() {
-    try {
-      connections = await api.connections();
-      if (shown) shown = connections.find((c) => c.id === shown?.id) ?? shown;
-    } catch {
-      // The accounts still show; their connections come with the next load.
-    }
+  const loadConnections = () => banks.load(api);
+
+  function open(id: string, from: typeof fresh = null, accounts: string[] = []) {
+    if (!connections.some((connection) => connection.id === id)) return;
+    shownId = id;
+    fresh = from;
+    added = accounts;
+    showing = true;
   }
 
-  function open(connection: Connection, isNew = false) {
-    shown = connection;
-    fresh = isNew;
-    showing = true;
+  async function renewAgain(connection: Connection) {
+    retryError = '';
+    try {
+      await openBank(() => api.renewConnection(connection.id));
+      failure = null;
+    } catch (e) {
+      retryError = errorText(e);
+    }
   }
 
   function choose() {
@@ -115,10 +141,8 @@
     if (back && 'failed' in back) failure = back;
     const [answer] = await Promise.allSettled([api.openBanking(), loadConnections()]);
     if (answer.status === 'fulfilled') status = answer.value;
-    if (back && 'connected' in back) {
-      const made = connections.find((connection) => connection.id === back.connected);
-      if (made) open(made, true);
-    }
+    if (back && 'connected' in back) open(back.connected, 'connected');
+    if (back && 'renewed' in back) open(back.renewed, 'renewed', back.added);
   });
 
   /** Back from the bank's tab: another connection may be there. */
@@ -135,6 +159,12 @@
     <span class="lrow__body">
       <span class="lrow__title d-block">{account.name}</span>
       <span class="lrow__meta d-block">{about(account)}</span>
+      {#if stopped(account)}<span class="lrow__meta d-block">{stopped(account)}</span>{/if}
+      {#each account.gaps as gap (gap.from + gap.to)}
+        <span class="lrow__meta d-block">
+          {t('consent.gap', { days: dayRange(gap.from, gap.to) })}
+        </span>
+      {/each}
     </span>
     <span class="lrow__trail">
       {#if account.balance_minor !== null}
@@ -159,6 +189,7 @@
   <div class="mo en-one stack-lg en-screen">
     <p class="topbar__sub mo-sub">{t('accounts.subtitle').toLocaleUpperCase(locale())}</p>
     <div class="stack-lg">
+      <Warnings {api} connections={banks} />
       {#if desk.accounts.length === 0}
         <section>
           <div class="section-title">
@@ -179,7 +210,16 @@
               {#if failure.reason}
                 <div class="small">{t('banks.reason', { reason: failure.reason })}</div>
               {/if}
-              {#if configured}
+              {#if renewing}
+                {@const connection = renewing}
+                <div class="small">
+                  {t('consent.renew_failed', { bank: connection.institution })}
+                </div>
+                <button class="mo-act" type="button" onclick={() => renewAgain(connection)}>
+                  {t('banks.try_again')}
+                </button>
+                {#if retryError}<ErrorBanner message={retryError} />{/if}
+              {:else if configured}
                 <button class="mo-act" type="button" onclick={choose}>
                   {t('banks.try_again')}
                 </button>
@@ -192,7 +232,7 @@
             <ul class="list">
               {#each connections as connection (connection.id)}
                 <li>
-                  <button class="lrow" type="button" onclick={() => open(connection)}>
+                  <button class="lrow" type="button" onclick={() => open(connection.id)}>
                     <span class="lrow__lead" aria-hidden="true">
                       {initials(connection.institution)}
                     </span>
@@ -202,7 +242,7 @@
                     </span>
                     <span class="lrow__trail">
                       <span class="chip chip--{chip(connection.status)}">
-                        {t(STATUS[connection.status])}
+                        {t(connection.removed ? 'consent.removed' : STATUS[connection.status])}
                       </span>
                     </span>
                   </button>
@@ -321,7 +361,8 @@
     {desk}
     connection={shown}
     {fresh}
-    onSynced={loadConnections}
+    {added}
+    onChanged={loadConnections}
   />
 {:else if !desk.error}
   <p class="sr-only" role="status">{t('app.loading')}</p>

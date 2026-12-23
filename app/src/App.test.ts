@@ -75,6 +75,23 @@ function server(
       );
       return Response.json(runs);
     }
+    const consent = /^\/api\/connections\/([^/]+?)(?:\/(renew|snooze|data))?$/.exec(path);
+    if (me && consent && method !== 'GET') {
+      const [, id, what] = consent;
+      const set = (change: Partial<Connection>) => {
+        connections = connections.map((c) => (c.id === id ? { ...c, ...change } : c));
+      };
+      if (what === 'renew') {
+        return Response.json({ url: 'https://bank.example.com/authorize?id=2' });
+      }
+      if (what === 'snooze') set({ warning: false });
+      if (what === 'data') {
+        connections = connections.filter((c) => c.id !== id);
+        accounts = accounts.filter((a) => a.connection_id !== id);
+      }
+      if (!what) set({ status: 'revoked', removed: true, stopped_at: '2026-12-14T11:00:00Z' });
+      return new Response(null, { status: 204 });
+    }
     if (me && account && method === 'PATCH') {
       accounts = accounts.map((a) => (a.id === account[1] ? { ...a, ...body } : a));
       return Response.json(accounts.find((a) => a.id === account[1]));
@@ -496,6 +513,9 @@ describe('connecting a bank', () => {
     synced_at: null,
     last_error: null,
     sync_again_at: null,
+    warning: false,
+    stopped_at: null,
+    removed: false,
   };
   const SYNCED: Account = {
     id: 'a1',
@@ -512,6 +532,8 @@ describe('connecting a bank', () => {
     pending: 0,
     history_start: null,
     balance_off_minor: null,
+    shared: true,
+    gaps: [],
   };
   const DOLLARS: Account = { ...SYNCED, id: 'a2', name: 'Travel', currency: 'USD', iban: null };
   const HAND: Account = {
@@ -702,6 +724,138 @@ describe('connecting a bank', () => {
     await fireEvent.click(await within(alert).findByRole('button', { name: 'Try again' }));
     expect(screen.getByRole('dialog', { name: 'Choose your bank' })).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  /** A tab for the bank's page. */
+  function bankTab() {
+    const tab = { opener: {} as unknown, location: { href: '' }, close: vi.fn() };
+    vi.stubGlobal(
+      'open',
+      vi.fn(() => tab),
+    );
+    return tab;
+  }
+
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+  const ENDING: Connection = {
+    ...CONNECTION,
+    status: 'expiring',
+    consent_expires_at: inDays(9),
+    warning: true,
+  };
+
+  for (const place of ['/', '/accounts'] as const) {
+    it(`warns on ${place} that an access is about to end, to renew or put off`, async () => {
+      const tab = bankTab();
+      const { api, calls } = server({ me: ALEX, connections: [ENDING], accounts: [SYNCED] });
+      open(place);
+      render(App, { api, today: TODAY });
+
+      const warning = (await screen.findByText('Banco Exemplo access ends in 9 days.')).closest(
+        '[role=status]',
+      ) as HTMLElement;
+      await fireEvent.click(within(warning).getByRole('button', { name: 'Renew' }));
+      await waitFor(() =>
+        expect(tab.location.href).toBe('https://bank.example.com/authorize?id=2'),
+      );
+      expect(calls).toContainEqual({ method: 'POST', path: '/api/connections/c1/renew' });
+
+      await fireEvent.click(within(warning).getByRole('button', { name: 'Remind me tomorrow' }));
+      await waitFor(() => expect(warning).not.toBeInTheDocument());
+      expect(calls).toContainEqual({ method: 'POST', path: '/api/connections/c1/snooze' });
+    });
+  }
+
+  it('says since when an account does not sync, and which days are missing', async () => {
+    const { api } = server({
+      me: ALEX,
+      connections: [
+        { ...ENDING, status: 'expired', stopped_at: '2026-12-02T12:00:00Z', warning: true },
+      ],
+      accounts: [
+        {
+          ...SYNCED,
+          gaps: [{ from: '2026-03-03', to: '2026-03-20', reason: 'consent_lapsed' }],
+        },
+        { ...DOLLARS, shared: false },
+      ],
+    });
+    open('/accounts');
+    render(App, { api, today: TODAY });
+
+    expect(await screen.findByText('Banco Exemplo is not syncing since 2 Dec.')).toBeVisible();
+    expect(screen.getByText('not syncing since 2 Dec')).toBeVisible();
+    expect(screen.getByText('No longer shared')).toBeVisible();
+    expect(screen.getByText(/^No data: 3.*20 Mar\.$/)).toBeVisible();
+
+    await fireEvent.click(screen.getByRole('button', { name: /^Banco Exemplo/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Accounts at Banco Exemplo' });
+    expect(sheet).toHaveTextContent('the bank no longer gives those days');
+    expect(sheet).toHaveTextContent('You didn’t allow this account at the last renewal.');
+    expect(within(sheet).queryByRole('button', { name: 'Sync now' })).toBeNull();
+    expect(within(sheet).getByRole('button', { name: 'Renew' })).toBeEnabled();
+  });
+
+  it('back from a renewal, points out the accounts it brought', async () => {
+    const { api } = server({
+      me: ALEX,
+      connections: [CONNECTION],
+      accounts: [SYNCED, DOLLARS],
+    });
+    back('?renewed=c1&new=a2');
+    render(App, { api, today: TODAY });
+
+    const sheet = await screen.findByRole('dialog', { name: 'Banco Exemplo is renewed' });
+    expect(sheet).toHaveTextContent('Your bank also shares accounts that Rahvo didn’t have.');
+    expect(within(sheet).getAllByText('New')).toHaveLength(1);
+    expect(location.search).toBe('');
+  });
+
+  it('back from a renewal that failed, tries that renewal again', async () => {
+    const tab = bankTab();
+    const { api, calls } = server({ me: ALEX, openBanking: true, connections: [CONNECTION] });
+    back('?bank_error=cancelled&renewing=c1');
+    render(App, { api, today: TODAY });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Banco Exemplo stays as it was');
+    await fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(tab.location.href).toBe('https://bank.example.com/authorize?id=2'));
+    expect(calls).toContainEqual({ method: 'POST', path: '/api/connections/c1/renew' });
+    expect(screen.queryByRole('dialog', { name: 'Choose your bank' })).not.toBeInTheDocument();
+  });
+
+  it('removes a connection, and only then offers to delete its data', async () => {
+    const { api, calls } = server({
+      me: ALEX,
+      connections: [CONNECTION],
+      accounts: [SYNCED, HAND],
+    });
+    open('/accounts');
+    render(App, { api, today: TODAY });
+    await fireEvent.click(await screen.findByRole('button', { name: /^Banco Exemplo/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Accounts at Banco Exemplo' });
+    const press = (name: string) => fireEvent.click(within(sheet).getByRole('button', { name }));
+    const deletes = () => calls.filter((call) => call.method === 'DELETE').map((c) => c.path);
+
+    expect(within(sheet).queryByRole('button', { name: 'Delete its data too' })).toBeNull();
+    await press('Remove connection');
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('their transactions stay');
+    expect(deletes()).toEqual([]);
+    await press('Remove');
+    await within(sheet).findByRole('button', { name: 'Delete its data too' });
+    expect(deletes()).toEqual(['/api/connections/c1']);
+    expect(sheet).toHaveTextContent('Daily');
+    await waitFor(() =>
+      expect(within(sheet).getByRole('button', { name: 'Connect again' })).toBeEnabled(),
+    );
+
+    await press('Delete its data too');
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('can’t be undone');
+    await press('Delete for good');
+    await waitFor(() => expect(screen.queryByText('Daily')).not.toBeInTheDocument());
+    expect(deletes()).toEqual(['/api/connections/c1', '/api/connections/c1/data']);
+    expect(screen.getByText('Old checking')).toBeVisible();
   });
 });
 

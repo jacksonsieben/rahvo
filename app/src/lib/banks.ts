@@ -2,8 +2,8 @@
  * Connecting a bank (spec 02): what the screens need besides the API.
  */
 import type { Connection, ConnectionStatus, SyncRun } from './api/client';
-import { t, type MessageKey } from './i18n/index.svelte';
-import { locale } from './i18n/index.svelte';
+import { daysBetween, isoDay, shortDay } from './dates';
+import { locale, t, tn, type MessageKey } from './i18n/index.svelte';
 
 /** The countries whose banks Enable Banking reaches, by their two letters. */
 export const COUNTRIES = [
@@ -70,7 +70,13 @@ export function chip(status: ConnectionStatus): 'ok' | 'warn' | 'bad' {
 }
 
 /** What the bank's return carries in the address of the accounts screen. */
-export type BankReturn = { connected: string } | { failed: string; reason: string | null } | null;
+export type BankReturn =
+  | { connected: string }
+  /** `added`: the accounts Rahvo hadn't seen before. */
+  | { renewed: string; added: string[] }
+  /** `renewing`: the connection that was being renewed, which stays as it was. */
+  | { failed: string; reason: string | null; renewing: string | null }
+  | null;
 
 const FAILURES = [
   'expired',
@@ -83,16 +89,24 @@ const FAILURES = [
   'server',
 ];
 
-/** Reads `?connected=<id>` or `?bank_error=<code>&reason=<code>`. */
+/**
+ * Reads `?connected=<id>`, `?renewed=<id>&new=<ids>` or
+ * `?bank_error=<code>&reason=<code>&renewing=<id>`.
+ */
 export function bankReturn(search: string): BankReturn {
   const query = new URLSearchParams(search);
   const connected = query.get('connected');
   if (connected) return { connected };
+  const renewed = query.get('renewed');
+  if (renewed) {
+    return { renewed, added: (query.get('new') ?? '').split(',').filter(Boolean) };
+  }
   const failed = query.get('bank_error');
   if (failed === null) return null;
   return {
     failed: FAILURES.includes(failed) ? failed : 'server',
     reason: query.get('reason'),
+    renewing: query.get('renewing'),
   };
 }
 
@@ -128,9 +142,56 @@ export function syncState(connection: Connection, now: Date): string {
   return t('sync.synced', { ago: ago(connection.synced_at, now) });
 }
 
+/** Whether the access is over: nothing syncs until it is renewed. */
+export function isOver({ status }: Connection): boolean {
+  return status === 'expired' || status === 'revoked';
+}
+
+/** The day nothing syncs since, where the person is; null while the access lasts. */
+export function stoppedOn({ stopped_at }: Connection): string | null {
+  return stopped_at && isoDay(new Date(stopped_at));
+}
+
+/** The last day of the access, where the person is. */
+export function endsOn({ consent_expires_at }: Connection): string {
+  return isoDay(new Date(consent_expires_at));
+}
+
+/** Days until the access ends, by the person's calendar: 0 is today. */
+export function daysLeft(connection: Connection, now: Date): number {
+  return daysBetween(isoDay(now), endsOn(connection));
+}
+
+/** "BPI access ends in 9 days." or "BPI is not syncing since 2 Dec." */
+export function warningText(connection: Connection, now: Date): string {
+  const bank = connection.institution;
+  const stopped = stoppedOn(connection);
+  if (stopped) return t('consent.stopped', { bank, day: shortDay(stopped) });
+  const days = daysLeft(connection, now);
+  return days <= 0 ? t('consent.ends_today', { bank }) : tn('consent.ends', days, { bank });
+}
+
+/**
+ * Opens the bank's page in a new tab, opened at once so that the browser
+ * doesn't take it for a pop-up; without a tab, this one goes to the bank.
+ * `start` asks the API for the page's address.
+ */
+export async function openBank(start: () => Promise<{ url: string }>): Promise<void> {
+  const tab = window.open?.('about:blank', '_blank') ?? null;
+  if (tab) tab.opener = null;
+  try {
+    const { url } = await start();
+    if (tab) tab.location.href = url;
+    else location.assign(url);
+  } catch (error) {
+    tab?.close();
+    throw error;
+  }
+}
+
 /** Whether "Sync now" may be pressed at `now`; an ended connection never. */
 export function canSync(connection: Connection, now: Date): boolean {
-  if (connection.status === 'expired' || connection.status === 'revoked') return false;
+  if (isOver(connection)) return false;
   return !connection.sync_again_at || new Date(connection.sync_again_at) <= now;
 }
 

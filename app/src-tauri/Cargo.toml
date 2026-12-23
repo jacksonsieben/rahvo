@@ -19,6 +19,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+# Warns that a bank access is about to end (../src/lib/notify.ts).
+tauri-plugin-notification = "2"
 # To tell a bad certificate from no answer (src/certificate.rs). `ring`, because
 # it cross-compiles to Android without CMake.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

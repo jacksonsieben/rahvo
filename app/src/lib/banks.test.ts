@@ -47,13 +47,28 @@ describe('the return from the bank', () => {
     expect(bankReturn('?connected=abc')).toEqual({ connected: 'abc' });
   });
 
+  it('names the connection renewed, and the accounts it brought', () => {
+    expect(bankReturn('?renewed=abc')).toEqual({ renewed: 'abc', added: [] });
+    expect(bankReturn('?renewed=abc&new=x,y')).toEqual({ renewed: 'abc', added: ['x', 'y'] });
+  });
+
   it('says why it failed, as one of the known codes', () => {
-    expect(bankReturn('?bank_error=cancelled')).toEqual({ failed: 'cancelled', reason: null });
+    expect(bankReturn('?bank_error=cancelled')).toEqual({
+      failed: 'cancelled',
+      reason: null,
+      renewing: null,
+    });
     expect(bankReturn('?bank_error=refused&reason=WRONG_AUTH_CODE')).toEqual({
       failed: 'refused',
       reason: 'WRONG_AUTH_CODE',
+      renewing: null,
     });
-    expect(bankReturn('?bank_error=<script>')).toEqual({ failed: 'server', reason: null });
+    expect(bankReturn('?bank_error=<script>')).toEqual({
+      failed: 'server',
+      reason: null,
+      renewing: null,
+    });
+    expect(bankReturn('?bank_error=cancelled&renewing=abc')).toMatchObject({ renewing: 'abc' });
   });
 
   it('is nothing on an ordinary visit', () => {
@@ -76,6 +91,9 @@ describe('syncs', () => {
     synced_at: null,
     last_error: null,
     sync_again_at: null,
+    warning: false,
+    stopped_at: null,
+    removed: false,
   };
 
   it('say how long ago', () => {

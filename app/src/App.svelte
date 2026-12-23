@@ -7,11 +7,13 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { Api, ApiError, apiBaseUrl, type Me, type SetupStatus } from './lib/api/client';
+  import { Connections } from './lib/connections.svelte';
   import { capital, isoDay, monthName } from './lib/dates';
   import { Desk } from './lib/entry/desk.svelte';
   import { providerErrorText } from './lib/errors';
   import { t, type MessageKey } from './lib/i18n/index.svelte';
   import { MonthData } from './lib/month/data.svelte';
+  import { notifyEnding } from './lib/notify';
   import { current, go, guard, pathOf, PRIVATE, type Place } from './lib/router.svelte';
   import { hostOf, isApp, savedServer, savedToken, saveServer } from './lib/server';
   import ErrorBanner from './lib/ui/ErrorBanner.svelte';
@@ -128,8 +130,7 @@
   function chosen(chosenServer: string) {
     if (chosenServer !== server) {
       me = null;
-      month.clear();
-      desk.clear();
+      forget();
     }
     saveServer(chosenServer);
     server = chosenServer;
@@ -161,12 +162,20 @@
       }
     }
     me = null;
-    month.clear();
-    desk.clear();
+    forget();
     go('/sign-in', { replace: true });
   }
 
   const month = new MonthData();
+  const banks = new Connections();
+
+  /** What belongs to the person signed in: someone else may be next. */
+  function forget() {
+    month.clear();
+    desk.clear();
+    banks.clear();
+  }
+
   const dayItIs = () => isoDay(today ?? new Date());
   let day = $state(dayItIs());
 
@@ -190,6 +199,8 @@
   function load() {
     const byHand = BY_HAND.includes(place);
     if (place === 'month' || byHand) void openMonth(null);
+    // The accounts screen loads them itself: it waits for them.
+    if (place === 'month') void banks.load(api);
     if (byHand) void desk.load();
   }
 
@@ -219,16 +230,32 @@
   $effect(() => {
     if (!(month.error instanceof ApiError) || month.error.status !== 401) return;
     untrack(() => {
-      month.clear();
-      desk.clear();
+      forget();
       void boot();
     });
   });
 
+  const HOUR = 3_600_000;
+
+  // The apps notify an access about to end, also while left open.
+  $effect(() => {
+    if (!native || !me) return;
+    const from = api;
+    const check = async () => {
+      await banks.load(from);
+      await notifyEnding(banks.list, new Date());
+    };
+    untrack(() => void check());
+    const timer = setInterval(() => void check(), HOUR);
+    return () => clearInterval(timer);
+  });
+
   /** An app left open overnight comes back to a new day. */
   function visible() {
-    if (document.hidden || !me || day === dayItIs()) return;
-    load();
+    if (document.hidden || !me) return;
+    if (day !== dayItIs()) load();
+    // Maybe back from the bank's tab, where an access was renewed.
+    else if (place === 'month') void banks.load(api);
   }
 
   const shown = $derived(month.view?.month ?? null);
@@ -324,7 +351,7 @@
     onSignOut={signOut}
   >
     {#if place === 'month'}
-      <Month {api} data={month} today={day} onOpen={openMonth} />
+      <Month {api} data={month} {banks} today={day} onOpen={openMonth} />
     {:else if place === 'transactions'}
       <Transactions {api} {desk} onRetry={load} />
     {:else if place === 'plan'}
@@ -332,7 +359,7 @@
     {:else if place === 'review'}
       <Review />
     {:else if place === 'accounts'}
-      <Accounts {api} {me} {desk} onRetry={load} onWrite={write} />
+      <Accounts {api} {me} {desk} {banks} onRetry={load} onWrite={write} />
     {:else if place === 'account'}
       <Account {api} {me} onChanged={(next) => (me = next)} onSignOut={signOut} />
     {:else}
