@@ -1,10 +1,13 @@
-//! Connecting a bank (spec 02), against Postgres (see `db.rs` for
-//! `DATABASE_URL`) and a pretend Enable Banking. The banks, people and
-//! accounts are invented.
+//! Connecting a bank and syncing it (spec 02), against Postgres (see `db.rs`
+//! for `DATABASE_URL`) and a pretend Enable Banking. The banks, people,
+//! accounts and transactions are invented.
 
 mod common;
 
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 use aws_lc_rs::{
     encoding::{AsDer, Pkcs8V1Der},
@@ -17,6 +20,7 @@ use axum::{
     routing::{delete, get, post},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use chrono::{Days, NaiveDate, Utc};
 use common::{assert_error, call};
 use rahvo_api::{
     AppState, app,
@@ -40,6 +44,13 @@ struct Bank {
     auth: Value,
     /// What `POST /sessions` answers: `None` for an error.
     session: Option<Value>,
+    /// What `GET /accounts/{uid}/transactions` answers, by uid; nothing for
+    /// the others.
+    transactions: HashMap<String, Vec<Value>>,
+    /// An error that route answers instead: its status and Enable Banking's code.
+    refuse: Option<(StatusCode, &'static str)>,
+    /// The server's, to wait for the syncs it starts in the background.
+    open: Option<Arc<OpenBanking>>,
 }
 
 type Shared = Arc<Mutex<Bank>>;
@@ -92,10 +103,56 @@ fn accounts() -> Value {
     ])
 }
 
+fn today() -> NaiveDate {
+    Utc::now().date_naive()
+}
+
+fn days_ago(days: u64) -> String {
+    (today() - Days::new(days)).to_string()
+}
+
+/// A transaction as Enable Banking sends it; `amount` with a sign.
+fn sent(id: Option<&str>, status: &str, days: u64, amount: &str, text: &str) -> Value {
+    let (sign, amount) = match amount.strip_prefix('-') {
+        Some(amount) => ("DBIT", amount),
+        None => ("CRDT", amount),
+    };
+    json!({
+        "entry_reference": id,
+        "transaction_amount": { "currency": "EUR", "amount": amount },
+        "credit_debit_indicator": sign,
+        "status": status,
+        "booking_date": (status == "BOOK").then(|| days_ago(days)),
+        "value_date": days_ago(days),
+        "remittance_information": [text],
+    })
+}
+
+/// Daily's last days: four booked (two identical coffees, without an id of
+/// the bank), one pending, one cancelled, one in dollars and one that can't be
+/// read.
+fn daily_movements() -> Vec<Value> {
+    let mut dollars = sent(Some("E-9"), "BOOK", 2, "-5.00", "Card payment");
+    dollars["transaction_amount"]["currency"] = json!("USD");
+    let mut broken = sent(Some("E-8"), "BOOK", 2, "-1.00", "Broken");
+    broken["transaction_amount"]["amount"] = json!("one euro");
+    vec![
+        sent(Some("E-1"), "BOOK", 3, "-12.30", "Groceries"),
+        sent(None, "BOOK", 2, "-1.80", "Coffee"),
+        sent(None, "BOOK", 2, "-1.80", "Coffee"),
+        sent(Some("E-2"), "BOOK", 1, "100.00", "Refund"),
+        sent(None, "PDNG", 0, "-42.10", "Hotel"),
+        sent(Some("E-3"), "CNCL", 1, "-5.00", "Cancelled"),
+        dollars,
+        broken,
+    ]
+}
+
 /// Enable Banking, pretend, on a port of its own.
 async fn pretend_bank() -> (String, Shared) {
     let shared: Shared = Arc::new(Mutex::new(Bank {
         session: Some(session(accounts())),
+        transactions: HashMap::from([(UID_DAILY.to_owned(), daily_movements())]),
         ..Bank::default()
     }));
     let seen = |shared: &Shared, line: String| shared.lock().unwrap().calls.push(line);
@@ -163,6 +220,30 @@ async fn pretend_bank() -> (String, Shared) {
                     ] }))
                 }
             }),
+        )
+        .route(
+            "/accounts/{uid}/transactions",
+            get({
+                let shared = shared.clone();
+                // Three a page.
+                move |Path(uid): Path<String>, Query(query): Query<HashMap<String, String>>| async move {
+                    let page = query.get("continuation_key").map_or(0, |key| key.parse().unwrap());
+                    let from = query.get("date_from").cloned().unwrap_or_default();
+                    seen(&shared, format!("GET transactions {uid} from {from} page {page}"));
+                    let bank = shared.lock().unwrap();
+                    if let Some((status, code)) = bank.refuse {
+                        return (status, Json(json!({ "code": status.as_u16(), "message": "No", "error": code })));
+                    }
+                    let all = bank.transactions.get(&uid).cloned().unwrap_or_default();
+                    let rest: Vec<Value> = all.into_iter().skip(page * 3).collect();
+                    let more = rest.len() > 3;
+                    let this: Vec<Value> = rest.into_iter().take(3).collect();
+                    (StatusCode::OK, Json(json!({
+                        "transactions": this,
+                        "continuation_key": more.then(|| (page + 1).to_string()),
+                    })))
+                }
+            }),
         );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
@@ -191,10 +272,19 @@ async fn server(pool: PgPool) -> (Router, Shared) {
         .await
         .unwrap();
     let open_banking = OpenBanking::new(EnableBanking::at(address, application), vault)
-        .with_public_url(Some("https://rahvo.example.com".to_owned()));
+        .with_public_url(Some("https://rahvo.example.com".to_owned()))
+        .with_retry_delays(Vec::new());
     let state = AppState::new(pool).with_open_banking(Some(open_banking));
     state.setup.set("K7QM-4TPA");
+    shared.lock().unwrap().open = state.open_banking.clone();
     (app(state), shared)
+}
+
+/// Waits for the syncs the server started on its own, such as the first one
+/// of a new connection.
+async fn settle(shared: &Shared) {
+    let open = shared.lock().unwrap().open.clone().unwrap();
+    open.settled().await;
 }
 
 struct User<'a> {
@@ -394,14 +484,33 @@ async fn a_bank_connects_with_an_account_per_currency(pool: PgPool) {
         .back(&format!("code=invented-code&state={state}"))
         .await;
     let id = connected(&location);
+    settle(&shared).await;
+    let calls = shared.lock().unwrap().calls.clone();
     assert_eq!(
-        shared.lock().unwrap().calls[1..],
+        calls[1..4],
         [
             "POST /auth".to_owned(),
             r#"POST /sessions "invented-code""#.to_owned(),
             format!("GET balances {UID_WALLET}"),
         ]
     );
+    // Then the first sync, two years back: each bank account once, the
+    // wallet's two currencies together, every page.
+    let from = days_ago(730);
+    let mut synced = calls[4..].to_vec();
+    synced.sort();
+    let mut expected = vec![
+        format!("GET balances {UID_DAILY}"),
+        format!("GET balances {UID_SAVINGS}"),
+        format!("GET balances {UID_WALLET}"),
+        format!("GET transactions {UID_DAILY} from {from} page 0"),
+        format!("GET transactions {UID_DAILY} from {from} page 1"),
+        format!("GET transactions {UID_DAILY} from {from} page 2"),
+        format!("GET transactions {UID_SAVINGS} from {from} page 0"),
+        format!("GET transactions {UID_WALLET} from {from} page 0"),
+    ];
+    expected.sort();
+    assert_eq!(synced, expected);
 
     let accounts = alex.accounts().await;
     assert_eq!(
@@ -494,6 +603,7 @@ async fn a_state_is_used_once_by_the_one_who_started(pool: PgPool) {
     let state = alex.start(&shared).await;
     let location = back(&app, None, &format!("code=c&state={state}")).await;
     connected(&location);
+    settle(&shared).await;
 
     assert!(
         !shared
@@ -561,10 +671,12 @@ async fn the_same_bank_account_comes_back_to_the_same_row(pool: PgPool) {
     let (alex, _) = two_users(&app).await;
     let state = alex.start(&shared).await;
     connected(&alex.back(&format!("code=c&state={state}")).await);
+    settle(&shared).await;
     let mut before = alex.accounts().await;
 
     let state = alex.start(&shared).await;
     let second = connected(&alex.back(&format!("code=c&state={state}")).await);
+    settle(&shared).await;
     let mut after = alex.accounts().await;
     assert_eq!(after.len(), 4);
     let id = |a: &Value| a["id"].as_str().unwrap().to_owned();
@@ -582,6 +694,7 @@ async fn an_account_is_renamed_retyped_and_untracked(pool: PgPool) {
     let (alex, rui) = two_users(&app).await;
     let state = alex.start(&shared).await;
     connected(&alex.back(&format!("code=c&state={state}")).await);
+    settle(&shared).await;
     let accounts = alex.accounts().await;
     let wallet = accounts.iter().find(|a| a["currency"] == "USD").unwrap()["id"]
         .as_str()
@@ -652,6 +765,7 @@ async fn an_account_kept_by_hand_merges_into_the_connected_one(pool: PgPool) {
 
     let state = alex.start(&shared).await;
     let connection = connected(&alex.back(&format!("code=c&state={state}")).await);
+    settle(&shared).await;
     let accounts = alex.accounts().await;
     let synced = |name: &str| {
         accounts.iter().find(|a| a["name"] == name).unwrap()["id"]
@@ -692,17 +806,27 @@ async fn an_account_kept_by_hand_merges_into_the_connected_one(pool: PgPool) {
         "not_found",
     )
     .await;
-    // The bank's account already has its own history.
-    sqlx::query(
+    // The bank's account already has a history of its own: what came from the
+    // bank was sorted there.
+    let sorted: String = sqlx::query_scalar(
         "INSERT INTO transactions (user_id, account_id, currency, source, provider_tx_id,
                                    booked_on, amount_minor)
          SELECT user_id, id, currency, 'import', 'invented-1', '2026-12-02', -100
-         FROM accounts WHERE id = $1::uuid",
+         FROM accounts WHERE id = $1::uuid
+         RETURNING id::text",
     )
     .bind(&savings)
-    .execute(&pool)
+    .fetch_one(&pool)
     .await
     .unwrap();
+    let (status, answer) = alex
+        .try_to(
+            Method::PUT,
+            &format!("/api/transactions/{sorted}/flow"),
+            Some(json!({ "flow": "transfer" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
     let other = add("Savings by hand", "EUR").await;
     alex.refused(
         Method::POST,
@@ -734,14 +858,322 @@ async fn an_account_kept_by_hand_merges_into_the_connected_one(pool: PgPool) {
             .await
             .unwrap();
     assert_eq!(kept, by_hand);
+    // And what the first sync brought, with it.
+    let imported = |pool: PgPool, account: String| async move {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM transactions WHERE account_id = $1::uuid AND source = 'import'",
+        )
+        .bind(account)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(imported(pool.clone(), by_hand.clone()).await, 4);
+    let by_hand_now = alex.accounts().await;
+    let by_hand_now = by_hand_now
+        .iter()
+        .find(|a| a["id"] == by_hand.as_str())
+        .unwrap();
+    assert_eq!(by_hand_now["transactions"], 5);
+    assert_eq!(by_hand_now["pending"], 1);
+    assert_eq!(by_hand_now["balance_minor"], 1_000);
+    assert_eq!(by_hand_now["history_start"], days_ago(3));
 
-    // The bank account comes back to it on the next connection.
+    // The bank account comes back to it on the next connection, and the same
+    // transactions don't come twice.
     let state = alex.start(&shared).await;
     connected(&alex.back(&format!("code=c&state={state}")).await);
+    settle(&shared).await;
     let accounts = alex.accounts().await;
     assert!(
         accounts.iter().all(|a| a["name"] != "Daily"),
         "no second Daily"
     );
     assert!(accounts.iter().any(|a| a["id"] == by_hand.as_str()));
+    assert_eq!(imported(pool.clone(), by_hand.clone()).await, 4);
+}
+
+/// Connects Example Bank for `alex` and waits for its first sync; returns the
+/// connection and the id of the account named Daily.
+async fn connect(alex: &User<'_>, shared: &Shared) -> (String, String) {
+    let state = alex.start(shared).await;
+    let connection = connected(&alex.back(&format!("code=c&state={state}")).await);
+    settle(shared).await;
+    let daily = alex
+        .accounts()
+        .await
+        .iter()
+        .find(|a| a["name"] == "Daily")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    (connection, daily)
+}
+
+fn run_of<'a>(runs: &'a Value, account: &str) -> &'a Value {
+    runs.as_array()
+        .unwrap()
+        .iter()
+        .find(|run| run["account_id"] == account)
+        .unwrap_or_else(|| panic!("no run of {account}: {runs}"))
+}
+
+fn counts(run: &Value) -> [&Value; 5] {
+    [
+        &run["received"],
+        &run["inserted"],
+        &run["known"],
+        &run["pending"],
+        &run["unread"],
+    ]
+}
+
+/// Lets a person sync again at once, and the scheduler too.
+async fn forget_last_syncs(pool: &PgPool) {
+    sqlx::query("UPDATE connections SET on_demand_at = NULL, scheduled_at = NULL")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_transaction_comes_once_however_often_the_bank_syncs(pool: PgPool) {
+    let (app, shared) = server(pool.clone()).await;
+    let (alex, rui) = two_users(&app).await;
+    let (connection, daily) = connect(&alex, &shared).await;
+    let runs_path = format!("/api/connections/{connection}/runs");
+    let sync_path = format!("/api/connections/{connection}/sync");
+
+    // The first sync: a run per account, two years back.
+    let runs = alex.get(&runs_path).await;
+    assert_eq!(runs.as_array().unwrap().len(), 4, "{runs}");
+    let first = run_of(&runs, &daily);
+    assert_eq!(first["trigger"], "first");
+    assert_eq!(first["date_from"], days_ago(730));
+    assert_eq!(first["date_to"], today().to_string());
+    assert_eq!(first["error"], Value::Null);
+    // Four booked and one pending; the dollars and the broken one can't go on
+    // a euro account; the cancelled one is no money that moved.
+    assert_eq!(
+        counts(first),
+        [&json!(5), &json!(4), &json!(0), &json!(1), &json!(2)]
+    );
+    assert_eq!(
+        first["balance_off_minor"],
+        Value::Null,
+        "nothing to compare with"
+    );
+
+    let transactions = alex.get("/api/transactions").await;
+    let mut daily_transactions: Vec<(String, i64, bool)> = transactions
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["account_id"] == daily.as_str())
+        .map(|t| {
+            (
+                t["description"].as_str().unwrap().to_owned(),
+                t["amount_minor"].as_i64().unwrap(),
+                t["manual"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    daily_transactions.sort();
+    assert_eq!(
+        daily_transactions,
+        [
+            ("Coffee".to_owned(), -180, false),
+            ("Coffee".to_owned(), -180, false),
+            ("Groceries".to_owned(), -1_230, false),
+            ("Refund".to_owned(), 10_000, false),
+        ]
+    );
+    let account = |accounts: Vec<Value>| {
+        accounts
+            .into_iter()
+            .find(|a| a["id"] == daily.as_str())
+            .unwrap()
+    };
+    let before = account(alex.accounts().await);
+    assert_eq!(before["pending"], 1);
+    assert_eq!(before["history_start"], days_ago(3));
+    assert_eq!(before["balance_minor"], 1_000, "the bank's booked balance");
+    let connections = alex.get("/api/connections").await;
+    assert_eq!(connections[0]["status"], "active");
+    assert_eq!(connections[0]["last_error"], Value::Null);
+    assert!(connections[0]["synced_at"].is_string());
+    assert_eq!(connections[0]["sync_again_at"], Value::Null);
+    // The pending one counts, as an estimate, in what is free now.
+    let month = alex.get("/api/month").await;
+    assert_eq!(month["month"]["cascade"]["pending_count"], 1, "{month}");
+    assert_eq!(month["month"]["cascade"]["pending_minor"], 4_210);
+
+    // Synced again by hand: from ten days before the last booked one, and
+    // nothing new.
+    let (status, runs) = alex.try_to(Method::POST, &sync_path, None).await;
+    assert_eq!(status, StatusCode::OK, "{runs}");
+    assert_eq!(runs.as_array().unwrap().len(), 8);
+    let again = run_of(&runs, &daily);
+    assert_eq!(again["trigger"], "on_demand");
+    assert_eq!(again["date_from"], days_ago(11));
+    assert_eq!(
+        counts(again),
+        [&json!(5), &json!(0), &json!(4), &json!(1), &json!(2)]
+    );
+    let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM pending_transactions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(pending, 1, "the pending one is replaced, not added");
+    assert_eq!(alex.get("/api/transactions").await, transactions);
+
+    // At most every 15 minutes, and only one's own.
+    let (status, answer) = alex.try_to(Method::POST, &sync_path, None).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_error(&answer, "sync_too_soon");
+    assert!(alex.get("/api/connections").await[0]["sync_again_at"].is_string());
+    let status = rui
+        .refused(Method::POST, &sync_path, None, "not_found")
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    rui.refused(Method::GET, &runs_path, None, "not_found")
+        .await;
+
+    // The pending one was booked, and a balance a few days old was off: the
+    // derived balance is checked against the one the bank gives.
+    {
+        let mut bank = shared.lock().unwrap();
+        let movements = bank.transactions.get_mut(UID_DAILY).unwrap();
+        movements[4] = sent(Some("E-4"), "BOOK", 0, "-42.10", "Hotel");
+    }
+    sqlx::query("UPDATE balance_snapshots SET reference_date = $1::date")
+        .bind(days_ago(5))
+        .execute(&pool)
+        .await
+        .unwrap();
+    forget_last_syncs(&pool).await;
+    let open = shared.lock().unwrap().open.clone().unwrap();
+    assert_eq!(rahvo_api::sync::scheduled(&pool, &open).await.unwrap(), 1);
+    let runs = alex.get(&runs_path).await;
+    let scheduled = run_of(&runs, &daily);
+    assert_eq!(scheduled["trigger"], "scheduled");
+    assert_eq!(
+        counts(scheduled),
+        [&json!(5), &json!(1), &json!(4), &json!(0), &json!(2)]
+    );
+    // 10.00, and 10.00 five days ago with what came since: 10.00 − 12.30 −
+    // 1.80 − 1.80 + 100.00 − 42.10.
+    assert_eq!(
+        scheduled["balance_off_minor"],
+        1_000 - (1_000 + 4_200 - 1_230 - 180 - 180 + 10_000 - 4_210 - 4_200)
+    );
+    let after = account(alex.accounts().await);
+    assert_eq!(after["pending"], 0);
+    assert_eq!(after["balance_off_minor"], scheduled["balance_off_minor"]);
+    // Not due again in the same slot.
+    assert_eq!(rahvo_api::sync::scheduled(&pool, &open).await.unwrap(), 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_sync_that_fails_says_why_and_keeps_what_it_had(pool: PgPool) {
+    let (app, shared) = server(pool.clone()).await;
+    let (alex, _) = two_users(&app).await;
+    let (connection, daily) = connect(&alex, &shared).await;
+    let sync_path = format!("/api/connections/{connection}/sync");
+    let sync = || async {
+        forget_last_syncs(&pool).await;
+        let (status, runs) = alex.try_to(Method::POST, &sync_path, None).await;
+        (status, runs)
+    };
+    let refuse = |answer: Option<(StatusCode, &'static str)>| {
+        shared.lock().unwrap().refuse = answer;
+    };
+    let connection_now = || async { alex.get("/api/connections").await[0].clone() };
+    let asked = || {
+        shared
+            .lock()
+            .unwrap()
+            .calls
+            .iter()
+            .filter(|call| call.starts_with("GET transactions"))
+            .count()
+    };
+    let imported: i64 = sqlx::query_scalar("SELECT count(*) FROM transactions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    // Too many calls: the account waits for the next slot, and the
+    // connection is not failing.
+    refuse(Some((
+        StatusCode::TOO_MANY_REQUESTS,
+        "ASPSP_RATE_LIMIT_EXCEEDED",
+    )));
+    let (status, runs) = sync().await;
+    assert_eq!(status, StatusCode::OK, "{runs}");
+    assert_eq!(run_of(&runs, &daily)["error"], "rate_limited");
+    let now = connection_now().await;
+    assert_eq!(
+        (&now["status"], &now["last_error"]),
+        (&json!("active"), &Value::Null)
+    );
+    refuse(None);
+    let before = asked();
+    let (_, runs) = sync().await;
+    assert_eq!(run_of(&runs, &daily)["error"], "paused");
+    assert_eq!(asked(), before, "the bank is left alone");
+    sqlx::query("UPDATE accounts SET paused_until = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // A bank that fails: said at once, an error after a day of it.
+    refuse(Some((StatusCode::BAD_GATEWAY, "ASPSP_ERROR")));
+    let (_, runs) = sync().await;
+    assert_eq!(run_of(&runs, &daily)["error"], "network");
+    let now = connection_now().await;
+    assert_eq!(
+        (&now["status"], &now["last_error"]),
+        (&json!("active"), &json!("network"))
+    );
+    sqlx::query("UPDATE connections SET failing_since = now() - interval '25 hours'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sync().await;
+    assert_eq!(connection_now().await["status"], "error");
+    // And fine again once it works.
+    refuse(None);
+    sync().await;
+    let now = connection_now().await;
+    assert_eq!(
+        (&now["status"], &now["last_error"]),
+        (&json!("active"), &Value::Null)
+    );
+
+    // The person ended the access at the bank: nothing to sync until the bank
+    // is connected again.
+    refuse(Some((StatusCode::UNAUTHORIZED, "EXPIRED_SESSION")));
+    let before = asked();
+    let (_, runs) = sync().await;
+    // The session is the connection's: the first account to hear it ended
+    // says so, and the others aren't asked.
+    assert_eq!(runs[0]["error"], "session_ended", "{runs}");
+    assert_eq!(asked(), before + 1);
+    let now = connection_now().await;
+    assert_eq!(
+        (&now["status"], &now["last_error"]),
+        (&json!("revoked"), &json!("session_ended"))
+    );
+    let (status, answer) = sync().await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_error(&answer, "connection_ended");
+
+    // Nothing was lost on the way.
+    let still: i64 = sqlx::query_scalar("SELECT count(*) FROM transactions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(still, imported);
 }
