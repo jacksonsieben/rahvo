@@ -5,7 +5,7 @@
 //! | Route | What |
 //! |---|---|
 //! | `DELETE /api/transactions/{id}/transfer` | "not a transfer": undoes the one this transaction is in |
-//! | `GET /api/transfers/rejected` | what the user said is no transfer, newest first |
+//! | `GET /api/transfers/rejected` | what the user said is no transfer, or no account of theirs, newest first |
 //! | `DELETE /api/transfers/rejected/{id}` | takes that back: it can be found again |
 //!
 //! [`recompute`] runs after every sync and every change that matters, always
@@ -13,9 +13,12 @@
 //! the user said is never touched. [`schedule`] does it for the users whose
 //! transfers an older matcher found, or nobody looked for yet.
 
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
-use api_types::month as api;
+use api_types::{month as api, review::ReviewTransaction};
 use axum::{
     Json, Router,
     extract::State,
@@ -38,7 +41,9 @@ use serde_json::Value;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::{ApiError, AppState, auth::CurrentUser, json::PathParam, month::load::unexpected};
+use crate::{
+    ApiError, AppState, auth::CurrentUser, json::PathParam, month::load::unexpected, rules,
+};
 
 /// How often the server looks for users whose transfers are out of date.
 const LOOK_EVERY: Duration = Duration::from_secs(30);
@@ -58,12 +63,23 @@ async fn undo(
     PathParam(id): PathParam<Uuid>,
 ) -> Result<Json<api::TransferUndone>, ApiError> {
     let mut db = state.pool.begin().await?;
-    lock(&mut db, user.id).await?;
+    let undone = undo_in(&mut db, user.id, id).await?;
+    db.commit().await?;
+    Ok(Json(undone))
+}
+
+/// "Not a transfer": `DELETE /api/transactions/{id}/transfer` and its preview.
+pub(crate) async fn undo_in(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<api::TransferUndone, ApiError> {
+    lock(db, user_id).await?;
     let found: Option<(Uuid, String)> = sqlx::query_as(
         "SELECT transfer_id, source FROM transfer_sides
          WHERE user_id = $1 AND transaction_id = $2 ORDER BY source = 'user' DESC LIMIT 1",
     )
-    .bind(user.id)
+    .bind(user_id)
     .bind(id)
     .fetch_optional(&mut *db)
     .await?;
@@ -72,7 +88,7 @@ async fn undo(
     let rejection_id = if source == "user" {
         // Only the wrong side may have been picked: nothing is rejected.
         sqlx::query("DELETE FROM transfers WHERE user_id = $1 AND id = $2")
-            .bind(user.id)
+            .bind(user_id)
             .bind(transfer_id)
             .execute(&mut *db)
             .await?;
@@ -85,15 +101,14 @@ async fn undo(
              FROM transfers WHERE user_id = $1 AND id = $2
              RETURNING id",
         )
-        .bind(user.id)
+        .bind(user_id)
         .bind(transfer_id)
         .fetch_one(&mut *db)
         .await?;
         Some(id)
     };
-    recompute(&mut db, user.id).await?;
-    db.commit().await?;
-    Ok(Json(api::TransferUndone { rejection_id }))
+    recompute(db, user_id).await?;
+    Ok(api::TransferUndone { rejection_id })
 }
 
 #[derive(sqlx::FromRow)]
@@ -102,27 +117,82 @@ struct RejectedRow {
     debit_tx_id: Option<Uuid>,
     credit_tx_id: Option<Uuid>,
     counter_account_id: Option<Uuid>,
+    iban: Option<String>,
     created_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct SideRow {
+    id: Uuid,
+    account_id: Uuid,
+    booked_on: NaiveDate,
+    amount_minor: i64,
+    currency: String,
+    description: String,
+    counterparty_name: Option<String>,
+    counterparty_iban: Option<String>,
 }
 
 async fn rejected(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> Result<Json<Vec<api::RejectedTransfer>>, ApiError> {
+    let mut db = state.pool.begin().await?;
+    // One about a deleted transaction says nothing anymore.
     let rows: Vec<RejectedRow> = sqlx::query_as(
-        "SELECT id, debit_tx_id, credit_tx_id, counter_account_id, created_at
-         FROM transfer_rejections WHERE user_id = $1 ORDER BY created_at DESC, id",
+        "SELECT r.id, r.debit_tx_id, r.credit_tx_id, r.counter_account_id, NULL AS iban,
+                r.created_at
+         FROM transfer_rejections r
+         WHERE r.user_id = $1
+           AND NOT EXISTS (SELECT 1 FROM transactions t
+                           WHERE t.user_id = $1 AND t.id IN (r.debit_tx_id, r.credit_tx_id)
+                             AND t.voided_at IS NOT NULL)
+         UNION ALL
+         SELECT id, NULL, NULL, NULL, iban, created_at FROM declined_ibans WHERE user_id = $1
+         ORDER BY created_at DESC, id",
     )
     .bind(user.id)
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *db)
     .await?;
+    let ids: Vec<Uuid> = rows
+        .iter()
+        .flat_map(|row| [row.debit_tx_id, row.credit_tx_id])
+        .flatten()
+        .collect();
+    let sides: Vec<SideRow> = sqlx::query_as(
+        "SELECT id, account_id, booked_on, amount_minor, currency, description,
+                counterparty_name, counterparty_iban
+         FROM transactions WHERE user_id = $1 AND id = ANY($2)",
+    )
+    .bind(user.id)
+    .bind(ids)
+    .fetch_all(&mut *db)
+    .await?;
+    let sides: HashMap<Uuid, ReviewTransaction> = sides
+        .into_iter()
+        .map(|row| {
+            let side = ReviewTransaction {
+                id: row.id,
+                account_id: row.account_id,
+                booked_on: row.booked_on,
+                amount_minor: row.amount_minor,
+                currency: row.currency,
+                description: row.description,
+                counterparty_name: row.counterparty_name,
+                counterparty_iban: row.counterparty_iban,
+            };
+            (row.id, side)
+        })
+        .collect();
+    let side = |id: Option<Uuid>| id.and_then(|id| sides.get(&id).cloned());
     Ok(Json(
         rows.into_iter()
             .map(|row| api::RejectedTransfer {
                 id: row.id,
-                debit_transaction_id: row.debit_tx_id,
-                credit_transaction_id: row.credit_tx_id,
+                debit: side(row.debit_tx_id),
+                credit: side(row.credit_tx_id),
                 account_id: row.counter_account_id,
+                iban: row.iban,
                 rejected_at: row.created_at,
             })
             .collect(),
@@ -135,18 +205,34 @@ async fn accept_again(
     PathParam(id): PathParam<Uuid>,
 ) -> Result<StatusCode, ApiError> {
     let mut db = state.pool.begin().await?;
-    let gone = sqlx::query("DELETE FROM transfer_rejections WHERE user_id = $1 AND id = $2")
-        .bind(user.id)
-        .bind(id)
-        .execute(&mut *db)
-        .await?
-        .rows_affected();
-    if gone == 0 {
+    lock(&mut db, user.id).await?;
+    if !take_back(&mut db, user.id, &[id]).await? {
         return Err(ApiError::not_found("Nothing was rejected with that id"));
     }
     recompute(&mut db, user.id).await?;
     db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Forgets a "no", about a transfer or about an IBAN. Says whether there was one.
+pub(crate) async fn take_back(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    ids: &[Uuid],
+) -> Result<bool, sqlx::Error> {
+    let mut gone = 0;
+    for delete in [
+        "DELETE FROM transfer_rejections WHERE user_id = $1 AND id = ANY($2)",
+        "DELETE FROM declined_ibans WHERE user_id = $1 AND id = ANY($2)",
+    ] {
+        gone += sqlx::query(delete)
+            .bind(user_id)
+            .bind(ids)
+            .execute(&mut *db)
+            .await?
+            .rows_affected();
+    }
+    Ok(gone > 0)
 }
 
 /* ------------------------------------------------------------ recompute */
@@ -167,7 +253,7 @@ pub(crate) async fn lock(db: &mut PgConnection, user_id: Uuid) -> Result<(), sql
 pub(crate) async fn recompute(db: &mut PgConnection, user_id: Uuid) -> Result<(), ApiError> {
     lock(db, user_id).await?;
     let today = Utc::now().date_naive();
-    let found = load(db, user_id, today).await?.transfers();
+    let found = load(db, user_id, today).await?.matched().transfers;
 
     sqlx::query("DELETE FROM transfers WHERE user_id = $1 AND source IN ('rule', 'suggestion')")
         .bind(user_id)
@@ -188,14 +274,17 @@ pub(crate) async fn recompute(db: &mut PgConnection, user_id: Uuid) -> Result<()
         .iter()
         .map(|t| i32::try_from(t.confidence_pct).unwrap_or(100))
         .collect();
+    let rules: Vec<Option<Uuid>> = found.iter().map(|t| t.rule).collect();
     let review: Vec<Option<&str>> = found.iter().map(|t| t.review.map(Review::as_str)).collect();
     sqlx::query(
         "INSERT INTO transfers
              (user_id, debit_tx_id, credit_tx_id, counter_account_id, source, confidence_pct,
-              matcher_version, review)
-         SELECT $1, r.debit, r.credit, r.account, 'suggestion', r.confidence, $2, r.review
-         FROM unnest($3::uuid[], $4::uuid[], $5::uuid[], $6::integer[], $7::text[])
-              AS r(debit, credit, account, confidence, review)",
+              matcher_version, review, rule_id)
+         SELECT $1, r.debit, r.credit, r.account,
+                CASE WHEN r.rule IS NULL THEN 'suggestion' ELSE 'rule' END,
+                r.confidence, $2, r.review, r.rule
+         FROM unnest($3::uuid[], $4::uuid[], $5::uuid[], $6::integer[], $7::text[], $8::uuid[])
+              AS r(debit, credit, account, confidence, review, rule)",
     )
     .bind(user_id)
     .bind(MATCHER_VERSION)
@@ -204,6 +293,7 @@ pub(crate) async fn recompute(db: &mut PgConnection, user_id: Uuid) -> Result<()
     .bind(accounts)
     .bind(confidence)
     .bind(review)
+    .bind(rules)
     .execute(&mut *db)
     .await?;
     sqlx::query(
@@ -293,6 +383,7 @@ pub(crate) async fn carry_over(
          WHERE x.user_id = $1 AND x.credit_tx_id = $2
            AND o.user_id = $1 AND o.id = $2 AND n.user_id = $1 AND n.id = $3
            AND sign(o.amount_minor) = sign(n.amount_minor)",
+        "UPDATE transfer_waits SET debit_tx_id = $3 WHERE user_id = $1 AND debit_tx_id = $2",
     ] {
         sqlx::query(update)
             .bind(user_id)
@@ -326,7 +417,13 @@ struct TxRow {
     linked: Option<String>,
 }
 
-async fn load(db: &mut PgConnection, user_id: Uuid, today: NaiveDate) -> Result<Pool, ApiError> {
+/// Everything a user's transfers, and the questions about them, are worked out
+/// from.
+pub(crate) async fn load(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    today: NaiveDate,
+) -> Result<Pool, ApiError> {
     let name: String = sqlx::query_scalar("SELECT COALESCE(name, '') FROM users WHERE id = $1")
         .bind(user_id)
         .fetch_one(&mut *db)
@@ -401,11 +498,25 @@ async fn load(db: &mut PgConnection, user_id: Uuid, today: NaiveDate) -> Result<
         }
     }
 
+    let waits: Vec<(Uuid, NaiveDate)> =
+        sqlx::query_as("SELECT debit_tx_id, until_on FROM transfer_waits WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_all(&mut *db)
+            .await?;
+    let declined_ibans: Vec<String> =
+        sqlx::query_scalar("SELECT iban FROM declined_ibans WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_all(&mut *db)
+            .await?;
+
     Ok(Pool {
         accounts,
         txs,
         own_names: vec![name],
         rejections: rejections(db, user_id).await?,
+        rules: rules::load(db, user_id).await?,
+        waits: waits.into_iter().collect(),
+        declined_ibans,
         rates,
         today,
     })

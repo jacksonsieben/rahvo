@@ -232,6 +232,8 @@ export function effects(
     rows.push(row(t('month.line_income'), a.income_minor, b.income_minor));
   if (plan)
     rows.push(row(t('month.line_free_to_spend'), a.free_to_spend_minor, b.free_to_spend_minor));
+  if (a.saving_minor !== b.saving_minor)
+    rows.push(row(t('month.line_saving'), a.saving_minor, b.saving_minor));
   if (a.unplanned_minor !== b.unplanned_minor)
     rows.push(row(t('month.line_unplanned'), a.unplanned_minor, b.unplanned_minor));
   if (a.overrun_minor !== b.overrun_minor)

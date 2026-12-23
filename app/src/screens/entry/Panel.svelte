@@ -18,6 +18,8 @@
   import TransactionForm from './TransactionForm.svelte';
   import TransactionIgnore from './TransactionIgnore.svelte';
   import TransactionRefund from './TransactionRefund.svelte';
+  import TransferUndo from './TransferUndo.svelte';
+  import RuleForm from '../review/RuleForm.svelte';
 
   let {
     api,
@@ -70,6 +72,10 @@
     <TransactionIgnore {api} {desk} tx={desk.transaction} />
   {:else if mode === 'refund-tx' && desk.transaction}
     <TransactionRefund {desk} tx={desk.transaction} />
+  {:else if mode === 'undo-transfer' && desk.transaction}
+    <TransferUndo {api} {desk} tx={desk.transaction} />
+  {:else if mode === 'edit-rule' && desk.openRule}
+    <RuleForm {desk} transfers={desk.openRule.transfers} />
   {:else if mode === 'new-item' || mode === 'edit-item'}
     <ItemForm {api} {desk} />
   {:else if mode === 'delete-item' && desk.planItem}

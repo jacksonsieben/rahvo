@@ -207,22 +207,39 @@ async fn add_account(
     QueryParams(query): QueryParams<Today>,
     JsonBody(body): JsonBody<api::NewAccount>,
 ) -> Result<(StatusCode, Json<api::Account>), ApiError> {
-    let name = record::name(&body.name)?;
-    let currency = record::currency(&body.currency)?;
-    let balance_minor = body.balance_minor.map(record::balance).transpose()?;
-    let iban = record::iban(body.iban.as_deref())?;
-    let kind = domain_kind(body.kind);
     let mut tx = state.pool.begin().await?;
+    let id = open_account(&mut tx, user.id, &body, query.day()?).await?;
+    transfers::recompute(&mut tx, user.id).await?;
+    let account = list_accounts(&mut tx, user.id, Some(id))
+        .await?
+        .pop()
+        .ok_or_else(ApiError::internal)?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(account)))
+}
+
+/// Adds an account kept by hand, with what it holds on that day. Its transfers
+/// are still to be worked out.
+pub(crate) async fn open_account(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    new: &api::NewAccount,
+    today: NaiveDate,
+) -> Result<Uuid, ApiError> {
+    let name = record::name(&new.name)?;
+    let currency = record::currency(&new.currency)?;
+    let balance_minor = new.balance_minor.map(record::balance).transpose()?;
+    let iban = record::iban(new.iban.as_deref())?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO accounts (user_id, name, kind, currency, by_hand, iban)
          VALUES ($1, $2, $3, $4, true, $5) RETURNING id",
     )
-    .bind(user.id)
+    .bind(user_id)
     .bind(&name)
-    .bind(kind.as_str())
+    .bind(domain_kind(new.kind).as_str())
     .bind(&currency)
     .bind(&iban)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *db)
     .await?;
     if let Some(amount) = balance_minor {
         sqlx::query(
@@ -230,37 +247,15 @@ async fn add_account(
                  (user_id, account_id, source, amount_minor, currency, reference_date)
              VALUES ($1, $2, 'manual', $3, $4, $5)",
         )
-        .bind(user.id)
+        .bind(user_id)
         .bind(id)
         .bind(amount)
         .bind(&currency)
-        .bind(query.day()?)
-        .execute(&mut *tx)
+        .bind(today)
+        .execute(&mut *db)
         .await?;
     }
-    transfers::recompute(&mut tx, user.id).await?;
-    tx.commit().await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(api::Account {
-            id,
-            name,
-            kind: body.kind,
-            currency,
-            by_hand: true,
-            connection_id: None,
-            tracked: true,
-            iban,
-            balance_minor,
-            transactions: 0,
-            last_booked_on: None,
-            pending: 0,
-            history_start: None,
-            balance_off_minor: None,
-            shared: true,
-            gaps: Vec::new(),
-        }),
-    ))
+    Ok(id)
 }
 
 #[derive(sqlx::FromRow)]
@@ -284,6 +279,7 @@ struct Row {
     other_booked_on: Option<NaiveDate>,
     in_transit: Option<bool>,
     transfer_source: Option<String>,
+    rule_id: Option<Uuid>,
     confidence_pct: Option<i32>,
 }
 
@@ -306,6 +302,7 @@ impl TryFrom<Row> for api::Transaction {
                 transaction_id: row.other_transaction_id,
                 booked_on: row.other_booked_on,
                 auto: row.transfer_source.as_deref() != Some("user"),
+                rule_id: row.rule_id,
                 in_transit: row.in_transit.unwrap_or(false),
                 confidence_pct: row.confidence_pct.and_then(|pct| u32::try_from(pct).ok()),
             });
@@ -342,7 +339,7 @@ macro_rules! select_rows {
                     f.flow, l.plan_item_id, COALESCE(i.type = 'saving', false) AS saves,
                     x.kind AS transfer_into, s.other_account_id, s.other_transaction_id,
                     s.other_booked_on, s.in_transit, s.source AS transfer_source,
-                    s.confidence_pct
+                    s.rule_id, s.confidence_pct
              FROM ",
             $from,
             " t

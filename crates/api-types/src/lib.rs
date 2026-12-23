@@ -6,6 +6,7 @@
 
 pub mod bank;
 pub mod month;
+pub mod review;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

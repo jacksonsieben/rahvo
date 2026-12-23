@@ -8,6 +8,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::bank::AccountGap;
+use crate::review::{ReviewAnswer, ReviewTransaction};
 
 /// Body of `GET /api/month`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -458,6 +459,8 @@ pub struct TransactionTransfer {
     pub booked_on: Option<NaiveDate>,
     /// Matched by Rahvo, without asking.
     pub auto: bool,
+    /// The rule that matched it.
+    pub rule_id: Option<Uuid>,
     /// It left for a synced account and hasn't shown up there yet.
     pub in_transit: bool,
     /// How sure the match is, in percent; null when the user made it.
@@ -473,16 +476,17 @@ pub struct TransferUndone {
     pub rejection_id: Option<Uuid>,
 }
 
-/// An item of `GET /api/transfers/rejected`: two of these three are no two sides
-/// of a transfer.
+/// An item of `GET /api/transfers/rejected`: two of the first three are no two
+/// sides of a transfer; or `iban`, alone, is no account of the user's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct RejectedTransfer {
     pub id: Uuid,
-    pub debit_transaction_id: Option<Uuid>,
-    pub credit_transaction_id: Option<Uuid>,
+    pub debit: Option<ReviewTransaction>,
+    pub credit: Option<ReviewTransaction>,
     /// The account that stands for the side without a transaction.
     pub account_id: Option<Uuid>,
+    pub iban: Option<String>,
     #[ts(type = "string")]
     pub rejected_at: DateTime<Utc>,
 }
@@ -635,6 +639,14 @@ pub enum Change {
         id: Uuid,
         #[ts(type = "string")]
         day: NaiveDate,
+    },
+    /// What `POST /api/review/answers` saves.
+    AnswerReview {
+        answer: ReviewAnswer,
+    },
+    /// What `DELETE /api/transactions/{id}/transfer` does.
+    UndoTransfer {
+        id: Uuid,
     },
 }
 

@@ -72,6 +72,7 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 BEGIN;
 
 TRUNCATE connections, connection_starts, accounts, plan_items, income_sources, declined_payers,
+    declined_ibans,
     period_starts, period_carries, transfer_passes, reference_rates CASCADE;
 
 -- One booked transaction, unless its day hasn't come. `item` is the plan item it
@@ -295,12 +296,18 @@ $$;
 --    4 days ago  €200.00 -> R$1,236.40 inside the Wallet, by reference and rate
 --    3 days ago  R$3,000.00 to Caixa, an own account no bank connection shows
 --    2 days ago  €1,000.00 to Everyday, still on its way
+--
+-- And what only Review can settle, besides the €75.00 and the €50.00s:
+--
+--    7 days ago  €120.00 in Tess's name to an account Rahvo doesn't know
+--    3 days ago  twice €40.00, a gift and a top-up, and one €40.00 in the Wallet
 CREATE OR REPLACE FUNCTION pg_temp.fake_transfers(who uuid) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
     connection uuid;
     main CONSTANT text := 'PT50000000000000000000370';
     everyday CONSTANT text := 'PT50000000000000000000478';
     caixa CONSTANT text := 'BR0000000000000000000000586';
+    unknown CONSTANT text := 'PT50000000000000000001234';
 BEGIN
     INSERT INTO connections (user_id, provider, institution, country, consent_expires_at,
                              created_at)
@@ -345,7 +352,11 @@ BEGIN
         (15, 'Wallet EUR', 4, -20000, 'Converted to BRL', NULL, NULL, 'BALANCE-000402'),
         (16, 'Wallet BRL', 4, 123640, 'Converted from EUR', NULL, NULL, 'BALANCE-000402'),
         (17, 'Wallet BRL', 3, -300000, 'To Caixa', 'Tess Transfer', caixa, NULL),
-        (18, 'Main', 2, -100000, 'To Everyday', 'Tess Transfer', everyday, NULL)
+        (18, 'Main', 2, -100000, 'To Everyday', 'Tess Transfer', everyday, NULL),
+        (19, 'Main', 7, -12000, 'Put aside', 'Tess Transfer', unknown, NULL),
+        (20, 'Main', 3, -4000, 'Gift', NULL, NULL, NULL),
+        (21, 'Main', 3, -4000, 'Wallet top-up', NULL, NULL, NULL),
+        (22, 'Wallet EUR', 3, 4000, 'Money added', NULL, NULL, NULL)
     ) AS t (place, account, ago, amount, text, party, iban, reference)
     JOIN accounts a ON a.user_id = who AND a.name = t.account;
 

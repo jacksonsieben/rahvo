@@ -3,8 +3,9 @@ import type { Flow } from "./Flow";
 import type { NewPlanItem } from "./NewPlanItem";
 import type { NewTransaction } from "./NewTransaction";
 import type { PlanItemVersion } from "./PlanItemVersion";
+import type { ReviewAnswer } from "./ReviewAnswer";
 
 /**
  * Body of `POST /api/month/preview`: a change that is tried, never saved.
  */
-export type Change = { "change": "add_transaction", transaction: NewTransaction, } | { "change": "edit_transaction", id: string, transaction: NewTransaction, } | { "change": "delete_transaction", id: string, } | { "change": "add_plan_item", item: NewPlanItem, } | { "change": "set_plan_item_versions", id: string, versions: Array<PlanItemVersion>, } | { "change": "set_flow", id: string, flow: Flow, } | { "change": "link_plan_item", id: string, plan_item_id: string | null, } | { "change": "skip_plan_item", id: string, day: string, } | { "change": "unskip_plan_item", id: string, day: string, };
+export type Change = { "change": "add_transaction", transaction: NewTransaction, } | { "change": "edit_transaction", id: string, transaction: NewTransaction, } | { "change": "delete_transaction", id: string, } | { "change": "add_plan_item", item: NewPlanItem, } | { "change": "set_plan_item_versions", id: string, versions: Array<PlanItemVersion>, } | { "change": "set_flow", id: string, flow: Flow, } | { "change": "link_plan_item", id: string, plan_item_id: string | null, } | { "change": "skip_plan_item", id: string, day: string, } | { "change": "unskip_plan_item", id: string, day: string, } | { "change": "answer_review", answer: ReviewAnswer, } | { "change": "undo_transfer", id: string, };

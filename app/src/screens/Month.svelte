@@ -35,6 +35,7 @@
     data,
     banks,
     today,
+    questions = 0,
     onOpen,
   }: {
     api: Api;
@@ -42,6 +43,8 @@
     banks: Connections;
     /** The day it is for the person: "2026-12-18". */
     today: string;
+    /** How many wait in Review. */
+    questions?: number;
     /** Shows the period holding a day, or the open one. */
     onOpen: (period: string | null) => Promise<void>;
   } = $props();
@@ -255,6 +258,7 @@
         />
       {/if}
       <Signals
+        {questions}
         {month}
         {currency}
         {busy}

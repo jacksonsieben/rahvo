@@ -1,0 +1,113 @@
+/* The words of the review queue and of the rules its answers make (spec 03). */
+import type {
+  NewRule,
+  PairChoice,
+  RejectedTransfer,
+  ReviewTransaction,
+  Rule,
+  TransferSignal,
+} from './api/client';
+import { shortDay } from './dates';
+import { t, tn, type MessageKey } from './i18n/index.svelte';
+import { amount } from './month/text';
+
+/** What a rule does with the money it knows: an account's id, or this. */
+export const NEVER = 'never';
+
+export interface RuleDraft {
+  account: string;
+  by: 'iban' | 'description';
+  text: string;
+  /** The account it goes to, or `NEVER` a transfer. */
+  to: string;
+}
+
+type Named = readonly { id: string; name: string }[];
+
+const nameIn = (accounts: Named, id: string) => accounts.find((one) => one.id === id)?.name ?? '—';
+
+export function emptyRule(): RuleDraft {
+  return { account: '', by: 'description', text: '', to: NEVER };
+}
+
+export function ruleDraft(rule: Rule | NewRule): RuleDraft {
+  return {
+    account: rule.account_id,
+    by: rule.counterparty_iban ? 'iban' : 'description',
+    text: rule.counterparty_iban ?? rule.description ?? '',
+    to: rule.to_account_id ?? NEVER,
+  };
+}
+
+export function ruleBody({ account, by, text, to }: RuleDraft): NewRule {
+  const said = text.trim();
+  return {
+    account_id: account,
+    counterparty_iban: by === 'iban' ? said : null,
+    description: by === 'description' ? said : null,
+    to_account_id: to === NEVER ? null : to,
+  };
+}
+
+/** "PT50…1234" */
+export function shortIban(iban: string): string {
+  const plain = iban.replace(/\s/g, '');
+  return plain.length > 10 ? `${plain.slice(0, 4)}…${plain.slice(-4)}` : plain;
+}
+
+/** A rule as a sentence: what it does from now on. */
+export function ruleText(rule: Rule | NewRule, accounts: Named): string {
+  const values = {
+    from: nameIn(accounts, rule.account_id),
+    what: rule.counterparty_iban ? shortIban(rule.counterparty_iban) : (rule.description ?? ''),
+  };
+  const by = rule.counterparty_iban ? 'iban' : 'text';
+  return rule.to_account_id
+    ? t(`rules.${by}_transfer`, { ...values, to: nameIn(accounts, rule.to_account_id) })
+    : t(`rules.${by}_never`, values);
+}
+
+/** What a side of a question says under its amount. */
+export function sideText(tx: ReviewTransaction): string {
+  const parts = [tx.description, tx.counterparty_name];
+  if (tx.counterparty_iban) parts.push(shortIban(tx.counterparty_iban));
+  return [...new Set(parts.filter(Boolean))].join(' · ') || t('review.no_text');
+}
+
+export function sideAmount(tx: ReviewTransaction): string {
+  return amount(tx.amount_minor, tx.currency, { sign: true });
+}
+
+const SIGNALS: Record<TransferSignal, MessageKey | null> = {
+  // Said by the amount.
+  converted: null,
+  debit_iban: 'review.why_debit_iban',
+  credit_iban: 'review.why_credit_iban',
+  other_iban: 'review.why_other_iban',
+  reference: 'review.why_reference',
+  own_name: 'review.why_own_name',
+  wording: 'review.why_wording',
+};
+
+/** Why Rahvo thinks so, and how sure it is. */
+export function whyText(choice: PairChoice): string {
+  const signals = choice.signals.map((signal) => SIGNALS[signal]).filter((key) => key !== null);
+  return [
+    t(choice.signals.includes('converted') ? 'review.why_converted' : 'review.why_amount'),
+    choice.days_apart === 0 ? t('review.why_same_day') : tn('review.why_days', choice.days_apart),
+    ...signals.map((key) => t(key)),
+    t('review.why_sure', { percent: choice.confidence_pct }),
+  ].join(' · ');
+}
+
+/** What was said to be no transfer, in a line. */
+export function rejectedText(no: RejectedTransfer, accounts: Named): string {
+  if (no.iban) return t('review.no_own_account', { iban: shortIban(no.iban) });
+  const side = (tx: ReviewTransaction) =>
+    `${nameIn(accounts, tx.account_id)} ${sideAmount(tx)} (${shortDay(tx.booked_on)})`;
+  const missing = no.account_id ? nameIn(accounts, no.account_id) : '—';
+  return t('review.no_pair', {
+    from: no.debit ? side(no.debit) : missing,
+    to: no.credit ? side(no.credit) : missing,
+  });
+}

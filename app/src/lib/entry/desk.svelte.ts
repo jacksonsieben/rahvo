@@ -8,6 +8,10 @@ import {
   type MonthItem,
   type PlanItem,
   type PlanItemVersion,
+  type RejectedTransfer,
+  type ReviewAnswer,
+  type ReviewQuestion,
+  type Rule,
   type Transaction,
 } from '../api/client';
 import { addDays, monthName, nextMonth } from '../dates';
@@ -35,6 +39,7 @@ import {
   type ItemDraft,
   type TransactionDraft,
 } from './draft';
+import { emptyRule, ruleBody, ruleDraft, type RuleDraft } from '../review';
 import { editable } from './text';
 
 export type Mode =
@@ -44,6 +49,8 @@ export type Mode =
   | 'delete-tx'
   | 'ignore-tx'
   | 'refund-tx'
+  | 'undo-transfer'
+  | 'edit-rule'
   | 'new-item'
   | 'edit-item'
   | 'delete-item'
@@ -65,12 +72,19 @@ export class Desk {
   loaded = $state(false);
   error = $state<unknown>(null);
 
+  /** What waits for an answer; null until it is known. */
+  questions = $state.raw<ReviewQuestion[] | null>(null);
+  rules = $state.raw<Rule[]>([]);
+  rejected = $state.raw<RejectedTransfer[]>([]);
+  reviewError = $state<unknown>(null);
+
   mode = $state<Mode | null>(null);
   /** The transaction or plan item the panel is about. */
   id = $state<string | null>(null);
   tx = $state<TransactionDraft>(emptyTransaction('', ''));
   item = $state<ItemDraft>(emptyItem());
   account = $state<AccountDraft>(emptyAccount());
+  rule = $state<RuleDraft>(emptyRule());
   errors = $state.raw<Errors>({});
   /** Why the last request failed, with what was typed still there. */
   failed = $state('');
@@ -83,6 +97,7 @@ export class Desk {
   #was = '';
   #opener: HTMLElement | null = null;
   #asked = 0;
+  #reviewAsked = 0;
 
   constructor(
     private readonly api: () => Api,
@@ -137,6 +152,9 @@ export class Desk {
   get planItem(): PlanItem | undefined {
     return this.items.find(({ id }) => id === this.id);
   }
+  get openRule(): Rule | undefined {
+    return this.rules.find(({ id }) => id === this.id);
+  }
   /** The open plan item as the month counts it. */
   get monthItem(): MonthItem | undefined {
     return this.itemInMonth(this.id);
@@ -174,9 +192,34 @@ export class Desk {
     }
   }
 
+  /** Reads the review queue, and what was answered before. */
+  async loadReview(): Promise<void> {
+    const asked = ++this.#reviewAsked;
+    const api = this.api();
+    try {
+      const [questions, rules, rejected] = await Promise.all([
+        api.review(),
+        api.rules(),
+        api.rejectedTransfers(),
+      ]);
+      if (asked !== this.#reviewAsked) return;
+      this.questions = questions;
+      this.rules = rules;
+      this.rejected = rejected;
+      this.reviewError = null;
+    } catch (error) {
+      if (asked === this.#reviewAsked) this.reviewError = error;
+    }
+  }
+
   /** Forgets everything: someone else may sign in. */
   clear(): void {
     this.#asked++;
+    this.#reviewAsked++;
+    this.questions = null;
+    this.rules = [];
+    this.rejected = [];
+    this.reviewError = null;
     this.accounts = [];
     this.transactions = [];
     this.items = [];
@@ -202,6 +245,8 @@ export class Desk {
         return JSON.stringify(this.item);
       case 'new-account':
         return JSON.stringify(this.account);
+      case 'edit-rule':
+        return JSON.stringify(this.rule);
       default:
         return '';
     }
@@ -234,6 +279,8 @@ export class Desk {
       const paid = (this.monthItem?.payments.length ?? 0) > 0;
       const later = itemState(this.planItem, this.start)?.now == null;
       this.item = { ...this.item, when: paid || later ? 'next' : 'now' };
+    } else if (mode === 'edit-rule' && this.openRule) {
+      this.rule = ruleDraft(this.openRule);
     } else if (mode === 'new-account') {
       this.account = emptyAccount(this.currency);
     }
@@ -325,6 +372,8 @@ export class Desk {
         if (!tx || tx.booked_on < this.start || tx.currency !== this.currency) return null;
         return { change: 'set_flow', id: tx.id, flow: this.#flipped(tx) };
       }
+      case 'undo-transfer':
+        return this.transaction ? { change: 'undo_transfer', id: this.transaction.id } : null;
       case 'new-item':
       case 'edit-item': {
         if (this.item.when === 'next' || !parseMoney(this.item.amount, this.currency)) return null;
@@ -382,6 +431,8 @@ export class Desk {
       this.failed = lost ? t('entry.no_answer') : errorText(error);
       // Signed out: asking for the month again leads to the sign-in.
       if (error instanceof ApiError && error.status === 401) await this.#refresh();
+      // Answered on another device: the queue has other questions by now.
+      if (error instanceof ApiError && error.code === 'question_gone') await this.#refresh();
       return null;
     } finally {
       this.busy = false;
@@ -389,7 +440,11 @@ export class Desk {
   }
 
   async #refresh(): Promise<void> {
-    await Promise.all([this.load(), this.month.load(this.api(), this.today(), null)]);
+    await Promise.all([
+      this.load(),
+      this.loadReview(),
+      this.month.load(this.api(), this.today(), null),
+    ]);
   }
 
   #say(text: string, undo: ((api: Api) => Promise<unknown>) | null, free = true): void {
@@ -528,6 +583,58 @@ export class Desk {
     this.#say(said, (api) => set(api, was, back));
     this.id = id;
     this.#enter('tx', 'panel');
+  }
+
+  /** Answers a question of the review queue. Says whether it was kept. */
+  async answer(body: ReviewAnswer): Promise<boolean> {
+    const saved = await this.#run((api) => api.answerReview(body));
+    if (!saved) return false;
+    this.#say(t(`review.said_${body.answer}`), (api) => api.undoAnswer(saved.done));
+    return true;
+  }
+
+  /** "Not a transfer", of the transaction that is open. */
+  async undoTransfer(): Promise<void> {
+    const old = this.transaction;
+    if (!old?.transfer) return;
+    const { id, amount_minor, transfer } = old;
+    const other = transfer.transaction_id;
+    const saved = await this.#run((api) => api.undoTransfer(id));
+    if (!saved) return;
+    const rejection = saved.done.rejection_id;
+    let undo: ((api: Api) => Promise<unknown>) | null = null;
+    if (rejection) {
+      undo = (api) => api.forgetRejected(rejection);
+    } else if (other) {
+      const [debit, credit] = amount_minor < 0 ? [id, other] : [other, id];
+      const pairs = [{ debit_transaction_id: debit, credit_transaction_id: credit }];
+      undo = (api) => api.answerReview({ answer: 'pair', pairs, rule: null });
+    }
+    this.#say(t('review.undone'), undo);
+    this.#enter('tx', 'panel');
+  }
+
+  /** Takes back a "no" said before. */
+  async forgetRejected(id: string): Promise<void> {
+    if (await this.#run((api) => api.forgetRejected(id))) this.#say(t('review.forgotten'), null);
+  }
+
+  async saveRule(): Promise<void> {
+    const old = this.openRule;
+    if (!old) return;
+    const text = this.rule.text.trim();
+    if (!this.#valid(text ? {} : { text: t('rules.text_missing') })) return;
+    const body = ruleBody(this.rule);
+    if (!(await this.#run((api) => api.changeRule(old.id, body)))) return;
+    this.#say(t('rules.saved'), (api) => api.changeRule(old.id, ruleBody(ruleDraft(old))));
+    this.shut();
+  }
+
+  async deleteRule(): Promise<void> {
+    const old = this.openRule;
+    if (!old || !(await this.#run((api) => api.deleteRule(old.id)))) return;
+    this.#say(t('rules.deleted'), (api) => api.addRule(ruleBody(ruleDraft(old))));
+    this.shut();
   }
 
   async saveItem(): Promise<void> {

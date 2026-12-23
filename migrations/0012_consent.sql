@@ -42,7 +42,7 @@ CREATE TABLE account_gaps (
 
 CREATE INDEX account_gaps_account ON account_gaps (user_id, account_id);
 
--- As in 0009, but money is on its way only to an account still read: not to one
+-- As in 0011, but money is on its way only to an account still read: not to one
 -- no longer shared, nor to one of a removed connection.
 CREATE OR REPLACE VIEW transfer_sides AS
 SELECT t.user_id,
@@ -59,7 +59,8 @@ SELECT t.user_id,
                 AND x.history_start <= d.booked_on, false) AS in_transit,
        t.source,
        t.confidence_pct,
-       t.review
+       t.review,
+       t.rule_id
 FROM transfers t
 LEFT JOIN transactions d ON d.id = t.debit_tx_id AND d.user_id = t.user_id
 LEFT JOIN transactions c ON c.id = t.credit_tx_id AND c.user_id = t.user_id

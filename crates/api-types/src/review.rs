@@ -1,0 +1,172 @@
+//! The review queue and the rules its answers make (spec 03).
+
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::month::NewAccount;
+
+/// A transaction as a question shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct ReviewTransaction {
+    pub id: Uuid,
+    pub account_id: Uuid,
+    #[ts(type = "string")]
+    pub booked_on: NaiveDate,
+    /// Negative is money out.
+    #[ts(type = "number")]
+    pub amount_minor: i64,
+    pub currency: String,
+    pub description: String,
+    pub counterparty_name: Option<String>,
+    pub counterparty_iban: Option<String>,
+}
+
+/// The two sides of a transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct TransferPair {
+    pub debit_transaction_id: Uuid,
+    pub credit_transaction_id: Uuid,
+}
+
+/// What speaks for two transactions being one movement, or against it
+/// (`other_iban`), besides the amount and the days between them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum TransferSignal {
+    /// The amounts are in two currencies, and one is worth the other.
+    Converted,
+    /// The debit has the IBAN of the credit's account.
+    DebitIban,
+    /// The credit has the IBAN of the debit's account.
+    CreditIban,
+    /// The debit has an IBAN that is none of the user's.
+    OtherIban,
+    Reference,
+    OwnName,
+    Wording,
+}
+
+/// What a pair question can be answered with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct PairChoice {
+    /// More than one when they are so alike that one answer covers them all:
+    /// `debit` and `credit` are the first one's.
+    pub pairs: Vec<TransferPair>,
+    pub debit: ReviewTransaction,
+    pub credit: ReviewTransaction,
+    pub confidence_pct: u32,
+    pub days_apart: u32,
+    pub signals: Vec<TransferSignal>,
+    /// The rule that saves asking again; null when nothing tells the next one
+    /// apart, or there is a rule about it already.
+    pub rule: Option<NewRule>,
+}
+
+/// An item of `GET /api/review`, the newest money first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "question", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum ReviewQuestion {
+    /// Is it a transfer?
+    Pair {
+        /// Another choice fits about as well as the first.
+        ambiguous: bool,
+        /// The likeliest first.
+        choices: Vec<PairChoice>,
+        /// The pairs a "no" is about, for `not_pair`.
+        none: Vec<TransferPair>,
+    },
+    /// The money left for this account and never showed up there.
+    NotArrived {
+        debit: ReviewTransaction,
+        account_id: Uuid,
+        /// What arrived there and may be it.
+        credits: Vec<ReviewTransaction>,
+    },
+    /// Money sent in the user's name to an IBAN that is no account of theirs
+    /// Rahvo knows.
+    OwnAccount {
+        iban: String,
+        /// The newest first.
+        debits: Vec<ReviewTransaction>,
+    },
+}
+
+/// Body of `POST /api/review/answers`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum ReviewAnswer {
+    /// These are transfers.
+    Pair {
+        pairs: Vec<TransferPair>,
+        rule: Option<NewRule>,
+    },
+    /// These are none.
+    NotPair {
+        pairs: Vec<TransferPair>,
+        rule: Option<NewRule>,
+    },
+    /// The money that didn't arrive went somewhere else: it is an expense.
+    Elsewhere {
+        transaction_id: Uuid,
+        account_id: Uuid,
+    },
+    /// Ask about it again in some days.
+    Wait {
+        transaction_id: Uuid,
+    },
+    /// The IBAN is an account of the user's: this one, kept by hand.
+    OwnAccount {
+        account: NewAccount,
+    },
+    NotOwnAccount {
+        iban: String,
+    },
+}
+
+/// Answer of `POST /api/review/answers`: what it wrote. It is also the body of
+/// `POST /api/review/undo`, which takes all of it back.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct Answered {
+    pub transfer_ids: Vec<Uuid>,
+    /// Also listed by `GET /api/transfers/rejected`.
+    pub rejection_ids: Vec<Uuid>,
+    pub rule_id: Option<Uuid>,
+    pub account_id: Option<Uuid>,
+    pub waiting_transaction_id: Option<Uuid>,
+}
+
+/// Body of `POST /api/rules` and `PUT /api/rules/{id}`: about money out of an
+/// account, known by exactly one of its IBAN and its description.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct NewRule {
+    pub account_id: Uuid,
+    pub counterparty_iban: Option<String>,
+    /// These words, one after the other, whatever their case and accents.
+    pub description: Option<String>,
+    /// It is a transfer to this account; null: it is never a transfer.
+    pub to_account_id: Option<Uuid>,
+}
+
+/// An item of `GET /api/rules`, in the order they apply: the first that fits a
+/// transaction decides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct Rule {
+    pub id: Uuid,
+    pub account_id: Uuid,
+    pub counterparty_iban: Option<String>,
+    pub description: Option<String>,
+    pub to_account_id: Option<Uuid>,
+    /// How many transfers it matched.
+    pub transfers: u32,
+}

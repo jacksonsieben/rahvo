@@ -8,7 +8,7 @@
   import type { Snippet } from 'svelte';
   import type { Me } from '../api/client';
   import type { MessageKey } from '../i18n/index.svelte';
-  import { t } from '../i18n/index.svelte';
+  import { t, tn } from '../i18n/index.svelte';
   import { navigate, pathOf, type Place } from '../router.svelte';
   import type { DmIcon } from '../dm';
   import AccountMenu from './AccountMenu.svelte';
@@ -19,6 +19,7 @@
   let {
     me,
     place,
+    questions = 0,
     title,
     actions,
     onSignOut,
@@ -26,6 +27,8 @@
   }: {
     me: Me;
     place: Place;
+    /** How many wait in Review. */
+    questions?: number;
     title: string;
     /** Buttons beside the title. */
     actions?: Snippet | undefined;
@@ -57,8 +60,16 @@
         aria-current={place === p.id ? 'page' : undefined}
         onclick={(e) => navigate(e, pathOf(p.id))}
       >
-        <span class="nav__icon"><Icon name={p.icon} /></span>
-        <span>{t(p.label)}</span>
+        {#if p.id === 'review' && questions > 0}
+          <span class="nav__icon">
+            <Icon name={p.icon} /><span class="badge" aria-hidden="true">{questions}</span>
+          </span>
+          <span>{t(p.label)}<span class="sr-only">, {tn('review.count', questions)}</span></span>
+          <span class="badge nav__count" aria-hidden="true">{questions}</span>
+        {:else}
+          <span class="nav__icon"><Icon name={p.icon} /></span>
+          <span>{t(p.label)}</span>
+        {/if}
       </a>
     {/each}
     <button

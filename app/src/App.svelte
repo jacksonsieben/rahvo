@@ -193,7 +193,7 @@
   guard(() => desk.mayLeave());
 
   /** The places that show or change what is written by hand. */
-  const BY_HAND: readonly (Place | null)[] = ['transactions', 'plan', 'accounts'];
+  const BY_HAND: readonly (Place | null)[] = ['transactions', 'plan', 'review', 'accounts'];
 
   /** Loads what the place on screen shows, in the open month. */
   function load() {
@@ -202,6 +202,8 @@
     // The accounts screen loads them itself: it waits for them.
     if (place === 'month') void banks.load(api);
     if (byHand) void desk.load();
+    // Its count is in the navigation, wherever one is.
+    void desk.loadReview();
   }
 
   /** The account to write a transaction in once the transactions are on screen. */
@@ -346,18 +348,26 @@
   <Shell
     {me}
     {place}
+    questions={desk.questions?.length ?? 0}
     title={place === 'month' ? monthTitle : t(TITLES[place])}
     actions={place === 'month' ? monthActions : writeActions}
     onSignOut={signOut}
   >
     {#if place === 'month'}
-      <Month {api} data={month} {banks} today={day} onOpen={openMonth} />
+      <Month
+        {api}
+        data={month}
+        {banks}
+        today={day}
+        questions={desk.questions?.length ?? 0}
+        onOpen={openMonth}
+      />
     {:else if place === 'transactions'}
       <Transactions {api} {desk} onRetry={load} />
     {:else if place === 'plan'}
       <Plan {api} {desk} error={desk.error ?? month.error} onRetry={load} />
     {:else if place === 'review'}
-      <Review />
+      <Review {api} {desk} onRetry={load} />
     {:else if place === 'accounts'}
       <Accounts {api} {me} {desk} {banks} onRetry={load} onWrite={write} />
     {:else if place === 'account'}
