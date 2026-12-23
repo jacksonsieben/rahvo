@@ -135,6 +135,14 @@ function server(change: Partial<State> = {}) {
       state.accounts = [...state.accounts, { ...account, last_booked_on: null }];
       return Response.json(account, { status: 201 });
     }
+    if (place === 'main-income') {
+      const chosen = (body as { transaction_id?: string } | undefined)?.transaction_id;
+      state.transactions = state.transactions.map((one) => ({
+        ...one,
+        main_income: one.id === chosen,
+      }));
+      return new Response(null, { status: 204 });
+    }
     if (place === 'transactions') {
       const old = state.transactions.find((one) => one.id === id);
       if (id && !old) return error(404, 'not_found');
@@ -306,6 +314,89 @@ describe('transactions by hand', () => {
     expect(dialog().queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(dialog().queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
     expect(dialog().getByRole('button', { name: 'Ignore it' })).toBeInTheDocument();
+  });
+
+  it('a credit from the bank can be the salary, and undo goes back to calendar months', async () => {
+    const pay = tx('pay', 'Studio North', 90000, { account_id: 'bank', manual: false });
+    const month = { ...december(), main_income: null };
+    const { state, writes } = await show('/transactions', {
+      month,
+      transactions: [...server().state.transactions, pay],
+    });
+    await press(/Studio North/);
+    await submit('This is my salary');
+    await waitFor(() => expect(state.transactions.find((one) => one.id === 'pay')?.main_income));
+    expect(await screen.findByText(/Your months now start/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(dialog().queryByRole('button', { name: 'This is my salary' })).not.toBeInTheDocument(),
+    );
+    await press('Undo');
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes).toEqual([
+      { method: 'PUT', path: '/api/main-income', body: { transaction_id: 'pay' } },
+      { method: 'DELETE', path: '/api/main-income', body: undefined },
+    ]);
+  });
+
+  it('a credit can be money back on a plan item, and then income again', async () => {
+    const back = tx('back', 'Grocer', 1250, { account_id: 'bank', manual: false });
+    const { writes } = await show('/transactions', {
+      transactions: [...server().state.transactions, back],
+    });
+    await press(/Grocer/);
+    expect(dialog().getByText('Income')).toBeInTheDocument();
+    await submit('It’s money back');
+    expect(dialog().getByText(/lowers that line/)).toBeInTheDocument();
+    // Savings are not on offer: they are set aside, not spent.
+    expect(dialog().queryByRole('button', { name: /Emergency fund/ })).not.toBeInTheDocument();
+    await submit('Groceries Variable');
+    expect(await screen.findByText(/Counted as money back/)).toBeInTheDocument();
+    expect(dialog().getByText('Money back · Groceries')).toBeInTheDocument();
+    expect(writes.slice(0, 2)).toEqual([
+      {
+        method: 'PUT',
+        path: '/api/transactions/back/plan-item',
+        body: { plan_item_id: 'Groceries' },
+      },
+      { method: 'PUT', path: '/api/transactions/back/flow', body: { flow: 'expense' } },
+    ]);
+
+    await submit('It’s income');
+    await waitFor(() => expect(dialog().getByText('Income')).toBeInTheDocument());
+    expect(writes.slice(2)).toEqual([
+      { method: 'PUT', path: '/api/transactions/back/plan-item', body: { plan_item_id: null } },
+      { method: 'PUT', path: '/api/transactions/back/flow', body: { flow: 'income' } },
+    ]);
+    // Undo waits for the request before it to finish.
+    await waitFor(() =>
+      expect(document.querySelector('.en-acts')).toHaveAttribute('aria-busy', 'false'),
+    );
+    await press('Undo');
+    await waitFor(() => expect(writes).toHaveLength(6));
+    expect(writes.slice(4)).toEqual([
+      {
+        method: 'PUT',
+        path: '/api/transactions/back/plan-item',
+        body: { plan_item_id: 'Groceries' },
+      },
+      { method: 'PUT', path: '/api/transactions/back/flow', body: { flow: 'expense' } },
+    ]);
+  });
+
+  it('money back on something never planned lowers Unplanned', async () => {
+    const back = tx('back', 'Shoe Shop', 3000, { account_id: 'bank', manual: false });
+    const { writes } = await show('/transactions', {
+      transactions: [...server().state.transactions, back],
+    });
+    await press(/Shoe Shop/);
+    await submit('It’s money back');
+    await fireEvent.click(dialog().getByRole('button', { name: /Something outside the plan/ }));
+    expect(await screen.findByText(/Counted as money back/)).toBeInTheDocument();
+    expect(dialog().getByText('Money back · not in the plan')).toBeInTheDocument();
+    expect(writes).toEqual([
+      { method: 'PUT', path: '/api/transactions/back/plan-item', body: { plan_item_id: null } },
+      { method: 'PUT', path: '/api/transactions/back/flow', body: { flow: 'expense' } },
+    ]);
   });
 
   it('shows what ignoring one changes before it is ignored', async () => {
