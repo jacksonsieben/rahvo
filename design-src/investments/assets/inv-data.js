@@ -110,6 +110,6 @@
     DIV_TOTAL: DIV_TOTAL, INT_TOTAL: INT_TOTAL, FILLS: FILLS, MORE_FILLS: MORE_FILLS, weekly: weekly,
     /* Reported by Trading 212 (open decision 6): never computed by Rahvo */
     REPORTED: { unrealized: INVESTED - COST, realized: -1614 },
-    KEY_END: "7Q2F", KEY_ADDED: "2026-02-03"
+    KEY_END: "7Q2F", KEY_ADDED: "2026-02-03", KEY_EXPIRES: "2027-01-01"
   };
 })();

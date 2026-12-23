@@ -19,11 +19,19 @@ português (Brasil). Nenhum código do app.
   corrente (uma conta que não é poupança) é tirado da poupança: reduz a
   Poupança do mês e sobe o Livre agora (€250 em 17/12 → €362,70). Se cair numa
   poupança, como o Wise Jar, é uma transferência simples e nada muda.
+- **Decisão 4, decidida no PR:** o valor atualiza 4 vezes ao dia, com a
+  sincronização do histórico, e quando o app abre a conta. Não é de hora em
+  hora nem a cada 15 minutos.
+- **Decisão 9, decidida no PR:** a validade da chave vem da Trading 212 se ela
+  informar; senão, o formulário pede uma data opcional, e o Rahvo avisa antes
+  de vencer. A API da Trading 212 hoje não informa validade (veja
+  [Key expiry](#key-expiry-what-the-trading-212-api-gives)), então o formulário
+  pergunta.
 
 **Para o operador escolher** (lado a lado em
-[compare.html](compare.html)): 1 onde fica a chave, 3 dividendos na cascata, 4 + 7 frequência do valor e retenção, 5 taxas,
-6 lucro e prejuízo, 8 exportação CSV, 9 validade da chave, 10 conta não
-acompanhada, 11 ambiente demo, 12 detalhe dos ativos. Mais três questões de
+[compare.html](compare.html)): 1 onde fica a chave, 3 dividendos na cascata,
+5 taxas, 6 lucro e prejuízo, 7 retenção dos valores, 8 exportação CSV, 10 conta
+não acompanhada, 11 ambiente demo, 12 detalhe dos ativos. Mais três questões de
 design no fim deste README.
 
 Open [index.html](index.html) in a browser: it links every state in English and
@@ -36,7 +44,7 @@ language. Open a page on a wide window (1100 px or more) for the desktop layout.
 |---|---|
 | `accounts.html` | Accounts, with an Investments group: Trading 212 Invest, €8,340.63 as of 14:00 |
 | `add.html` | Add an account: a bank, Trading 212, or one kept by hand |
-| `connect.html` | Connect: where to make the key, the six read-only permissions, key, secret, real money or demo, a name |
+| `connect.html` | Connect: where to make the key, the six read-only permissions, key, secret, the key's end date (optional), real money or demo, a name |
 | `connect-errors.html` | Trading 212 answered 403 for dividends: the form names *History → Dividends*. Nothing saved |
 | `connect-wrong.html` | Trading 212 answered 401: key and secret both marked |
 | `connected.html` | Key checked, with the warning that it can also place orders; the first sync, step by step |
@@ -44,12 +52,13 @@ language. Open a page on a wide window (1100 px or more) for the desktop layout.
 | `holding.html` | Apple: quantity, price in dollars, value in euros, its buy with the FX fee inside, its dividends |
 | `dividends.html` | Dividends and interest of 2026, by holding, and every payment |
 | `off.html` | The cash check: Rahvo is €3.10 off, and the movements since the last match |
+| `expiring.html` | A key with an end date given on the form, 14 days before it ends: a warning on the account, and the date on the connection |
 | `revoked.html` | The key was deleted in Trading 212: syncing stops, everything stays, a new key fixes it |
 | `replace.html` | Replace the key with one from another Trading 212 account: refused |
 | `month.html` | December with Saving open: "Invest · to Trading 212" done 15 Dec, both sides of the deposit |
 | `month-withdrawal.html` | The same December with €250 taken out of Trading 212 to Checking on 17 Dec: Saving €50.00, Free now €362.70, both sides of the withdrawal |
 | `review.html` | The first deposit, asked once (score 0.58), with what "Yes" changes and the rule it makes |
-| `compare.html` | The decisions of spec 08, with their alternatives side by side (anchors `#d1` … `#d12`); `#d2` shows decision 2's two decided cases |
+| `compare.html` | The decisions of spec 08, with their alternatives side by side (anchors `#d1` … `#d12`); `#d2`, `#d4` and `#d9` show the decided ones, with their cases |
 
 ## The data
 
@@ -80,6 +89,42 @@ public market data; the account, its key and every amount are made up.
     nowhere. The money is still saved.
   - On the account, a withdrawal to Checking reads "Taken from savings · to
     Checking".
+- **The worth refreshes 4 times a day and on opening** (decision 4, decided by
+  the operator on PR #61): with each history sync, and when the app opens the
+  account, at most once a minute. Not every hour, not every 15 minutes. The
+  connection says "4 times a day and when you open it · last 14:00".
+- **The key's end date comes from Trading 212 if it gives one; otherwise it is
+  an optional date on the form** (decision 9, decided by the operator on PR
+  #61). With a date, it becomes the connection's `consent_expires_at`, and the
+  account warns as spec 02 does for bank consents: 14, 3 and 1 days before, and
+  on the day (`expiring.html`). Without one, no warning, and a refused key
+  (401) ends the connection (`revoked.html`). Today the API gives no date (next
+  section), so the form asks; if Trading 212 starts giving it, Rahvo takes it
+  from there and the field goes away.
+
+## Key expiry: what the Trading 212 API gives
+
+Checked on 23 Dec 2026 against the [API reference](https://docs.trading212.com/api)
+and the [help article on API keys](https://helpcentre.trading212.com/hc/en-us/articles/14584770928157).
+**There is no way for Rahvo to learn when a key ends.**
+
+- **No expiry is documented.** The help article covers making a key (a name,
+  an IP restriction, the permissions), that the secret is shown only once, and
+  deleting a key at any time. It says nothing about an end date or how long a
+  key is valid.
+- **No field or header carries it.** `GET /equity/account/summary` returns
+  `id`, `currency`, `cash`, `investments` and `totalValue`; no endpoint
+  describes the key itself. The only headers are the rate-limit ones
+  (`x-ratelimit-limit`, `-period`, `-remaining`, `-reset`, `-used`).
+- **The key is not a token Rahvo can read.** Authentication is HTTP Basic,
+  key as the username and secret as the password. Nothing says the key encodes
+  anything (it is not documented as a JWT).
+- **The only signal is a 401** ("Bad API key"), which comes after the key has
+  stopped working.
+
+So the optional date on the form is what Rahvo has. Whether Trading 212 keys
+can expire at all is not documented either. The implementation checks the API
+again, and takes the date from it if one appears.
 
 - **Investments live in Accounts**, after the bank connections; "Add" offers
   Trading 212 next to a bank and an account kept by hand.
@@ -103,7 +148,7 @@ public market data; the account, its key and every amount are made up.
 
 ## Open decisions of spec 08
 
-Decision 2 is decided (above) and no longer here. For the others, the screens
+Decisions 2, 4 and 9 are decided (above) and no longer here. For the others, the screens
 follow the option the spec assumes. [compare.html](compare.html)
 shows the others next to it, on the same December.
 
@@ -111,11 +156,10 @@ shows the others next to it, on the same December.
 |---|---|---|---|
 | 1 | Where the key lives | Per connection, sealed in the database | One key the operator sets in a server file |
 | 3 | Dividends and interest in the cascade | Not while in the broker | Income when paid: Free now €133.79 |
-| 4, 7 | Value refresh and retention | Hourly plus on opening; hourly kept 90 days, then daily | With the history sync, 4 a day; every 15 min in market hours. Retention changes no screen beyond what “Over time” can draw |
+| 7 | What is kept of the values | Every refresh for 90 days, then one a day | One a day from the start; keep everything. It changes no screen beyond what “Over time” can draw |
 | 5 | Fees (a €0.70 card-deposit fee) | Inside the account | An expense in the month: Free now €112.00 |
 | 6 | Profit and loss | Not shown | Trading 212's own figures, labelled as such |
 | 8 | CSV exports | History through the API, page by page | Not drawn: it changes only the first-sync wording ("Asking Trading 212 for an export…") |
-| 9 | Key expiry | None assumed; a 401 ends the connection | Ask for the date, warn before it |
 | 10 | An untracked investment account | Still a transfer side, as spec 02 says | An expense, as spec 03 says today |
 | 11 | Demo environment | Offered on the form | A server setting |
 | 12 | Holdings detail | Positions and fills | Only the total |
@@ -139,4 +183,4 @@ python3 design-src/investments/build.py
 ```
 
 It inlines every stylesheet and script, so each page opens on its own, and lists
-the 17 pages it wrote. Edit the sources, then run it and commit both.
+the 18 pages it wrote. Edit the sources, then run it and commit both.

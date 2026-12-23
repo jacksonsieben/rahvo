@@ -1880,6 +1880,7 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
       <div class="en-state"><b>Dividends and interest</b><p>What 2026 paid, by holding, and every payment.</p><nav><a href="dividends.html?lang=en">English</a><a href="dividends.html?lang=pt">Português</a></nav></div>
       <div class="en-state"><b>Cash off by €3.10</b><p>The reconciliation on the cash part, and the movements around the gap.</p><nav><a href="off.html?lang=en">English</a><a href="off.html?lang=pt">Português</a></nav></div>
       <div class="en-state"><b>Key refused</b><p>The key was deleted in Trading 212: syncing stops, everything stays, a new key fixes it.</p><nav><a href="revoked.html?lang=en">English</a><a href="revoked.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Key about to end</b><p>You gave the key an end date when connecting (decision 9, decided): 14 days before, the account warns and offers to replace it.</p><nav><a href="expiring.html?lang=en">English</a><a href="expiring.html?lang=pt">Português</a></nav></div>
       <div class="en-state"><b>Replace the key: another account</b><p>A key of another Trading 212 account is refused, and says how to add that one.</p><nav><a href="replace.html?lang=en">English</a><a href="replace.html?lang=pt">Português</a></nav></div>
     </div>
   </section>
@@ -1895,10 +1896,12 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
 
   <section>
     <h2>Open decisions, side by side</h2>
-    <p class="small muted" style="margin-bottom: 12px">Also on the page: 1 where the key lives, 4 and 7 how fresh the value is, 5 fees, 9 key expiry, 10 an untracked account, 11 demo.</p>
+    <p class="small muted" style="margin-bottom: 12px">Also on the page: 1 where the key lives, 5 fees, 7 what is kept of the values, 10 an untracked account, 11 demo.</p>
     <div class="mo-states">
-      <div class="en-state"><b>All of them</b><p>Each decision of spec 08 that changes a screen (2 is decided), with its alternatives next to each other.</p><nav><a href="compare.html?lang=en">English</a><a href="compare.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>All of them</b><p>Each decision of spec 08 that changes a screen (2, 4 and 9 are decided), with its alternatives next to each other.</p><nav><a href="compare.html?lang=en">English</a><a href="compare.html?lang=pt">Português</a></nav></div>
       <div class="en-state"><b>2 · How a withdrawal counts · decided</b><p>To Checking: taken from savings. To a savings account: a plain transfer.</p><nav><a href="compare.html?lang=en#d2">English</a><a href="compare.html?lang=pt#d2">Português</a></nav></div>
+      <div class="en-state"><b>4 · How fresh the value is · decided</b><p>4 times a day with the history sync, and when you open the account.</p><nav><a href="compare.html?lang=en#d4">English</a><a href="compare.html?lang=pt#d4">Português</a></nav></div>
+      <div class="en-state"><b>9 · Key expiry · decided</b><p>From Trading 212 if it says; otherwise an optional date on the form, warned before it ends.</p><nav><a href="compare.html?lang=en#d9">English</a><a href="compare.html?lang=pt#d9">Português</a></nav></div>
       <div class="en-state"><b>3 · Dividends in the cascade</b><p>Kept out while in the broker, or income when paid.</p><nav><a href="compare.html?lang=en#d3">English</a><a href="compare.html?lang=pt#d3">Português</a></nav></div>
       <div class="en-state"><b>6 · Profit and loss</b><p>Not shown, or Trading 212’s own figures.</p><nav><a href="compare.html?lang=en#d6">English</a><a href="compare.html?lang=pt#d6">Português</a></nav></div>
       <div class="en-state"><b>12 · Holdings detail</b><p>Positions and fills, or only the total.</p><nav><a href="compare.html?lang=en#d12">English</a><a href="compare.html?lang=pt#d12">Português</a></nav></div>
@@ -1909,6 +1912,8 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
     <h2>What is decided here</h2>
     <ul class="mo-q">
       <li><b>A withdrawal counts by where it lands</b> (decision 2, decided on the PR). Out of Trading 212 into Checking, or any account that is not savings: taken from savings, so it lowers the month’s Saving and raises Free now. Into a savings account such as Wise Jar: a plain transfer, counted nowhere.</li>
+      <li><b>The worth refreshes 4 times a day and on opening</b> (decision 4, decided on the PR): with each history sync, and when the app opens the account, at most once a minute.</li>
+      <li><b>The key’s end date: from Trading 212 if it says, otherwise optional on the form</b> (decision 9, decided on the PR). Its API gives no expiry today, so the form asks; with a date, the account warns 14, 3 and 1 days before and on the day.</li>
       <li><b>Investments live in Accounts.</b> No sixth place in the navigation: a group in the account list, after the bank connections, and Trading 212 is one more thing “Add” offers.</li>
       <li><b>The key is checked before anything is saved.</b> One call per permission. A 401 marks key and secret; a 403 names the permission to turn on in Trading 212. A key that can also place orders works, with a warning.</li>
       <li><b>The secret is never shown again.</b> The connection shows the key’s last 4 characters, the date it was added, real money or demo, and when it last synced.</li>

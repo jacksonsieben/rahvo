@@ -2104,7 +2104,7 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
     DIV_TOTAL: DIV_TOTAL, INT_TOTAL: INT_TOTAL, FILLS: FILLS, MORE_FILLS: MORE_FILLS, weekly: weekly,
     /* Reported by Trading 212 (open decision 6): never computed by Rahvo */
     REPORTED: { unrealized: INVESTED - COST, realized: -1614 },
-    KEY_END: "7Q2F", KEY_ADDED: "2026-02-03"
+    KEY_END: "7Q2F", KEY_ADDED: "2026-02-03", KEY_EXPIRES: "2027-01-01"
   };
 })();
 </script>
@@ -2291,6 +2291,7 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
     return '<form class="en-form" novalidate>' + top + err + (ui.replace ? '<p class="small muted">' + t("The same form. The account and everything in it stay; only the key changes. It must be a key of this same Trading 212 account.", "O mesmo formulário. A conta e tudo nela continuam; só a chave muda. Precisa ser uma chave desta mesma conta da Trading 212.") + "</p>" : steps) +
       inp("key", t("API key", "Chave de API"), d.key, e.key, ' autocomplete="off" spellcheck="false"') +
       inp("secret", t("API secret", "Segredo da API"), d.secret, e.secret, ' type="password" autocomplete="off"', t("Kept encrypted on this server. Rahvo never shows it again: only the last 4 characters of the key.", "Guardado criptografado neste servidor. O Rahvo nunca o mostra de novo: só os 4 últimos caracteres da chave.")) +
+      inp("expires", t("Key expires · optional", "A chave vence em · opcional"), d.expires || "", null, ' type="date"', t("Trading 212 doesn't tell Rahvo when a key ends. If you gave it an end date there, put it here: Rahvo warns you 14, 3 and 1 days before, and on the day.", "A Trading 212 não diz ao Rahvo quando uma chave vence. Se você deu uma data de fim lá, coloque aqui: o Rahvo avisa 14, 3 e 1 dia antes, e no dia.")) +
       (ui.replace ? "" :
         '<div class="field"><span class="field__label">' + t("Which money", "Qual dinheiro") + "</span>" +
         '<div class="seg mo-seg" role="radiogroup" aria-label="' + t("Environment", "Ambiente") + '"><label><input type="radio" name="env" value="live"' + (d.env === "live" ? " checked" : "") + "><span>" + t("Real money", "Dinheiro real") + '</span></label><label><input type="radio" name="env" value="demo"' + (d.env === "demo" ? " checked" : "") + "><span>" + t("Demo (practice)", "Demo (prática)") + "</span></label></div>" +
@@ -2326,7 +2327,8 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
       [t("Status", "Status"), revoked ? '<span class="chip chip--bad">' + t("Key refused", "Chave recusada") + "</span>" : '<span class="chip chip--ok">' + t("Active", "Ativa") + "</span>"],
       [t("Money", "Dinheiro"), t("Real money", "Dinheiro real")],
       [t("Key", "Chave"), '<span class="num">•••• ' + I.KEY_END + "</span> · " + t("added ", "adicionada em ") + dayYear(I.KEY_ADDED)],
-      [t("Worth", "Valor"), t("Every hour · last " + I.AS_OF, "A cada hora · última às " + I.AS_OF)],
+      [t("Expires", "Vence"), start === "expiring" ? '<span class="chip chip--warn">' + dayYear(I.KEY_EXPIRES) + "</span>" : t("No date given", "Sem data informada")],
+      [t("Worth", "Valor"), t("4 times a day and when you open it · last " + I.AS_OF, "4 vezes ao dia e quando você abre · última às " + I.AS_OF)],
       [t("History", "Histórico"), revoked ? t("Stopped " + day("2026-12-18") + ", 09:00", "Parou em " + day("2026-12-18") + ", 09:00") : t("4 times a day · last 12:00", "4 vezes ao dia · última às 12:00")]]) +
       '<div class="iv-conn__acts">' + (revoked ? "" : moAct(t("Sync now", "Sincronizar agora"), "sync")) + moAct(t("Replace the key", "Trocar a chave"), "replace") + moAct(t("Remove the connection", "Remover a conexão"), "remove") + "</div></div>";
   }
@@ -2339,6 +2341,8 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
   function investmentHTML() {
     var dec = I.ALL.filter(function (x) { return x.date >= "2026-11-27"; });
     var top = "";
+    if (start === "expiring") top = banner("warn", mark("half"), "<b>" + t("Your Trading 212 key ends on " + dayYear(I.KEY_EXPIRES) + ", in 14 days.", "Sua chave da Trading 212 vence em " + dayYear(I.KEY_EXPIRES) + ", daqui a 14 dias.") + "</b> " +
+      t("Make a new one in Trading 212 and replace it here to keep syncing. Nothing is lost if it ends: syncing stops until you do.", "Crie uma nova na Trading 212 e troque aqui para continuar sincronizando. Nada se perde se ela vencer: a sincronização para até você trocar."), moAct(t("Replace the key", "Trocar a chave"), "replace"));
     if (start === "revoked") top = banner("bad", mark("diamond", "currentColor"), "<b>" + t("Trading 212 refused the key.", "A Trading 212 recusou a chave.") + "</b> " +
       t("It may have been deleted there. Nothing syncs until you give Rahvo a new one; what is here stays.", "Ela pode ter sido apagada lá. Nada sincroniza até você dar uma nova ao Rahvo; o que está aqui continua."), moAct(t("Give a new key", "Dar uma nova chave"), "replace"));
     return top + hero(start === "revoked" ? { when: t("Worth on " + day("2026-12-18") + ", 08:00 · last known", "Valor em " + day("2026-12-18") + ", 08:00 · último conhecido") } : null) + reconcile() +
@@ -2527,12 +2531,24 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
   function cascadeMini(m, markLines) { return '<div class="card card--flush iv-mini">' + cascade(m, { static: true, mark: markLines }) + "</div>"; }
   function compareHTML() {
     var W = 25000, DV = 2109, FEE = 70;
-    var out = '<p class="en-foot" style="margin-bottom:8px">' + t("Each decision of spec 08 that changes a screen, with its alternatives side by side. Decision 2 is decided, with both of its cases; for the others, the screens follow the assumed one. Decision 8 (CSV exports) changes no screen except the first sync's wording; it is in the README.", "Cada decisão do spec 08 que muda uma tela, com as alternativas lado a lado. A decisão 2 está decidida, com os dois casos; nas outras, as telas seguem a assumida. A decisão 8 (exportações CSV) não muda nenhuma tela além do texto da primeira sincronização; está no README.") + "</p>";
+    var out = '<p class="en-foot" style="margin-bottom:8px">' + t("Each decision of spec 08 that changes a screen, with its alternatives side by side. Decisions 2, 4 and 9 are decided, with their cases; for the others, the screens follow the assumed one. Decision 8 (CSV exports) changes no screen except the first sync's wording; it is in the README.", "Cada decisão do spec 08 que muda uma tela, com as alternativas lado a lado. As decisões 2, 4 e 9 estão decididas, com os seus casos; nas outras, as telas seguem a assumida. A decisão 8 (exportações CSV) não muda nenhuma tela além do texto da primeira sincronização; está no README.") + "</p>";
 
     out += decision(2, "d2", t("How a withdrawal counts in the month · decided", "Como um saque conta no mês · decidido"),
       t("Decided on this PR: it depends on where the money lands. Say you take " + eur(W) + " out of Trading 212 on 17 Dec.", "Decidido neste PR: depende de onde o dinheiro cai. Digamos que você saque " + eur(W) + " da Trading 212 em 17 dez."), [
         alt(t("To Checking: taken from savings", "Para a Conta corrente: tirado da poupança"), "decided", cascadeMini(withdrawn(M), ["saving", "free"]), t("It left savings for an account that is not one: Saving shows “" + eur(-W) + " taken from savings”, so a deposit and a withdrawal in the same month cancel out. Free now rises to " + eur(free(M) + W) + ". <a href=\"month-withdrawal.html\">The month with it</a>", "Saiu da poupança para uma conta que não é poupança: Poupança mostra “" + eur(-W) + " tirados da poupança”, então um depósito e um saque no mesmo mês se anulam. Livre agora sobe para " + eur(free(M) + W) + ". <a href=\"month-withdrawal.html\">O mês com ele</a>")),
         alt(t("To Wise Jar, a savings account: a plain transfer", "Para o Wise Jar, uma conta poupança: uma transferência simples"), "decided", cascadeMini(M, []), t("It stays saved, only somewhere else: counted nowhere. Free now stays " + eur(free(M)) + ".", "Continua guardado, só em outro lugar: não conta em lugar nenhum. Livre agora fica " + eur(free(M)) + "."))
+      ]);
+
+    out += decision(4, "d4", t("How fresh the value is · decided", "Quão atual é o valor · decidido"),
+      t("Decided on this PR: 4 times a day, with the history sync, and when the app opens the account (at most once a minute). Not every hour, not every 15 minutes.", "Decidido neste PR: 4 vezes ao dia, com a sincronização do histórico, e quando o app abre a conta (no máximo uma vez por minuto). Nem de hora em hora, nem a cada 15 minutos."), [
+        alt(t("Between opens", "Entre aberturas"), "decided", hero({ small: true, when: t("Worth now · as of 12:00", "Vale agora · às 12:00") }), t("The last history sync's value: up to 6 hours old, with its time.", "O valor da última sincronização do histórico: até 6 horas de atraso, com a hora.")),
+        alt(t("When you open the account", "Quando você abre a conta"), "decided", hero({ small: true }), t("Refreshed as it opens, so what you look at is current: as of 14:00.", "Atualizado ao abrir, então o que você vê é atual: às 14:00."))
+      ]);
+
+    out += decision(9, "d9", t("Key expiry · decided", "Validade da chave · decidido"),
+      t("Decided on this PR: from Trading 212 if it says; otherwise an optional date on the form. Today its API gives no expiry (README), so the form asks.", "Decidido neste PR: da Trading 212 se ela informar; senão, uma data opcional no formulário. Hoje a API dela não dá validade (README), então o formulário pergunta."), [
+        alt(t("On the form: optional", "No formulário: opcional"), "decided", mini('<div class="field"><label class="field__label" for="d9e">' + t("Key expires · optional", "A chave vence em · opcional") + '</label><input class="input" id="d9e" type="date" value="2027-01-01"><span class="field__hint">' + t("Left empty: no warning, and a refused key (401) ends the connection.", "Vazio: sem aviso, e uma chave recusada (401) encerra a conexão.") + "</span></div>"), t("If Trading 212 ever gives the date with the key, Rahvo takes it from there and the field goes away.", "Se a Trading 212 um dia der a data com a chave, o Rahvo a pega de lá e o campo some.")),
+        alt(t("With a date: warned before", "Com data: avisado antes"), "decided", mini(banner("warn", mark("half"), "<b>" + t("Your Trading 212 key ends on " + dayYear(I.KEY_EXPIRES) + ".", "Sua chave da Trading 212 vence em " + dayYear(I.KEY_EXPIRES) + ".") + "</b> " + t("Make a new one and replace it to keep syncing.", "Crie uma nova e troque para continuar sincronizando."), moAct(t("Replace the key", "Trocar a chave"), ""))), t("As spec 02 warns for bank consents: 14, 3 and 1 days before, and on the day. <a href=\"expiring.html\">The account with it</a>", "Como o spec 02 avisa para consentimentos de banco: 14, 3 e 1 dia antes, e no dia. <a href=\"expiring.html\">A conta com ele</a>"))
       ]);
 
     out += decision(3, "d3", t("Dividends and interest in the cascade", "Dividendos e juros na cascata"),
@@ -2571,17 +2587,11 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
         alt(t("B: a server setting", "B: uma configuração do servidor"), "", mini('<p class="small muted">' + t("No choice on the form: real money. Demo only with <code>TRADING212_ENV=demo</code>, for development.", "Sem escolha no formulário: dinheiro real. Demo só com <code>TRADING212_ENV=demo</code>, para desenvolvimento.") + "</p>"))
       ]);
 
-    out += decision("4 + 7", "d4", t("How fresh the value is, and what is kept", "Quão atual é o valor, e o que fica guardado"),
-      t("The line above the value, and what “Over time” can draw.", "A linha acima do valor, e o que “Ao longo do tempo” consegue desenhar."), [
-        alt(t("A: every hour, plus on opening", "A: a cada hora, mais ao abrir"), "default", hero({ small: true }), t("Hourly snapshots kept 90 days, then one a day.", "Snapshots por hora guardados 90 dias, depois um por dia.")),
-        alt(t("B: with the history sync, 4 a day", "B: com a sincronização do histórico, 4 por dia"), "", hero({ small: true, when: t("Worth now · as of 12:00", "Vale agora · às 12:00") }), t("Up to 6 hours old. Fewer calls; one a day kept.", "Até 6 horas de atraso. Menos chamadas; um por dia guardado.")),
-        alt(t("C: every 15 min in market hours", "C: a cada 15 min no pregão"), "", hero({ small: true, when: t("Worth now · as of 14:15 · market open", "Vale agora · às 14:15 · mercado aberto") }), t("Closest to Trading 212's own app; the most snapshots to thin.", "O mais perto do app da Trading 212; o maior número de snapshots para reduzir."))
-      ]);
-
-    out += decision(9, "d9", t("Key expiry", "Validade da chave"),
-      t("The connection, a few weeks before a key would end.", "A conexão, algumas semanas antes de uma chave vencer."), [
-        alt(t("A: no expiry assumed", "A: sem validade"), "default", mini(fields([[t("Key", "Chave"), "•••• " + I.KEY_END], [t("Expires", "Vence"), "—"]])), t("A refused key (401) ends the connection, and the account says so.", "Uma chave recusada (401) encerra a conexão, e a conta avisa.")),
-        alt(t("B: ask for the expiry date", "B: perguntar a validade"), "", mini(banner("warn", mark("half"), "<b>" + t("Your Trading 212 key ends on 3 Jan.", "Sua chave da Trading 212 vence em 3 jan.") + "</b> " + t("Make a new one and replace it to keep syncing.", "Crie uma nova e troque para continuar sincronizando."), moAct(t("Replace the key", "Trocar a chave"), "")) + fields([[t("Expires", "Vence"), dayYear("2027-01-03")]])), t("Only if Trading 212 lets keys expire; warned as spec 02 does for bank consents.", "Só se a Trading 212 deixar chaves vencerem; avisado como o spec 02 faz para consentimentos de banco."))
+    out += decision(7, "d7", t("What is kept of the values", "O que fica guardado dos valores"),
+      t("What “Over time” can draw. Each refresh (4 a day, plus each opening) stores a snapshot.", "O que “Ao longo do tempo” consegue desenhar. Cada atualização (4 por dia, mais cada abertura) guarda um snapshot."), [
+        alt(t("A: every refresh for 90 days, then one a day", "A: toda atualização por 90 dias, depois uma por dia"), "default", mini('<p class="small">' + t("The chart is one cell a week either way; the last 90 days keep the time of day.", "O gráfico é uma célula por semana de qualquer forma; os últimos 90 dias guardam a hora.") + "</p>")),
+        alt(t("B: one a day from the start", "B: uma por dia desde o início"), "", mini('<p class="small">' + t("Smallest. The “as of” value of the moment is shown, not kept.", "O menor. O valor “às” do momento aparece, mas não fica guardado.") + "</p>")),
+        alt(t("C: keep everything", "C: guardar tudo"), "", mini('<p class="small">' + t("Every refresh forever: about 1,500 a year per account.", "Toda atualização para sempre: cerca de 1.500 por ano por conta.") + "</p>"))
       ]);
 
     out += decision(10, "d10", t("An untracked investment account", "Uma conta de investimento não acompanhada"),
@@ -2635,6 +2645,7 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
         key: t("Check this key.", "Confira esta chave."), secret: t("Or this secret.", "Ou este segredo.") } });
     },
     connected: function () { open("connected"); },
+    expiring: function () {},
     holding: function () { open("holding", { id: "AAPL" }); },
     off: function () { open("off"); },
     replace: function () {
@@ -2653,6 +2664,7 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
     investment: [
       t("Like any account, with what an investment adds: the worth now (Trading 212's figure, with the time of the refresh), cash and invested, and holdings.", "Como qualquer conta, com o que um investimento acrescenta: o valor agora (número da Trading 212, com a hora da atualização), caixa e investido, e os ativos."),
       t("“Money in, money out” puts what you moved next to what it is worth. No gain or percentage computed by Rahvo (VISION; open decision 6).", "“Dinheiro que entrou e saiu” põe o que você moveu ao lado de quanto vale. Nenhum ganho ou percentual calculado pelo Rahvo (VISION; decisão em aberto 6)."),
+      t("The worth refreshes 4 times a day, with the history sync, and when you open the account (decision 4, decided). The key's end date is optional on the form, because Trading 212 doesn't give it (decision 9, decided).", "O valor atualiza 4 vezes ao dia, com a sincronização do histórico, e quando você abre a conta (decisão 4, decidida). A data de fim da chave é opcional no formulário, porque a Trading 212 não a informa (decisão 9, decidida)."),
       t("The cash check is spec 02's reconciliation on the cash part. The holdings' value is never derived, so never checked.", "A conferência do caixa é a reconciliação do spec 02 na parte do caixa. O valor dos ativos nunca é derivado, então nunca é conferido.")],
     dividends: [
       t("Dividends and interest are transactions on the investment account: income there, outside the cascade by default (open decision 3).", "Dividendos e juros são transações na conta de investimento: receita lá, fora da cascata por padrão (decisão em aberto 3).")],
@@ -2663,7 +2675,7 @@ body[data-view="review"] .mo-aside, body[data-view="compare"] .mo-aside { displa
       t("A deposit is a transfer into an investment account, so it is saving: it fills the saving item, once, on the bank's date.", "Um depósito é uma transferência para uma conta de investimento, então é poupança: preenche o item de poupança, uma vez, na data do banco.")]; },
     review: [
       t("Nothing new in the matcher: the first deposit is asked once, and the answer becomes a rule.", "Nada novo no pareamento: o primeiro depósito é perguntado uma vez, e a resposta vira regra.")],
-    compare: [t("Alternatives side by side. Decision 2 is decided (PR #61); for the others, the operator picks one.", "Alternativas lado a lado. A decisão 2 está decidida (PR #61); nas outras, o operador escolhe uma.")]
+    compare: [t("Alternatives side by side. Decisions 2, 4 and 9 are decided (PR #61); for the others, the operator picks one.", "Alternativas lado a lado. As decisões 2, 4 e 9 estão decididas (PR #61); nas outras, o operador escolhe uma.")]
   };
   function frame() {
     var names = { month: t("Month", "Mês"), transactions: t("Transactions", "Transações"), review: t("Review", "Revisão"), accounts: t("Accounts", "Contas"), settings: t("Settings", "Ajustes") };
