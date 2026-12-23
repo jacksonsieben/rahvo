@@ -40,6 +40,15 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 --   calendar@ calendar months, and a salary to confirm
 --   close@    payday: the month before has just closed at -€80.00
 --   new@      nothing yet
+--
+-- And for each state of a bank connection (docs/spec/02-import.md, "Consent and
+-- renewal"):
+--
+--   alex@     active
+--   over@     the access ends in 9 days
+--   late@     the access ended 5 days ago
+--   calendar@ days the bank never gave, on "Savings account", and an account no
+--             longer shared
 INSERT INTO users (id, name, email)
 VALUES
     ('00000000-0000-4000-8000-000000000002', 'Olive Over', 'over@example.com'),
@@ -134,7 +143,8 @@ DECLARE
     bill record;
 BEGIN
     -- Connected two months ago, at a bank of the preview's pretend Enable
-    -- Banking. It has no session: nothing reads this bank (syncing comes later).
+    -- Banking. It has no session, so nothing reads this bank until it is renewed:
+    -- there, "Allow my main account" gives this same account.
     WITH connection AS (
         INSERT INTO connections (user_id, provider, institution, country, consent_expires_at,
                                  created_at)
@@ -143,9 +153,9 @@ BEGIN
         RETURNING id
     )
     INSERT INTO accounts (user_id, name, kind, currency, by_hand, connection_id,
-                          provider_account_id, iban)
-    SELECT who, 'Main account', 'checking', 'EUR', false, id, 'preview-main-' || who,
-           'PT50000000000000000000099'
+                          provider_account_id, iban, synced_at)
+    SELECT who, 'Main account', 'checking', 'EUR', false, id, 'preview-main',
+           'PT50000000000000000000099', now()
     FROM connection;
 
     FOR bill IN SELECT * FROM pg_temp.fake_plan() LOOP
@@ -324,6 +334,29 @@ BEGIN
     start := current_date;
     PERFORM pg_temp.fake_history(cleo, start, start, 6);
     PERFORM pg_temp.fake_main_income(cleo, start);
+
+    -- The connections' states, once every transaction is written.
+    UPDATE connections SET consent_expires_at = now() + interval '9 days'
+    WHERE user_id = olive;
+    UPDATE connections SET consent_expires_at = now() - interval '5 days'
+    WHERE user_id = leo;
+    UPDATE accounts SET synced_at = now() - interval '5 days' WHERE user_id = leo;
+
+    -- Cora renewed an access that had lapsed: some days are missing, into this
+    -- month, and one account was left out.
+    INSERT INTO accounts (user_id, name, kind, currency, by_hand, connection_id,
+                          provider_account_id, synced_at, shared)
+    SELECT cora, a.name, 'savings', 'EUR', false, c.id, a.provider_account_id, a.synced_at,
+           a.shared
+    FROM connections c,
+         (VALUES ('Savings account', 'preview-cora-savings', now(), true),
+                 ('Old savings', 'preview-cora-old', now() - interval '120 days', false)
+         ) AS a (name, provider_account_id, synced_at, shared)
+    WHERE c.user_id = cora;
+    start := date_trunc('month', current_date)::date;
+    INSERT INTO account_gaps (user_id, account_id, from_on, to_on, reason)
+    SELECT cora, id, start - 12, start, 'consent_lapsed'
+    FROM accounts WHERE user_id = cora AND name = 'Savings account';
 END;
 $$;
 
