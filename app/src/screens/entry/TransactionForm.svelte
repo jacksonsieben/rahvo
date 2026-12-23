@@ -127,7 +127,8 @@
   </Field>
   <Effects
     {api}
-    {desk}
+    change={desk.change}
+    today={desk.today()}
     {note}
     {explain}
     envelopes={[edit ? (desk.transaction?.plan_item_id ?? null) : null, draft.what]}

@@ -25,7 +25,7 @@
   <Head {desk} over={t('entry.delete_title')} title={t('entry.delete_ask', { name: nameOf(tx) })} />
   <Figure {tx} />
   <p class="small muted">{t('entry.delete_text')}</p>
-  <Effects {api} {desk} {note} envelopes={[tx.plan_item_id]} />
+  <Effects {api} change={desk.change} today={desk.today()} {note} envelopes={[tx.plan_item_id]} />
   <Actions {desk}>
     <div class="en-acts__row">
       <button class="btn btn--secondary" type="button" onclick={() => desk.show('tx', tx.id)}>

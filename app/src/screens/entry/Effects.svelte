@@ -1,24 +1,27 @@
 <!--
-  "What this changes": the month's figures before and after what the open form
-  describes, worked out by the API as it is typed. When there is nothing to
-  work out, `note` says why.
+  "What this changes": the month's figures before and after a change (what the
+  open form describes, or what a button is about to do), worked out by the API
+  as it is typed. When there is nothing to work out, `note` says why.
 -->
 <script lang="ts">
-  import type { Api, MonthPreview } from '../../lib/api/client';
-  import type { Desk } from '../../lib/entry/desk.svelte';
+  import type { Api, Change, MonthPreview } from '../../lib/api/client';
   import { effects } from '../../lib/entry/text';
   import { t } from '../../lib/i18n/index.svelte';
 
   let {
     api,
-    desk,
+    change,
+    today,
     note = '',
     explain,
     envelopes = [],
     plan = false,
   }: {
     api: Api;
-    desk: Desk;
+    /** What to try; null while there is nothing to try. */
+    change: Change | null;
+    /** The day it is for the person. */
+    today: string;
     /** In place of the figures, while the form describes no change. */
     note?: string;
     /** A sentence under the figures. */
@@ -32,7 +35,7 @@
   /** Long enough not to ask at every key. */
   const PAUSE_MS = 250;
 
-  const asked = $derived(JSON.stringify(desk.change));
+  const asked = $derived(JSON.stringify(change));
   let preview = $state.raw<MonthPreview | null>(null);
   let failed = $state(false);
 
@@ -46,7 +49,7 @@
     let current = true;
     const timer = setTimeout(async () => {
       try {
-        const answer = await api.previewMonth(desk.today(), JSON.parse(key));
+        const answer = await api.previewMonth(today, JSON.parse(key));
         if (!current) return;
         preview = answer;
         failed = false;

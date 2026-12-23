@@ -530,6 +530,28 @@ pub enum Change {
         id: Uuid,
         versions: Vec<PlanItemVersion>,
     },
+    /// What `PUT /api/transactions/{id}/flow` saves.
+    SetFlow {
+        id: Uuid,
+        flow: Flow,
+    },
+    /// What `PUT /api/transactions/{id}/plan-item` saves; null unlinks it.
+    LinkPlanItem {
+        id: Uuid,
+        plan_item_id: Option<Uuid>,
+    },
+    /// What `PUT /api/plan-items/{id}/skips/{day}` saves.
+    SkipPlanItem {
+        id: Uuid,
+        #[ts(type = "string")]
+        day: NaiveDate,
+    },
+    /// What `DELETE /api/plan-items/{id}/skips/{day}` saves.
+    UnskipPlanItem {
+        id: Uuid,
+        #[ts(type = "string")]
+        day: NaiveDate,
+    },
 }
 
 /// The open month without a change and with it.

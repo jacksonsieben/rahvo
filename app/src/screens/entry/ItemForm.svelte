@@ -126,7 +126,7 @@
     ]}
   />
   <p class="field__hint">{t('plan.closed_keep')}</p>
-  <Effects {api} {desk} {note} {explain} plan />
+  <Effects {api} change={desk.change} today={desk.today()} {note} {explain} plan />
   <Actions {desk}>
     <button class="btn" type="submit">
       {t(desk.failed ? 'entry.try_again' : edit ? 'entry.save' : 'plan.add')}
@@ -134,7 +134,11 @@
     {#if edit}
       <div class="en-acts__row">
         {#if desk.canSkip}
-          <button class="btn btn--secondary" type="button" onclick={() => desk.toggleSkip()}>
+          <button
+            class="btn btn--secondary"
+            type="button"
+            onclick={() => desk.show('skip-item', desk.id)}
+          >
             {t(desk.monthItem?.status === 'skipped' ? 'month.unskip' : 'plan.skip')}
           </button>
         {/if}
