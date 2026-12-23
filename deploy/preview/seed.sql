@@ -40,6 +40,7 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 --   calendar@ calendar months, and a salary to confirm
 --   close@    payday: the month before has just closed at -€80.00
 --   new@      nothing yet
+--   transfers@ money between six accounts of one person: see fake_transfers
 --
 -- And for each state of a bank connection (docs/spec/02-import.md, "Consent and
 -- renewal"):
@@ -55,14 +56,15 @@ VALUES
     ('00000000-0000-4000-8000-000000000003', 'Leo Late', 'late@example.com'),
     ('00000000-0000-4000-8000-000000000004', 'Cora Calendar', 'calendar@example.com'),
     ('00000000-0000-4000-8000-000000000005', 'Cleo Close', 'close@example.com'),
-    ('00000000-0000-4000-8000-000000000006', 'Nico New', 'new@example.com')
+    ('00000000-0000-4000-8000-000000000006', 'Nico New', 'new@example.com'),
+    ('00000000-0000-4000-8000-000000000007', 'Tess Transfer', 'transfers@example.com')
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
 
 INSERT INTO identities (user_id, provider, subject, secret_hash)
 SELECT u.id, 'password', u.id::text, alex.secret_hash
 FROM users u, identities alex
 WHERE u.id BETWEEN '00000000-0000-4000-8000-000000000002'
-               AND '00000000-0000-4000-8000-000000000006'
+               AND '00000000-0000-4000-8000-000000000007'
   AND alex.provider = 'password'
   AND alex.subject = '00000000-0000-4000-8000-000000000001'
 ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
@@ -70,7 +72,7 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 BEGIN;
 
 TRUNCATE connections, connection_starts, accounts, plan_items, income_sources, declined_payers,
-    period_starts, period_carries CASCADE;
+    period_starts, period_carries, transfer_passes, reference_rates CASCADE;
 
 -- One booked transaction, unless its day hasn't come. `item` is the plan item it
 -- is linked to, by name.
@@ -281,6 +283,78 @@ BEGIN
 END;
 $$;
 
+-- The examples of docs/spec/03-transfers.md, on accounts of one person. The
+-- server matches them within half a minute of loading this file, as it does for
+-- anybody whose transfers were never matched:
+--
+--   10 days ago  €500.00 Main -> Everyday, by IBAN: a transfer
+--    9 days ago  €75.00 to Everyday that never arrived: not counted as one yet
+--    8 days ago  twice €50.00 Main -> Wallet, by name only: not sure enough
+--    6 days ago  twice €45.00, one to a friend, and one €45.00 into the Wallet
+--    5 days ago  €30.00 Wallet -> Jar, by reference: a saving
+--    4 days ago  €200.00 -> R$1,236.40 inside the Wallet, by reference and rate
+--    3 days ago  R$3,000.00 to Caixa, an own account no bank connection shows
+--    2 days ago  €1,000.00 to Everyday, still on its way
+CREATE OR REPLACE FUNCTION pg_temp.fake_transfers(who uuid) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    connection uuid;
+    main CONSTANT text := 'PT50000000000000000000370';
+    everyday CONSTANT text := 'PT50000000000000000000478';
+    caixa CONSTANT text := 'BR0000000000000000000000586';
+BEGIN
+    INSERT INTO connections (user_id, provider, institution, country, consent_expires_at,
+                             created_at)
+    VALUES (who, 'enablebanking', 'Banco Exemplo', 'PT', now() + interval '120 days',
+            now() - interval '60 days')
+    RETURNING id INTO connection;
+    INSERT INTO accounts (user_id, name, kind, currency, by_hand, connection_id,
+                          provider_account_id, iban, history_start, created_at)
+    SELECT who, a.name, a.kind, a.currency, false, connection, 'preview-transfers-' || a.place,
+           a.iban, current_date - 60, now() + a.place * interval '1 second'
+    FROM (VALUES
+        (1, 'Main', 'checking', 'EUR', main),
+        (2, 'Everyday', 'checking', 'EUR', everyday),
+        (3, 'Wallet EUR', 'checking', 'EUR', NULL),
+        (4, 'Wallet BRL', 'checking', 'BRL', NULL),
+        (5, 'Jar', 'savings', 'EUR', NULL)
+    ) AS a (place, name, kind, currency, iban);
+    INSERT INTO accounts (user_id, name, kind, currency, iban, created_at)
+    VALUES (who, 'Caixa', 'checking', 'BRL', caixa, now() + interval '6 seconds');
+
+    INSERT INTO transactions
+        (user_id, account_id, currency, source, provider_tx_id, booked_on, amount_minor,
+         description, counterparty_name, counterparty_iban, raw)
+    SELECT who, a.id, a.currency, 'import', 'preview-transfer-' || t.place, current_date - t.ago,
+           t.amount, t.text, t.party, t.iban,
+           jsonb_build_object('transaction', jsonb_build_object('entry_reference', t.reference))
+    FROM (VALUES
+        (1, 'Main', 21, 245000, 'Salary', 'Northwind Ltd', NULL, NULL),
+        (2, 'Main', 12, -5430, 'Groceries', 'Corner Market', NULL, NULL),
+        (3, 'Main', 10, -50000, 'To Everyday', 'Tess Transfer', everyday, NULL),
+        (4, 'Everyday', 10, 50000, 'From Main', 'Tess Transfer', main, NULL),
+        (5, 'Main', 9, -7500, 'Never arrived', 'Tess Transfer', everyday, NULL),
+        (6, 'Main', 8, -5000, 'Wallet top-up', NULL, NULL, NULL),
+        (7, 'Main', 8, -5000, 'Wallet top-up', NULL, NULL, NULL),
+        (8, 'Wallet EUR', 8, 5000, 'Money added', 'TRANSFER, TESS', NULL, NULL),
+        (9, 'Wallet EUR', 8, 5000, 'Money added', 'TRANSFER, TESS', NULL, NULL),
+        (10, 'Main', 6, -4500, 'Dinner, thanks', 'Rui Friend', 'PT50000000000000000000694', NULL),
+        (11, 'Main', 6, -4500, 'Top-up', NULL, NULL, NULL),
+        (12, 'Wallet EUR', 6, 4500, 'Money added', NULL, NULL, NULL),
+        (13, 'Wallet EUR', 5, -3000, 'To Jar', NULL, NULL, 'JAR-000301'),
+        (14, 'Jar', 5, 3000, 'From Wallet EUR', NULL, NULL, 'JAR-000301'),
+        (15, 'Wallet EUR', 4, -20000, 'Converted to BRL', NULL, NULL, 'BALANCE-000402'),
+        (16, 'Wallet BRL', 4, 123640, 'Converted from EUR', NULL, NULL, 'BALANCE-000402'),
+        (17, 'Wallet BRL', 3, -300000, 'To Caixa', 'Tess Transfer', caixa, NULL),
+        (18, 'Main', 2, -100000, 'To Everyday', 'Tess Transfer', everyday, NULL)
+    ) AS t (place, account, ago, amount, text, party, iban, reference)
+    JOIN accounts a ON a.user_id = who AND a.name = t.account;
+
+    -- As if the European Central Bank had published R$6.20 to the euro every day.
+    INSERT INTO reference_rates (day, currency, per_euro_billionths)
+    SELECT current_date - ago, 'BRL', 6200000000 FROM generate_series(0, 60) AS ago;
+END;
+$$;
+
 DO $$
 DECLARE
     alex CONSTANT uuid := '00000000-0000-4000-8000-000000000001';
@@ -288,6 +362,7 @@ DECLARE
     leo CONSTANT uuid := '00000000-0000-4000-8000-000000000003';
     cora CONSTANT uuid := '00000000-0000-4000-8000-000000000004';
     cleo CONSTANT uuid := '00000000-0000-4000-8000-000000000005';
+    tess CONSTANT uuid := '00000000-0000-4000-8000-000000000007';
     start date;
     payday date;
 BEGIN
@@ -334,6 +409,9 @@ BEGIN
     start := current_date;
     PERFORM pg_temp.fake_history(cleo, start, start, 6);
     PERFORM pg_temp.fake_main_income(cleo, start);
+
+    PERFORM pg_temp.fake_transfers(tess);
+    PERFORM pg_temp.fake_main_income(tess, current_date - 21);
 
     -- The connections' states, once every transaction is written.
     UPDATE connections SET consent_expires_at = now() + interval '9 days'

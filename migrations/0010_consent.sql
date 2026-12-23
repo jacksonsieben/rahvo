@@ -41,3 +41,37 @@ CREATE TABLE account_gaps (
 );
 
 CREATE INDEX account_gaps_account ON account_gaps (user_id, account_id);
+
+-- As in 0009, but money is on its way only to an account still read: not to one
+-- no longer shared, nor to one of a removed connection.
+CREATE OR REPLACE VIEW transfer_sides AS
+SELECT t.user_id,
+       t.id AS transfer_id,
+       side.transaction_id,
+       side.other_transaction_id,
+       side.other_booked_on,
+       side.other_account_id,
+       -- Where the money went: into savings, it is a saving.
+       COALESCE(c.account_id, t.counter_account_id) AS to_account_id,
+       -- On its way to an account that would show it.
+       COALESCE(t.debit_tx_id IS NOT NULL AND x.tracked AND x.shared
+                AND k.id IS NOT NULL AND k.removed_at IS NULL
+                AND x.history_start <= d.booked_on, false) AS in_transit,
+       t.source,
+       t.confidence_pct,
+       t.review
+FROM transfers t
+LEFT JOIN transactions d ON d.id = t.debit_tx_id AND d.user_id = t.user_id
+LEFT JOIN transactions c ON c.id = t.credit_tx_id AND c.user_id = t.user_id
+LEFT JOIN accounts x ON x.id = t.counter_account_id AND x.user_id = t.user_id
+LEFT JOIN connections k ON k.id = x.connection_id AND k.user_id = x.user_id
+CROSS JOIN LATERAL (
+    VALUES
+        (t.debit_tx_id, t.credit_tx_id, c.booked_on,
+         COALESCE(c.account_id, t.counter_account_id)),
+        (t.credit_tx_id, t.debit_tx_id, d.booked_on,
+         COALESCE(d.account_id, t.counter_account_id))
+) AS side (transaction_id, other_transaction_id, other_booked_on, other_account_id)
+WHERE side.transaction_id IS NOT NULL
+  AND d.voided_at IS NULL
+  AND c.voided_at IS NULL;

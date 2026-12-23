@@ -400,6 +400,11 @@ pub struct NewAccount {
     /// What is in it today; without it the account shows no balance.
     #[ts(type = "number | null")]
     pub balance_minor: Option<i64>,
+    /// Money to and from this IBAN is then a transfer, though nothing is
+    /// written on the account.
+    #[serde(default)]
+    #[ts(optional)]
+    pub iban: Option<String>,
 }
 
 /// What a transaction is.
@@ -437,6 +442,49 @@ pub struct Transaction {
     pub counterparty_name: Option<String>,
     pub flow: Flow,
     pub plan_item_id: Option<Uuid>,
+    /// The other side, when it is one of a transfer between the user's accounts.
+    pub transfer: Option<TransactionTransfer>,
+}
+
+/// The other side of a transfer, as seen from one of its transactions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct TransactionTransfer {
+    /// The account the money went to, or came from.
+    pub account_id: Uuid,
+    /// The transaction there; null when that account shows none, or none yet.
+    pub transaction_id: Option<Uuid>,
+    #[ts(type = "string | null")]
+    pub booked_on: Option<NaiveDate>,
+    /// Matched by Rahvo, without asking.
+    pub auto: bool,
+    /// It left for a synced account and hasn't shown up there yet.
+    pub in_transit: bool,
+    /// How sure the match is, in percent; null when the user made it.
+    pub confidence_pct: Option<u32>,
+}
+
+/// Answer of `DELETE /api/transactions/{id}/transfer`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct TransferUndone {
+    /// What `DELETE /api/transfers/rejected/{id}` takes back; null when the user
+    /// had made the transfer.
+    pub rejection_id: Option<Uuid>,
+}
+
+/// An item of `GET /api/transfers/rejected`: two of these three are no two sides
+/// of a transfer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct RejectedTransfer {
+    pub id: Uuid,
+    pub debit_transaction_id: Option<Uuid>,
+    pub credit_transaction_id: Option<Uuid>,
+    /// The account that stands for the side without a transaction.
+    pub account_id: Option<Uuid>,
+    #[ts(type = "string")]
+    pub rejected_at: DateTime<Utc>,
 }
 
 /// Body of `POST /api/transactions` and `PUT /api/transactions/{id}`, in the

@@ -24,13 +24,12 @@ pub(super) async fn preview(
     let before = view::view(&load(&mut db, user.id, today, None).await?, None)?;
     match change {
         api::Change::AddTransaction { transaction } => {
-            record::write(&mut db, user.id, &transaction, None).await?;
+            record::add(&mut db, user.id, &transaction).await?;
         }
         api::Change::EditTransaction { id, transaction } => {
-            record::void_one(&mut db, user.id, id).await?;
-            record::write(&mut db, user.id, &transaction, Some(id)).await?;
+            record::replace(&mut db, user.id, id, &transaction).await?;
         }
-        api::Change::DeleteTransaction { id } => record::void_one(&mut db, user.id, id).await?,
+        api::Change::DeleteTransaction { id } => record::delete(&mut db, user.id, id).await?,
         api::Change::AddPlanItem { item } => {
             plan::write(&mut db, user.id, item).await?;
         }

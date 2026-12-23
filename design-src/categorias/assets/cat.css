@@ -1,0 +1,128 @@
+/* Rahvo mockups, issue #46: categories (spec 05). On top of base, b-piste,
+ * month and entry. Not app code. */
+
+/* The category chip: a cell of the matrix in its shape's colour, the name,
+ * and who set it ("auto", "rule"; nothing when you chose it) */
+.ca-chip {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+  height: 22px; padding: 0 8px 0 6px; border: 1px solid var(--line); border-radius: var(--r-full);
+  font-size: var(--t-xs); font-weight: 600; color: var(--ink); background: var(--surface); white-space: nowrap; vertical-align: middle;
+}
+.ca-chip span { overflow: hidden; text-overflow: ellipsis; }
+.ca-chip i {
+  font: 600 10px/1 var(--font-mono); font-style: normal; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--ink-3); padding-left: 5px; border-left: 1px solid var(--line);
+}
+.ca-chip .dm { flex: none; }
+.ca-chip--ask { border-style: dashed; color: var(--ink-2); }
+.ca-chip--none { border-style: dashed; color: var(--ink-3); padding-left: 8px; }
+.ca-chip--off { color: var(--ink-3); text-decoration: line-through; }
+.lrow__meta .ca-chip { margin-right: 4px; }
+
+/* A transaction's category, in its panel */
+.ca-block { display: grid; gap: var(--s-2); padding: var(--s-3) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.ca-big { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; font-size: var(--t-md); font-weight: 600; margin: 0; }
+.ca-big .ca-chip { height: 30px; font-size: var(--t-sm); padding: 0 12px 0 10px; }
+.ca-path { font-size: var(--t-sm); font-weight: 400; color: var(--ink-2); }
+.ca-was { font-size: var(--t-sm); color: var(--ink-2); margin: 0; }
+.ca-sub { display: block; font-size: var(--t-xs); color: var(--ink-3); }
+.ca-btns { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+
+/* The offer of a rule after a choice by hand */
+.ca-offer { padding: var(--s-3); background: var(--surface-2); }
+.ca-offer b { font-weight: 650; }
+.ca-cond { display: grid; gap: var(--s-3); padding-left: var(--s-4); border-left: 2px solid var(--line); }
+
+/* What a selection of several does */
+.ca-selbar {
+  position: sticky; top: 0; z-index: 2; display: flex; gap: var(--s-2); align-items: center;
+  padding: var(--s-2) var(--s-3); background: var(--ink); color: var(--bg);
+}
+.ca-selbar span { flex: 1; font: 600 12px/1 var(--font-mono); letter-spacing: .04em; text-transform: uppercase; }
+.ca-selbar .btn--ghost { color: var(--bg); }
+.ca-tick { display: block; width: 18px; height: 18px; border: 2px solid var(--ink-2); }
+.ca-tick.is-on { background: var(--c-blue); border-color: var(--c-blue); box-shadow: inset 0 0 0 3px var(--surface); }
+@media (max-width: 719px) { .ca-select { display: none; } }
+
+/* Filters above the list */
+.ca-filters { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
+.ca-filter-cat select { min-height: var(--tap); height: var(--tap); font-size: var(--t-sm); width: auto; min-width: 160px; }
+.ca-filter-cat.is-on select { border-color: var(--ink); background-color: var(--surface-2); }
+
+/* The picker */
+.ca-picklist { max-height: 52vh; overflow-y: auto; }
+.ca-pick--child .lrow__lead { padding-left: 20px; }
+.ca-pick--child .lrow__title { font-weight: 450; }
+.ca-pick--none .lrow__body { padding-left: calc(var(--s-3) + 16px); }
+.ca-pick[aria-current="true"] { background: var(--surface-2); }
+
+/* Categories in the list: children are indented under their parent */
+.ca-child .lrow__lead { padding-left: 22px; }
+.ca-d2 .lrow__lead { padding-left: 44px; }
+.ca-child .lrow__title { font-weight: 450; }
+.ca-tag { font: 500 11px/1 var(--font-mono); color: var(--ink-3); margin-left: 4px; }
+
+/* Categories | Rules */
+.ca-tabs { display: flex; gap: var(--s-1); border-bottom: 1px solid var(--line); }
+.ca-tabs a {
+  display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--s-3);
+  color: var(--ink-2); text-decoration: none; font: 600 12px/1 var(--font-mono); letter-spacing: .06em; text-transform: uppercase;
+  border-bottom: 3px solid transparent; margin-bottom: -1px;
+}
+.ca-tabs a[aria-current="page"] { color: var(--ink); border-color: var(--c-blue); }
+
+/* The marks a category may take */
+.ca-marks { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.ca-marks label { position: relative; }
+.ca-marks input { position: absolute; opacity: 0; inset: 0; }
+.ca-marks span { display: grid; place-items: center; width: var(--tap); height: var(--tap); border: 1px solid var(--line); cursor: pointer; }
+.ca-marks input:checked + span { border: 2px solid var(--ink); background: var(--surface-2); }
+.ca-marks input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.ca-list { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: var(--t-sm); color: var(--ink-2); }
+
+/* Rules, in order */
+.ca-rule { display: flex; align-items: center; }
+.ca-rule + .ca-rule { border-top: 1px solid var(--line); }
+.ca-rule__n { flex: none; width: 32px; text-align: center; font: 600 12px/1 var(--font-mono); color: var(--ink-3); }
+.ca-rule .lrow { flex: 1; min-width: 0; padding-left: 0; }
+.ca-rule .lrow__title { white-space: normal; line-height: 1.6; }
+.ca-rule__move { display: flex; flex-direction: column; padding-right: var(--s-2); }
+.ca-rule__move .icon-btn { width: 36px; height: 30px; position: static; }
+.ca-rule__move .icon-btn[disabled] { opacity: .25; }
+.ca-conds { display: grid; gap: var(--s-2); }
+.ca-cond-row { display: flex; gap: var(--s-2); align-items: center; }
+.ca-cond-row .input { flex: 1; min-width: 0; }
+.ca-cond-row .en-amount { flex: 1; }
+.ca-cond-k { flex: none; width: 104px; font-size: var(--t-sm); color: var(--ink-2); }
+.ca-big-n { font-weight: 650; margin: 0 0 var(--s-2); }
+.ca-closed { display: flex; gap: 8px; align-items: center; font-size: var(--t-sm); margin: 0 0 var(--s-2); }
+
+/* The plan item follows the category */
+.ca-follow { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3); border: 1px dashed var(--line); font-size: var(--t-sm); }
+.ca-follow > span { flex: 1; }
+.ca-follow .dm { margin-top: 3px; flex: none; }
+
+/* Categories a plan item covers */
+.ca-covers { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-bottom: var(--s-2); }
+.ca-cover { display: inline-flex; align-items: center; }
+.ca-cover .icon-btn { position: static; width: 32px; height: 32px; }
+.ca-warn { color: var(--warn); }
+
+/* A part of a split */
+.ca-part { display: grid; grid-template-columns: 1fr 140px; gap: var(--s-2); align-items: end; }
+
+/* "Alternative B", in the mockup pill */
+.ca-alt { display: inline-flex; align-items: center; padding: 0 8px; font: 600 11px/1 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; background: var(--c-yellow); color: #1b1b1b; }
+
+/* The index and the compare page */
+.ca-decision { padding: var(--s-4); border: 1px solid var(--line); background: var(--surface); display: grid; gap: var(--s-2); }
+.ca-decision h3 { margin: 0; font-size: var(--t-lg); }
+.ca-decision p { margin: 0; color: var(--ink-2); font-size: var(--t-sm); }
+.ca-decision ol { margin: 0; padding-left: 20px; font-size: var(--t-sm); display: grid; gap: 4px; }
+.ca-decision nav { display: flex; flex-wrap: wrap; gap: var(--s-4); }
+.ca-decision nav a { display: inline-flex; align-items: center; min-height: 40px; color: var(--ink); font: 600 12px/1 var(--font-mono); }
+.ca-decisions { display: grid; gap: var(--s-3); }
+@media (min-width: 860px) { .ca-decisions { grid-template-columns: 1fr 1fr; } }
+.ca-compare .mo-frames figcaption { max-width: 360px; text-transform: none; letter-spacing: 0; font: 400 13px/1.45 var(--font); color: var(--ink-2); }
+.ca-compare .mo-frames figcaption b { display: block; font: 600 11px/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--ink); }

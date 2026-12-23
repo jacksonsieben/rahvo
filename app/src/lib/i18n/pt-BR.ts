@@ -594,6 +594,8 @@ export const ptBR: Messages = {
   'transactions.choose_or_write': 'Escolha uma transação para vê-la aqui, ou lance uma à mão.',
   'transactions.by_hand': 'Lançada à mão',
   'transactions.deleted': 'apagada',
+  'transactions.transfer': 'Transferência',
+  'transactions.auto': 'automática',
 
   'accounts.subtitle': 'Onde está o seu dinheiro',
   'accounts.add_by_hand': 'Adicionar conta à mão',
@@ -679,6 +681,11 @@ export const ptBR: Messages = {
   'entry.from_bank': 'Do seu banco',
   'entry.deleted_title': 'Apagada',
   'entry.plan': 'Plano',
+  'entry.moved_to': 'Para',
+  'entry.moved_from': 'De',
+  'entry.in_transit': 'ainda não chegou',
+  'entry.matched': 'Identificada',
+  'entry.matched_auto': 'Pelo Rahvo, sozinho',
   'entry.bank_reported':
     'Foi o banco que informou esta transação, então ela não pode ser editada nem apagada. Se não deve contar, ignore-a.',
   'entry.ignore': 'Ignorar',

@@ -124,14 +124,15 @@ Links the two sides of one movement between your own accounts.
 
 | Field | Notes |
 |---|---|
-| `debit_tx_id` | The money-out side |
-| `credit_tx_id` | The money-in side, or null when the other side is an external own account |
-| `counter_account_id` | Set when there is no credit side |
+| `debit_tx_id` | The money-out side, or null when it came from an own account that shows no transactions |
+| `credit_tx_id` | The money-in side, or null when it went to such an account, or has not arrived yet |
+| `counter_account_id` | The account of the missing side: set when exactly one of the two is null |
 | `confidence` | 0–1, from the matcher |
 | `source` | As above |
 
-Each transaction is part of at most one transfer. Amounts may differ when the
-transfer crosses currencies. How pairs are found: [03](03-transfers.md).
+At least one side is always there. Each transaction is part of at most one
+transfer. Amounts may differ when the transfer crosses currencies. How pairs are
+found: [03](03-transfers.md).
 
 ### Category and category assignment
 

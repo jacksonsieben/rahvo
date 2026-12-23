@@ -9,7 +9,7 @@
   import { weekDay } from '../../lib/dates';
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { nameOf } from '../../lib/entry/draft';
-  import { historyLines, isRefund, whatFor } from '../../lib/entry/text';
+  import { historyLines, isRefund, otherSide, whatFor } from '../../lib/entry/text';
   import { t } from '../../lib/i18n/index.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Actions from './Actions.svelte';
@@ -55,10 +55,13 @@
       (tx.flow === 'income' || tx.flow === 'expense'),
   );
   const refund = $derived(isRefund(tx, desk.items));
+  const other = $derived(otherSide(tx, desk.accounts));
   const fields = $derived([
     [t('entry.date'), weekDay(tx.booked_on)],
     [t('entry.account'), desk.accountOf(tx.account_id)?.name ?? ''],
+    ...(other ? [other] : []),
     [t('entry.plan'), whatFor(tx, desk.items, desk.start)],
+    ...(tx.transfer?.auto ? [[t('entry.matched'), t('entry.matched_auto')]] : []),
   ]);
 </script>
 

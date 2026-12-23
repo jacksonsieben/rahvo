@@ -65,6 +65,8 @@ struct TxRow {
     kind: String,
     flow: Option<String>,
     plan_item_id: Option<Uuid>,
+    transfer_into: Option<String>,
+    saves: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -85,6 +87,23 @@ pub(crate) fn unexpected(what: &'static str, value: &str) -> ApiError {
     ApiError::internal()
 }
 
+/// [`Flow::of`] from what the database holds: the flow the user or a rule stated,
+/// and the kind of account a transfer that counts went into.
+pub(crate) fn flow_of(
+    stated: Option<&str>,
+    into: Option<&str>,
+    saves: bool,
+    amount_minor: i64,
+) -> Result<Flow, ApiError> {
+    let stated = stated
+        .map(|flow| Flow::parse(flow).ok_or_else(|| unexpected("flow", flow)))
+        .transpose()?;
+    let into = into
+        .map(|kind| AccountKind::parse(kind).ok_or_else(|| unexpected("account kind", kind)))
+        .transpose()?;
+    Ok(Flow::of(stated, into, saves, amount_minor))
+}
+
 /// The ledger of `user_id` as of `today`, in `currency` if it is given.
 pub(crate) async fn load(
     db: &mut PgConnection,
@@ -103,13 +122,18 @@ pub(crate) async fn load(
     let rows: Vec<TxRow> = sqlx::query_as(
         "SELECT t.id, t.booked_on, t.amount_minor, t.currency, t.description,
                 t.counterparty_name, t.counterparty_iban, a.name AS account, a.kind,
-                f.flow, l.plan_item_id
+                f.flow, l.plan_item_id, x.kind AS transfer_into,
+                COALESCE(i.type = 'saving', false) AS saves
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
          LEFT JOIN transaction_flows f
              ON f.transaction_id = t.id AND f.user_id = t.user_id AND f.source <> 'suggestion'
          LEFT JOIN transaction_plan_items l
              ON l.transaction_id = t.id AND l.user_id = t.user_id AND l.source <> 'suggestion'
+         LEFT JOIN plan_items i ON i.id = l.plan_item_id AND i.user_id = l.user_id
+         LEFT JOIN transfer_sides s
+             ON s.transaction_id = t.id AND s.user_id = t.user_id AND s.review IS NULL
+         LEFT JOIN accounts x ON x.id = s.to_account_id AND x.user_id = s.user_id
          WHERE t.user_id = $1 AND t.voided_at IS NULL AND a.tracked AND t.booked_on <= $2
          ORDER BY t.booked_on, t.id",
     )
@@ -146,10 +170,12 @@ pub(crate) async fn load(
             id: row.id,
             booked_on: row.booked_on,
             amount_minor: row.amount_minor,
-            flow: match row.flow {
-                Some(flow) => Flow::parse(&flow).ok_or_else(|| unexpected("flow", &flow))?,
-                None => Flow::by_default(row.amount_minor),
-            },
+            flow: flow_of(
+                row.flow.as_deref(),
+                row.transfer_into.as_deref(),
+                row.saves,
+                row.amount_minor,
+            )?,
             plan_item: row.plan_item_id,
             on_savings_account: AccountKind::parse(&row.kind)
                 .ok_or_else(|| unexpected("account kind", &row.kind))?

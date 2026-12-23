@@ -585,6 +585,8 @@ export const en = {
   'transactions.choose_or_write': 'Choose a transaction to see it here, or write one by hand.',
   'transactions.by_hand': 'Written by hand',
   'transactions.deleted': 'deleted',
+  'transactions.transfer': 'Transfer',
+  'transactions.auto': 'auto',
 
   'accounts.subtitle': 'Where your money is',
   'accounts.add_by_hand': 'Add account by hand',
@@ -671,6 +673,11 @@ export const en = {
   'entry.from_bank': 'From your bank',
   'entry.deleted_title': 'Deleted',
   'entry.plan': 'Plan',
+  'entry.moved_to': 'To',
+  'entry.moved_from': 'From',
+  'entry.in_transit': 'not there yet',
+  'entry.matched': 'Matched',
+  'entry.matched_auto': 'By Rahvo, on its own',
   'entry.bank_reported':
     'The bank reported this one, so it can’t be edited or deleted. If it shouldn’t count, ignore it.',
   'entry.ignore': 'Ignore it',
