@@ -176,6 +176,9 @@
     return month.load(api, day, period);
   }
 
+  /** The accounts screen asks what kind of account to add. */
+  let adding = $state(false);
+
   const desk = new Desk(
     () => api,
     month,
@@ -227,10 +230,24 @@
     });
   });
 
+  /** Rahvo was opened: the investments are read again, at most once a minute. */
+  function refreshValues() {
+    // The accounts screen asks by itself, as it shows them.
+    if (place === 'accounts') return;
+    api.refreshValues().catch(() => {
+      // What they were worth before is still there.
+    });
+  }
+
+  $effect(() => {
+    if (me) untrack(refreshValues);
+  });
+
   /** An app left open overnight comes back to a new day. */
   function visible() {
-    if (document.hidden || !me || day === dayItIs()) return;
-    load();
+    if (document.hidden || !me) return;
+    refreshValues();
+    if (day !== dayItIs()) load();
   }
 
   const shown = $derived(month.view?.month ?? null);
@@ -284,7 +301,7 @@
 
 {#snippet writeActions()}
   {#if place === 'accounts'}
-    <AddButton label={t('accounts.add_by_hand')} onclick={() => desk.show('new-account')} />
+    <AddButton label={t('accounts.add_title')} onclick={() => (adding = true)} />
   {:else if place === 'transactions' && desk.handAccounts.length > 0}
     <AddButton label={t('transactions.new')} onclick={() => desk.show('new-tx')} />
   {/if}
@@ -341,7 +358,7 @@
     {:else if place === 'review'}
       <Review {api} {desk} onRetry={load} />
     {:else if place === 'accounts'}
-      <Accounts {api} {me} {desk} onRetry={load} onWrite={write} />
+      <Accounts {api} {me} {desk} bind:adding onRetry={load} onWrite={write} />
     {:else if place === 'account'}
       <Account {api} {me} onChanged={(next) => (me = next)} onSignOut={signOut} />
     {:else}

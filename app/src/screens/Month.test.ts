@@ -32,6 +32,8 @@ function server(months: Record<string, Month>, refuse?: { status: number; code: 
       const view = { today: TODAY, currency: 'EUR', month: months['open'] };
       return Response.json({ before: view, after: view });
     }
+    // What every opening of the app asks: no write of the person.
+    if (url.pathname === '/api/trading212/values') return Response.json({ refreshed: 0 });
     if (method !== 'GET') {
       if (refuse) return error(refuse.status, refuse.code);
       const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
