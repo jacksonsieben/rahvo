@@ -227,6 +227,7 @@ async fn the_month_ignores_a_transfer_and_undoing_brings_it_back(pool: PgPool) {
             "transaction_id": credit,
             "booked_on": day(0),
             "auto": true,
+            "rule_id": null,
             "in_transit": false,
             "confidence_pct": 100,
         })
@@ -255,8 +256,8 @@ async fn the_month_ignores_a_transfer_and_undoing_brings_it_back(pool: PgPool) {
     let rejected = alex.get("/api/transfers/rejected").await;
     assert_eq!(rejected.as_array().unwrap().len(), 1);
     assert_eq!(rejected[0]["id"], undone["rejection_id"]);
-    assert_eq!(rejected[0]["debit_transaction_id"], debit.to_string());
-    assert_eq!(rejected[0]["credit_transaction_id"], credit.to_string());
+    assert_eq!(rejected[0]["debit"]["id"], debit.to_string());
+    assert_eq!(rejected[0]["credit"]["id"], credit.to_string());
     assert_eq!(rui.get("/api/transfers/rejected").await, json!([]));
 
     // Taking the "no" back finds the pair again.
@@ -446,7 +447,7 @@ async fn an_account_without_a_bank_is_declared_by_its_iban(pool: PgPool) {
     assert_eq!(alex.flow(sent).await, "expense");
     let rejected = alex.get("/api/transfers/rejected").await;
     assert_eq!(rejected[0]["account_id"], made["id"]);
-    assert_eq!(rejected[0]["credit_transaction_id"], Value::Null);
+    assert_eq!(rejected[0]["credit"], Value::Null);
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -489,7 +490,7 @@ async fn a_no_stays_when_a_transaction_is_written_again(pool: PgPool) {
     let restored = id_of(&alex.does(Method::POST, &path, None).await);
     assert_eq!(found(restored).await, None);
     let rejected = alex.get("/api/transfers/rejected").await;
-    assert_eq!(rejected[0]["credit_transaction_id"], restored.to_string());
+    assert_eq!(rejected[0]["credit"]["id"], restored.to_string());
 
     // Matched for sure, its history still tells only what the user did.
     let sure = json!({ "name": "Drawer", "kind": "checking", "currency": "EUR", "balance_minor": null, "iban": EVERYDAY });
@@ -588,4 +589,317 @@ async fn across_currencies_the_central_banks_rate_decides(pool: PgPool) {
 
     let error = rates::update(&pool, &client, &pretend_ecb("Not found".to_owned()).await).await;
     assert!(error.is_err());
+}
+
+/* ------------------------------------------------- the review queue */
+
+impl User<'_> {
+    async fn questions(&self) -> Vec<Value> {
+        self.get("/api/review").await.as_array().unwrap().clone()
+    }
+
+    async fn answer(&self, answer: Value) -> Value {
+        self.does(Method::POST, "/api/review/answers", Some(answer))
+            .await
+    }
+
+    async fn take_back(&self, answered: Value) {
+        self.does(Method::POST, "/api/review/undo", Some(answered))
+            .await;
+    }
+
+    async fn rules(&self) -> Vec<Value> {
+        self.get("/api/rules").await.as_array().unwrap().clone()
+    }
+
+    async fn preview(&self, change: Value) -> Value {
+        let path = format!("/api/month/preview?today={}", day(0));
+        self.does(Method::POST, &path, Some(change)).await
+    }
+}
+
+/// A pair with nothing but its amount and day to tell.
+async fn unsure(user: &User<'_>) -> (Uuid, Uuid, Uuid, Uuid) {
+    let main = user.synced("Main", "checking", "EUR", Some(MAIN)).await;
+    let wallet = user.synced("Wallet", "checking", "EUR", None).await;
+    let debit = user.sent(main, 3, -5_000, None).await;
+    let credit = user.sent(wallet, 3, 5_000, None).await;
+    user.matched().await;
+    (main, wallet, debit, credit)
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_yes_is_kept_and_its_rule_answers_the_next_one(pool: PgPool) {
+    let app = server(&pool);
+    let (alex, rui) = two_users(&app, &pool).await;
+    let (main, wallet, debit, credit) = unsure(&alex).await;
+
+    let asked = alex.questions().await;
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["question"], "pair");
+    assert_eq!(asked[0]["ambiguous"], false);
+    let choice = &asked[0]["choices"][0];
+    assert_eq!(choice["debit"]["id"], debit.to_string());
+    assert_eq!(choice["credit"]["account_id"], wallet.to_string());
+    assert_eq!(choice["confidence_pct"], 60);
+    let rule = json!({
+        "account_id": main, "counterparty_iban": null, "description": "Moved",
+        "to_account_id": wallet,
+    });
+    assert_eq!(choice["rule"], rule);
+    assert_eq!(rui.questions().await, Vec::<Value>::new());
+    // The honest state until then.
+    assert_eq!(alex.flow(debit).await, "expense");
+    assert_eq!(alex.cascade().await["income_minor"], 5_000);
+
+    let yes = json!({ "answer": "pair", "pairs": choice["pairs"], "rule": rule });
+    // Trying it changes nothing.
+    let tried = alex
+        .preview(json!({ "change": "answer_review", "answer": yes }))
+        .await;
+    assert_eq!(tried["after"]["month"]["cascade"]["income_minor"], 0);
+    assert_eq!(alex.questions().await.len(), 1);
+
+    let (status, body) = rui
+        .try_to(Method::POST, "/api/review/answers", Some(yes.clone()))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_error(&body, "question_gone");
+
+    let answered = alex.answer(yes.clone()).await;
+    assert_eq!(alex.flow(debit).await, "transfer");
+    assert_eq!(alex.transaction(credit).await["transfer"]["auto"], false);
+    assert_eq!(alex.questions().await.len(), 0);
+    // Somebody answered already.
+    let (status, body) = alex
+        .try_to(Method::POST, "/api/review/answers", Some(yes))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_error(&body, "question_gone");
+
+    // The next one is not asked about, and says which rule it was.
+    let next = alex.sent(main, 1, -7_000, None).await;
+    alex.sent(wallet, 0, 7_000, None).await;
+    alex.matched().await;
+    assert_eq!(alex.questions().await.len(), 0);
+    let by_rule = alex.transaction(next).await;
+    assert_eq!(by_rule["transfer"]["rule_id"], answered["rule_id"]);
+    assert_eq!(by_rule["transfer"]["auto"], true);
+    assert_eq!(alex.rules().await[0]["transfers"], 1);
+    assert_eq!(rui.rules().await, Vec::<Value>::new());
+
+    // Nobody else takes it back; the user takes all of it back.
+    rui.take_back(answered.clone()).await;
+    assert_eq!(alex.rules().await.len(), 1);
+    alex.take_back(answered).await;
+    assert_eq!(alex.rules().await.len(), 0);
+    assert_eq!(alex.questions().await.len(), 2);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_no_is_kept_and_its_rule_too(pool: PgPool) {
+    let app = server(&pool);
+    let (alex, _) = two_users(&app, &pool).await;
+    let (main, wallet, debit, _) = unsure(&alex).await;
+    let none = alex.questions().await[0]["none"].clone();
+    let never = json!({
+        "account_id": main, "counterparty_iban": null, "description": "moved",
+        "to_account_id": null,
+    });
+    let answered = alex
+        .answer(json!({ "answer": "not_pair", "pairs": none, "rule": never }))
+        .await;
+    assert_eq!(alex.questions().await.len(), 0);
+    assert_eq!(alex.flow(debit).await, "expense");
+    let rejected = alex.get("/api/transfers/rejected").await;
+    assert_eq!(rejected[0]["debit"]["description"], "Moved");
+
+    alex.sent(main, 1, -7_000, None).await;
+    alex.sent(wallet, 1, 7_000, None).await;
+    alex.matched().await;
+    assert_eq!(alex.questions().await.len(), 0);
+
+    alex.take_back(answered).await;
+    assert_eq!(alex.get("/api/transfers/rejected").await, json!([]));
+    assert_eq!(alex.questions().await.len(), 2);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn money_that_never_arrived_is_answered(pool: PgPool) {
+    let app = server(&pool);
+    let (alex, _) = two_users(&app, &pool).await;
+    let main = alex.synced("Main", "checking", "EUR", Some(MAIN)).await;
+    let everyday = alex
+        .synced("Everyday", "checking", "EUR", Some(EVERYDAY))
+        .await;
+    let debit = alex.sent(main, 20, -50_000, Some(EVERYDAY)).await;
+    let credit = alex.sent(everyday, 5, 50_000, None).await;
+    alex.matched().await;
+    let asked = alex.questions().await;
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["question"], "not_arrived");
+    assert_eq!(asked[0]["account_id"], everyday.to_string());
+    assert_eq!(asked[0]["credits"][0]["id"], credit.to_string());
+
+    // Later: on its way again, and that can be taken back.
+    let wait = json!({ "answer": "wait", "transaction_id": debit });
+    let waiting = alex.answer(wait.clone()).await;
+    assert_eq!(alex.questions().await.len(), 0);
+    assert_eq!(
+        alex.transaction(debit).await["transfer"]["in_transit"],
+        true
+    );
+    let (status, _) = alex
+        .try_to(Method::POST, "/api/review/answers", Some(wait))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    alex.take_back(waiting).await;
+
+    let elsewhere = alex
+        .answer(json!({
+            "answer": "elsewhere", "transaction_id": debit, "account_id": everyday,
+        }))
+        .await;
+    assert_eq!(alex.questions().await.len(), 0);
+    assert_eq!(alex.flow(debit).await, "expense");
+    alex.take_back(elsewhere).await;
+
+    let pair = json!({ "debit_transaction_id": debit, "credit_transaction_id": credit });
+    alex.answer(json!({ "answer": "pair", "pairs": [pair], "rule": null }))
+        .await;
+    assert_eq!(alex.flow(credit).await, "transfer");
+    assert_eq!(alex.questions().await.len(), 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_unknown_account_is_declared_or_not(pool: PgPool) {
+    const UNKNOWN: &str = "PT50000000000000000001234";
+    let app = server(&pool);
+    let (alex, _) = two_users(&app, &pool).await;
+    let main = alex.synced("Main", "checking", "EUR", Some(MAIN)).await;
+    let debit: Uuid = sqlx::query_scalar(
+        "INSERT INTO transactions (user_id, account_id, currency, source, provider_tx_id,
+                                   booked_on, amount_minor, counterparty_name, counterparty_iban)
+         VALUES ($1, $2, 'EUR', 'import', 'own', $3, -20000,
+                 (SELECT name FROM users WHERE id = $1), $4) RETURNING id",
+    )
+    .bind(alex.id)
+    .bind(main)
+    .bind(day(2))
+    .bind(UNKNOWN)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let asked = alex.questions().await;
+    assert_eq!(asked[0]["question"], "own_account");
+    assert_eq!(asked[0]["iban"], UNKNOWN);
+
+    let no = alex
+        .answer(json!({ "answer": "not_own_account", "iban": UNKNOWN }))
+        .await;
+    assert_eq!(alex.questions().await.len(), 0);
+    let rejected = alex.get("/api/transfers/rejected").await;
+    assert_eq!(rejected[0]["iban"], UNKNOWN);
+    alex.take_back(no).await;
+    assert_eq!(alex.questions().await.len(), 1);
+
+    let declare = |iban: Value| {
+        json!({ "answer": "own_account", "account": {
+            "name": "Old savings", "kind": "savings", "currency": "EUR",
+            "balance_minor": null, "iban": iban,
+        }})
+    };
+    let (status, body) = alex
+        .try_to(
+            Method::POST,
+            "/api/review/answers",
+            Some(declare(Value::Null)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_error(&body, "iban_invalid");
+    let yes = alex.answer(declare(UNKNOWN.into())).await;
+    assert_eq!(alex.questions().await.len(), 0);
+    assert_eq!(alex.flow(debit).await, "saving");
+    alex.take_back(yes).await;
+    assert_eq!(alex.get("/api/accounts").await.as_array().unwrap().len(), 1);
+    assert_eq!(alex.questions().await.len(), 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn rules_are_changed_removed_and_left_out_of_one(pool: PgPool) {
+    let app = server(&pool);
+    let (alex, rui) = two_users(&app, &pool).await;
+    let (main, wallet, debit, credit) = unsure(&alex).await;
+    let rule = |to: Value, description: &str| {
+        json!({
+            "account_id": main, "counterparty_iban": null, "description": description,
+            "to_account_id": to,
+        })
+    };
+    let to_wallet = rule(wallet.to_string().into(), "Moved");
+    let made = alex
+        .does(Method::POST, "/api/rules", Some(to_wallet.clone()))
+        .await;
+    assert_eq!(made["transfers"], 1);
+    let path = format!("/api/rules/{}", made["id"].as_str().unwrap());
+
+    for (body, status, code) in [
+        (
+            rule(Value::Null, "MOVED"),
+            StatusCode::CONFLICT,
+            "rule_exists",
+        ),
+        (
+            rule(Value::Null, "--"),
+            StatusCode::BAD_REQUEST,
+            "rule_invalid",
+        ),
+        (
+            rule(main.to_string().into(), "Other"),
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+        ),
+        (
+            rule(Uuid::max().to_string().into(), "Other"),
+            StatusCode::NOT_FOUND,
+            "not_found",
+        ),
+    ] {
+        let (got, answer) = alex.try_to(Method::POST, "/api/rules", Some(body)).await;
+        assert_eq!(got, status, "{answer}");
+        assert_error(&answer, code);
+    }
+    // Of another user, there is nothing: neither the rule nor its accounts.
+    for (method, body) in [
+        (Method::PUT, Some(to_wallet.clone())),
+        (Method::DELETE, None),
+    ] {
+        let (status, _) = rui.try_to(method, &path, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    // "Not a transfer", this one only: the rule stays and leaves it alone.
+    let undo = format!("/api/transactions/{debit}/transfer");
+    let tried = alex
+        .preview(json!({ "change": "undo_transfer", "id": debit }))
+        .await;
+    assert_eq!(tried["after"]["month"]["cascade"]["income_minor"], 5_000);
+    assert_eq!(alex.flow(debit).await, "transfer");
+    alex.does(Method::DELETE, &undo, None).await;
+    assert_eq!(alex.flow(credit).await, "income");
+    assert_eq!(alex.rules().await[0]["transfers"], 0);
+    assert_eq!(alex.questions().await.len(), 0);
+
+    let other = alex.sent(main, 1, -7_000, None).await;
+    alex.sent(wallet, 1, 7_000, None).await;
+    alex.matched().await;
+    assert_eq!(alex.flow(other).await, "transfer");
+    // Changed, it says something else of all of them; removed, nothing.
+    alex.does(Method::PUT, &path, Some(rule(Value::Null, "Moved")))
+        .await;
+    assert_eq!(alex.flow(other).await, "expense");
+    alex.does(Method::DELETE, &path, None).await;
+    assert_eq!(alex.questions().await.len(), 1);
+    assert_eq!(alex.flow(other).await, "expense");
 }

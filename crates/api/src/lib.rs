@@ -19,6 +19,8 @@ pub mod open_banking;
 mod plan;
 pub mod rates;
 mod record;
+mod review;
+mod rules;
 pub mod sync;
 pub mod transfers;
 pub mod vault;
@@ -142,6 +144,8 @@ fn money(state: AppState) -> Router<AppState> {
         .merge(connections::routes())
         .merge(sync::routes())
         .merge(transfers::routes())
+        .merge(review::routes())
+        .merge(rules::routes())
         .route_layer(middleware::from_fn_with_state(
             state,
             auth::session::require_session,

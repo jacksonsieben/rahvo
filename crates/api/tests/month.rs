@@ -1057,10 +1057,10 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
         7
     );
     let transfers = view("transfers").await;
-    assert_eq!(transfers["cascade"]["income_minor"], 259_500);
+    assert_eq!(transfers["cascade"]["income_minor"], 263_500);
     assert_eq!(transfers["cascade"]["saving_minor"], 3_000);
-    assert_eq!(transfers["cascade"]["unplanned_minor"], 31_930);
-    assert_eq!(transfers["cascade"]["free_now_minor"], 224_570);
+    assert_eq!(transfers["cascade"]["unplanned_minor"], 51_930);
+    assert_eq!(transfers["cascade"]["free_now_minor"], 208_570);
     let tess = sign_in(&app, "transfers@example.com", "rahvo preview only").await;
     let mut matched: Vec<(String, String, u64)> = tess
         .get("/api/transactions")
@@ -1090,6 +1090,27 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
             row("To Everyday", "transfer", 90),
             row("To Everyday", "transfer", 100),
             row("To Jar", "saving", 100),
+        ]
+    );
+    // One question of each kind, the newest money first.
+    let asked = tess.get("/api/review").await;
+    let asked: Vec<(&str, bool)> = asked
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            let ambiguous = item["ambiguous"].as_bool().unwrap_or(false);
+            (item["question"].as_str().unwrap(), ambiguous)
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            ("pair", true),
+            ("pair", false),
+            ("own_account", false),
+            ("pair", false),
+            ("not_arrived", false),
         ]
     );
     // Alex's month is the same after matching.

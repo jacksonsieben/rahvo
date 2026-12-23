@@ -17,6 +17,10 @@ transaction_id: string | null, booked_on: string | null,
  */
 auto: boolean, 
 /**
+ * The rule that matched it.
+ */
+rule_id: string | null, 
+/**
  * It left for a synced account and hasn't shown up there yet.
  */
 in_transit: boolean, 

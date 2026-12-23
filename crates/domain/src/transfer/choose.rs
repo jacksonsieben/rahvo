@@ -6,29 +6,28 @@ use std::cmp::Reverse;
 use chrono::Days;
 
 use super::{
-    ACCEPT_PCT, Account, DAYS_AFTER, IN_TRANSIT_PCT, MARGIN_PCT, ONE_SIDED_PCT, Pool, Review,
-    SUGGEST_PCT, Sides, Transfer, Tx,
+    ACCEPT_PCT, Account, DAYS_AFTER, IN_TRANSIT_PCT, MARGIN_PCT, Matched, ONE_SIDED_PCT, Pool,
+    RULE_PCT, Review, SUGGEST_PCT, Sides, Transfer, Tx,
+    rule::Action,
     score::{Candidate, Scorer, Side},
     words::iban,
 };
 
+/// How long money may take to arrive.
+const WINDOW: Days = Days::new(DAYS_AFTER.unsigned_abs());
+
 impl Pool {
-    /// The transfers among these transactions, the ones to ask about included.
-    pub fn transfers(&self) -> Vec<Transfer> {
+    /// The transfers among these transactions, and what to ask about them.
+    pub fn matched(&self) -> Matched {
         let scorer = Scorer::new(self);
         let sides = &scorer.sides;
+        let mut taken = vec![false; sides.len()];
+        let mut found = self.by_rules(&scorer, &mut taken);
+
         let mut candidates = scorer.candidates();
-        candidates.retain(|c| c.confidence_pct >= SUGGEST_PCT);
-        candidates.sort_by_key(|c| {
-            let (debit, credit) = (sides[c.debit].tx, sides[c.credit].tx);
-            (
-                Reverse(c.confidence_pct),
-                c.apart,
-                debit.booked_on,
-                (debit.seen_at, debit.id),
-                (credit.seen_at, credit.id),
-            )
-        });
+        candidates
+            .retain(|c| c.confidence_pct >= SUGGEST_PCT && !taken[c.debit] && !taken[c.credit]);
+        surest_first(&mut candidates, sides);
 
         // Each transaction's candidates, to look for rivals.
         let mut of_side: Vec<Vec<usize>> = vec![Vec::new(); sides.len()];
@@ -37,8 +36,7 @@ impl Pool {
             of_side[candidate.credit].push(index);
         }
 
-        let mut taken = vec![false; sides.len()];
-        let mut found = Vec::new();
+        let mut unsettled = Vec::new();
         for (index, candidate) in candidates.iter().enumerate() {
             if taken[candidate.debit] || taken[candidate.credit] {
                 continue;
@@ -50,18 +48,104 @@ impl Pool {
                 .chain(&of_side[candidate.credit])
                 .filter(|other| **other != index)
                 .map(|other| &candidates[*other]);
+            let review = review(sides, candidate, rivals);
+            if let Some(why) = review {
+                unsettled.push((*candidate, why));
+            }
             found.push(Transfer {
                 sides: Sides::Pair {
                     debit: sides[candidate.debit].tx.id,
                     credit: sides[candidate.credit].tx.id,
                 },
                 confidence_pct: candidate.confidence_pct,
-                review: review(sides, candidate, rivals),
+                review,
+                rule: None,
             });
         }
 
-        let alone = sides.iter().zip(&taken).filter(|(_, taken)| !**taken);
-        found.extend(alone.filter_map(|(side, _)| self.one_sided(&scorer, side)));
+        for (side, taken) in sides.iter().zip(&mut taken) {
+            if !*taken && let Some(transfer) = self.one_sided(&scorer, side) {
+                *taken = true;
+                found.push(transfer);
+            }
+        }
+        let questions = self.questions(&scorer, &candidates, &unsettled, &found, &taken);
+        Matched {
+            transfers: found,
+            questions,
+        }
+    }
+
+    /// What the rules say, in their order. What they decide about is `taken`.
+    fn by_rules(&self, scorer: &Scorer<'_>, taken: &mut [bool]) -> Vec<Transfer> {
+        let sides = &scorer.sides;
+        let mut found = Vec::new();
+        for rule in &self.rules {
+            let debits: Vec<usize> = (0..sides.len())
+                .filter(|&at| {
+                    let tx = sides[at].tx;
+                    !taken[at]
+                        && tx.amount_minor < 0
+                        && tx.account == rule.account
+                        && rule.payee.fits(tx)
+                })
+                .collect();
+            let to = match rule.action {
+                Action::NeverTransfer => {
+                    debits.into_iter().for_each(|at| taken[at] = true);
+                    continue;
+                }
+                Action::TransferTo(to) => to,
+            };
+            let Some(account) = self.accounts.iter().find(|account| account.id == to) else {
+                continue;
+            };
+            // "Not this one": the rule leaves it alone.
+            let debits: Vec<usize> = debits
+                .into_iter()
+                .filter(|&at| {
+                    let tx = sides[at].tx;
+                    tx.account != to && !scorer.is_apart_from(tx.id, to)
+                })
+                .collect();
+            let credits: Vec<usize> = (0..sides.len())
+                .filter(|&at| {
+                    !taken[at] && sides[at].tx.account == to && sides[at].tx.amount_minor > 0
+                })
+                .collect();
+            let mut pairs: Vec<Candidate> = debits
+                .iter()
+                .flat_map(|&debit| credits.iter().map(move |&credit| (debit, credit)))
+                .filter_map(|(debit, credit)| scorer.score(debit, credit))
+                .collect();
+            surest_first(&mut pairs, sides);
+            for pair in pairs {
+                if taken[pair.debit] || taken[pair.credit] {
+                    continue;
+                }
+                taken[pair.debit] = true;
+                taken[pair.credit] = true;
+                found.push(Transfer {
+                    sides: Sides::Pair {
+                        debit: sides[pair.debit].tx.id,
+                        credit: sides[pair.credit].tx.id,
+                    },
+                    confidence_pct: RULE_PCT,
+                    review: None,
+                    rule: Some(rule.id),
+                });
+            }
+            for debit in debits {
+                if !taken[debit] {
+                    taken[debit] = true;
+                    found.push(Transfer {
+                        confidence_pct: RULE_PCT,
+                        rule: Some(rule.id),
+                        ..self.sent(sides[debit].tx, account)
+                    });
+                }
+            }
+        }
         found
     }
 
@@ -79,21 +163,31 @@ impl Pool {
         if scorer.is_apart_from(tx.id, account.id) {
             return None;
         }
-        let window = Days::new(DAYS_AFTER.unsigned_abs());
-        if tx.amount_minor > 0 {
-            // A synced account would have shown the debit.
-            let unseen = !shows(account, tx.booked_on - window);
-            return unseen.then_some(Transfer {
-                sides: Sides::From {
-                    credit: tx.id,
-                    account: account.id,
-                },
-                confidence_pct: ONE_SIDED_PCT,
-                review: None,
-            });
+        if tx.amount_minor < 0 {
+            return Some(self.sent(tx, account));
         }
+        // A synced account would have shown the debit.
+        let unseen = !shows(account, tx.booked_on - WINDOW);
+        unseen.then_some(Transfer {
+            sides: Sides::From {
+                credit: tx.id,
+                account: account.id,
+            },
+            confidence_pct: ONE_SIDED_PCT,
+            review: None,
+            rule: None,
+        })
+    }
+
+    /// Money that left for an account and wasn't seen there.
+    fn sent(&self, tx: &Tx, account: &Account) -> Transfer {
         let expected = shows(account, tx.booked_on);
-        Some(Transfer {
+        let waited = self
+            .waits
+            .get(&tx.id)
+            .is_none_or(|until| self.today > *until);
+        let late = expected && waited && self.today > tx.booked_on + WINDOW;
+        Transfer {
             sides: Sides::To {
                 debit: tx.id,
                 account: account.id,
@@ -103,9 +197,25 @@ impl Pool {
             } else {
                 ONE_SIDED_PCT
             },
-            review: (expected && self.today > tx.booked_on + window).then_some(Review::NotArrived),
-        })
+            review: late.then_some(Review::NotArrived),
+            rule: None,
+        }
     }
+}
+
+/// The surest pair first; between two as sure, the closest in time, then the
+/// order they came in. The same data always gives the same order.
+fn surest_first(candidates: &mut [Candidate], sides: &[Side<'_>]) {
+    candidates.sort_by_key(|c| {
+        let (debit, credit) = (sides[c.debit].tx, sides[c.credit].tx);
+        (
+            Reverse(c.confidence_pct),
+            c.apart,
+            debit.booked_on,
+            (debit.seen_at, debit.id),
+            (credit.seen_at, credit.id),
+        )
+    });
 }
 
 /// Whether what moved on that day is seen on the account.
@@ -131,7 +241,7 @@ fn review<'a>(
 }
 
 /// Two pairs so alike that choosing one or the other changes no figure.
-fn are_twins(sides: &[Side<'_>], one: &Candidate, other: &Candidate) -> bool {
+pub(super) fn are_twins(sides: &[Side<'_>], one: &Candidate, other: &Candidate) -> bool {
     one.confidence_pct == other.confidence_pct
         && alike(sides[one.debit].tx, sides[other.debit].tx)
         && alike(sides[one.credit].tx, sides[other.credit].tx)

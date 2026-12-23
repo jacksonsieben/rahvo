@@ -820,6 +820,7 @@ async fn merge(
         }
         None => None,
     };
+    crate::rules::move_account(&mut tx, user.id, synced.id, manual.id).await?;
     sqlx::query("DELETE FROM accounts WHERE user_id = $1 AND id = $2")
         .bind(user.id)
         .bind(synced.id)

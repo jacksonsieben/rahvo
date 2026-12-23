@@ -6,27 +6,27 @@ use uuid::Uuid;
 
 use super::{Account, Conversion, Pool, Rejection, Review, Sides, Transfer, Tx, rates::Rate};
 
-const BPI: u128 = 1;
-const ACTIVO: u128 = 2;
-const WISE_EUR: u128 = 3;
-const WISE_BRL: u128 = 4;
-const JAR: u128 = 5;
-const CAIXA_BR: u128 = 6;
+pub(super) const BPI: u128 = 1;
+pub(super) const ACTIVO: u128 = 2;
+pub(super) const WISE_EUR: u128 = 3;
+pub(super) const WISE_BRL: u128 = 4;
+pub(super) const JAR: u128 = 5;
+pub(super) const CAIXA_BR: u128 = 6;
 
-const BPI_IBAN: &str = "PT50 0000 0001";
-const ACTIVO_IBAN: &str = "PT50 0000 0002";
-const FRIEND_IBAN: &str = "PT50 0000 9999";
-const CAIXA_IBAN: &str = "BR00 0000 7777";
+pub(super) const BPI_IBAN: &str = "PT50 0000 0001";
+pub(super) const ACTIVO_IBAN: &str = "PT50 0000 0002";
+pub(super) const FRIEND_IBAN: &str = "PT50 0000 9999";
+pub(super) const CAIXA_IBAN: &str = "BR00 0000 7777";
 
-fn id(n: u128) -> Uuid {
+pub(super) fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
 }
 
-fn d(day: &str) -> NaiveDate {
+pub(super) fn d(day: &str) -> NaiveDate {
     day.parse().unwrap()
 }
 
-fn account(n: u128, currency: &str, iban: Option<&str>, synced: bool) -> Account {
+pub(super) fn account(n: u128, currency: &str, iban: Option<&str>, synced: bool) -> Account {
     Account {
         id: id(n),
         currency: currency.to_owned(),
@@ -36,7 +36,7 @@ fn account(n: u128, currency: &str, iban: Option<&str>, synced: bool) -> Account
 }
 
 /// The spec's accounts, on 10 December, without a transaction.
-fn pool() -> Pool {
+pub(super) fn pool() -> Pool {
     Pool {
         accounts: vec![
             account(BPI, "EUR", Some(BPI_IBAN), true),
@@ -53,7 +53,7 @@ fn pool() -> Pool {
 }
 
 /// Transaction `n`; the bank reported them in this order.
-fn tx(n: u32, account: u128, on: &str, amount_minor: i64) -> Tx {
+pub(super) fn tx(n: u32, account: u128, on: &str, amount_minor: i64) -> Tx {
     Tx {
         id: id(100 + u128::from(n)),
         account: id(account),
@@ -69,21 +69,26 @@ fn tx(n: u32, account: u128, on: &str, amount_minor: i64) -> Tx {
     }
 }
 
-fn with_iban(tx: Tx, iban: &str) -> Tx {
+pub(super) fn with_iban(tx: Tx, iban: &str) -> Tx {
     Tx {
         counterparty_iban: Some(iban.to_owned()),
         ..tx
     }
 }
 
-fn named(tx: Tx, name: &str) -> Tx {
+pub(super) fn named(tx: Tx, name: &str) -> Tx {
     Tx {
         counterparty_name: Some(name.to_owned()),
         ..tx
     }
 }
 
-fn pair(debit: u128, credit: u128, confidence_pct: u32, review: Option<Review>) -> Transfer {
+pub(super) fn pair(
+    debit: u128,
+    credit: u128,
+    confidence_pct: u32,
+    review: Option<Review>,
+) -> Transfer {
     Transfer {
         sides: Sides::Pair {
             debit: id(100 + debit),
@@ -91,10 +96,16 @@ fn pair(debit: u128, credit: u128, confidence_pct: u32, review: Option<Review>) 
         },
         confidence_pct,
         review,
+        rule: None,
     }
 }
 
-fn to(debit: u128, account: u128, confidence_pct: u32, review: Option<Review>) -> Transfer {
+pub(super) fn to(
+    debit: u128,
+    account: u128,
+    confidence_pct: u32,
+    review: Option<Review>,
+) -> Transfer {
     Transfer {
         sides: Sides::To {
             debit: id(100 + debit),
@@ -102,6 +113,7 @@ fn to(debit: u128, account: u128, confidence_pct: u32, review: Option<Review>) -
         },
         confidence_pct,
         review,
+        rule: None,
     }
 }
 
@@ -113,16 +125,17 @@ fn from(credit: u128, account: u128) -> Transfer {
         },
         confidence_pct: 95,
         review: None,
+        rule: None,
     }
 }
 
 /// What is found, which must not depend on the order the data came in.
 fn found(pool: &Pool) -> Vec<Transfer> {
-    let found = pool.transfers();
+    let found = pool.matched().transfers;
     let mut turned = pool.clone();
     turned.txs.reverse();
     turned.accounts.reverse();
-    let mut again = turned.transfers();
+    let mut again = turned.matched().transfers;
     let key = |t: &Transfer| format!("{t:?}");
     let mut sorted = found.clone();
     sorted.sort_by_key(key);
@@ -489,7 +502,7 @@ fn a_transaction_is_in_one_transfer_at_most() {
         pool.txs.push(tx(2 * n + 1, JAR, &on, 5_000));
     }
     let mut seen = std::collections::HashSet::new();
-    for transfer in pool.transfers() {
+    for transfer in pool.matched().transfers {
         let Sides::Pair { debit, credit } = transfer.sides else {
             panic!("no IBAN here")
         };
