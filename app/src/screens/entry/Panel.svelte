@@ -17,6 +17,7 @@
   import TransactionDetail from './TransactionDetail.svelte';
   import TransactionForm from './TransactionForm.svelte';
   import TransactionIgnore from './TransactionIgnore.svelte';
+  import TransactionRefund from './TransactionRefund.svelte';
 
   let {
     api,
@@ -67,6 +68,8 @@
     <TransactionDelete {api} {desk} tx={desk.transaction} />
   {:else if mode === 'ignore-tx' && desk.transaction}
     <TransactionIgnore {api} {desk} tx={desk.transaction} />
+  {:else if mode === 'refund-tx' && desk.transaction}
+    <TransactionRefund {desk} tx={desk.transaction} />
   {:else if mode === 'new-item' || mode === 'edit-item'}
     <ItemForm {api} {desk} />
   {:else if mode === 'delete-item' && desk.planItem}

@@ -9,7 +9,7 @@
   import { weekDay } from '../../lib/dates';
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { nameOf } from '../../lib/entry/draft';
-  import { historyLines, whatFor } from '../../lib/entry/text';
+  import { historyLines, isRefund, whatFor } from '../../lib/entry/text';
   import { t } from '../../lib/i18n/index.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Actions from './Actions.svelte';
@@ -47,12 +47,32 @@
   const over = $derived(
     t(tx.deleted ? 'entry.deleted_title' : tx.manual ? 'transactions.by_hand' : 'entry.from_bank'),
   );
+  // A credit that counts can be the salary, or money back on something.
+  const credit = $derived(
+    !tx.deleted &&
+      !tx.main_income &&
+      tx.amount_minor > 0 &&
+      (tx.flow === 'income' || tx.flow === 'expense'),
+  );
+  const refund = $derived(isRefund(tx, desk.items));
   const fields = $derived([
     [t('entry.date'), weekDay(tx.booked_on)],
     [t('entry.account'), desk.accountOf(tx.account_id)?.name ?? ''],
     [t('entry.plan'), whatFor(tx, desk.items, desk.start)],
   ]);
 </script>
+
+{#snippet salary()}
+  <button class="btn btn--secondary" type="button" onclick={() => desk.confirmSalary()}>
+    {t('entry.is_salary')}
+  </button>
+{/snippet}
+
+{#snippet ignore()}
+  <button class="btn btn--secondary" type="button" onclick={() => desk.show('ignore-tx', tx.id)}>
+    {t(tx.flow === 'ignored' ? 'entry.count_again' : 'entry.ignore')}
+  </button>
+{/snippet}
 
 <div class="en-form">
   <Head {desk} {over} title={nameOf(tx) || '—'} />
@@ -88,6 +108,7 @@
           {t('entry.restore')}
         </button>
       {:else}
+        {#if credit && !refund}{@render salary()}{/if}
         <div class="en-acts__row">
           <button
             class="btn btn--secondary"
@@ -115,13 +136,35 @@
       <div class="en-pad"></div>
     {:else}
       <Actions {desk}>
-        <button
-          class="btn btn--secondary"
-          type="button"
-          onclick={() => desk.show('ignore-tx', tx.id)}
-        >
-          {t(tx.flow === 'ignored' ? 'entry.count_again' : 'entry.ignore')}
-        </button>
+        {#if credit && refund}
+          <div class="en-acts__row">
+            <button class="btn btn--secondary" type="button" onclick={() => desk.markIncome()}>
+              {t('entry.is_income')}
+            </button>
+            <button
+              class="btn btn--secondary"
+              type="button"
+              onclick={() => desk.show('refund-tx', tx.id)}
+            >
+              {t('entry.refund_other')}
+            </button>
+          </div>
+          {@render ignore()}
+        {:else if credit}
+          {@render salary()}
+          <div class="en-acts__row">
+            <button
+              class="btn btn--secondary"
+              type="button"
+              onclick={() => desk.show('refund-tx', tx.id)}
+            >
+              {t('entry.is_refund')}
+            </button>
+            {@render ignore()}
+          </div>
+        {:else}
+          {@render ignore()}
+        {/if}
       </Actions>
     {/if}
   {/if}
