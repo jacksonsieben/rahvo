@@ -21,12 +21,12 @@ worth**, not investment performance. It reads; it never places an order.
   record, apart, not as transactions.
 - **Deposits are savings, withdrawals are transfers back** (spec 03). A
   deposit fills saving plan items like a Wise Jar does.
-- **Dividends and interest are income on the investment account.** Whether
-  they count in the cascade is an open decision (assumed: not while they stay
-  in the broker).
+- **Dividends and interest are income on the investment account.** They do
+  not count in the cascade, but they count in the account's **growth** and in
+  **net worth**.
 - **Market value is reported, not derived**: Trading 212's own figures,
-  stored as snapshots in the record, in the account's currency. Refreshed
-  hourly (assumed).
+  stored as snapshots in the record, in the account's currency. Refreshed with
+  each history sync (4 a day) and when the app opens the account.
 
 ## The Trading 212 public API
 
@@ -72,7 +72,7 @@ History endpoints page with `limit` (max 50) and `cursor`, following
 
 Not used: order placement, pies (marked deprecated), and the CSV exports
 (`POST /equity/history/exports`), which cover the same data in a slower,
-asynchronous form. See open decision 8 for the exports as a fallback.
+asynchronous form. Decision 8: the exports are not used.
 
 ## Connecting
 
@@ -84,11 +84,25 @@ asynchronous form. See open decision 8 for the exports as a fallback.
    403 names the missing permission ("this key cannot read dividends: enable
    History → Dividends"). Nothing is stored until every check passes.
 3. **Create.** A connection (`provider: trading212`, `institution: Trading
-   212`, `status: active`, `consent_expires_at` null: keys do not expire on a
-   schedule, see open decision 9) and one account: kind `investment`,
-   `currency` = the summary's `currency`, `provider_account_id` = the
-   summary's `id`, `tracked: true`, no IBAN.
+   212`, `status: active`, `consent_expires_at` as in [Key expiry](#key-expiry))
+   and one account: kind `investment`, `currency` = the summary's `currency`,
+   `provider_account_id` = the summary's `id`, `tracked: true`, no IBAN.
 4. **First sync** runs at once.
+
+### Key expiry
+
+Decided (decision 9). Rahvo tries to learn when the key ends from what
+Trading 212 gives with it: an expiry field or header in the responses to the
+key check and to each sync, or an expiry carried in the key itself. The
+implementation checks which, if any, the API offers.
+
+- **Found:** it becomes the connection's `consent_expires_at`, and the
+  connection goes through `expiring` with the same warnings as a bank consent
+  (spec 02: banner, notifications at 14, 3 and 1 days and on the day).
+  Replacing the key renews it.
+- **Not found:** `consent_expires_at` stays null and no warning is shown. A
+  401 ends the connection ([Errors](#errors-and-limits)) and asks for a new
+  key.
 
 Replacing a key (the user revoked the old one, or wants other permissions) is
 the same form, started from the connection; the account stays the same if the
@@ -144,7 +158,7 @@ holdings:
   others with their `type`; they change quantities, not cash.
 
 Taxes and fees inside a fill (stamp duty, the FX fee) are part of its net
-value. They are not separate expenses: see open decision 5.
+value. They are not separate expenses (decision 5).
 
 ### Snapshots: what it is worth
 
@@ -164,9 +178,9 @@ reports, like a bank balance, so it is stored as one (principle 1). What is
 derived from it, as everywhere else, is computed at read time: the account's
 value on a date is the last snapshot at or before it.
 
-Hourly snapshots of every position add up (24 a day × positions). Snapshots
-older than 90 days are thinned to one a day, the last of the day; see open
-decision 7.
+Every refresh is kept for 90 days (about 4 a day, plus one each time the app
+opens the account); older snapshots are thinned to one a day, the last of the
+day (decision 7).
 
 ## Sync
 
@@ -175,7 +189,7 @@ decision 7.
 | Job | Calls | Default frequency |
 |---|---|---|
 | **History** | transactions, dividends, orders, each paged | 4 times a day, like the banks (spec 02), plus "Sync now" |
-| **Value** | summary, positions | Every hour, plus when the app opens the account or the investments screen (at most once a minute) |
+| **Value** | summary, positions | With each history sync (4 times a day), plus when the app opens the account or the investments screen (at most once a minute). Decided (decision 4) |
 
 There is no PSD2 allowance to protect here: the only limits are the API's
 rate limits, which one person's account stays far below. A hosted instance
@@ -229,10 +243,10 @@ The **flow** follows spec 01: a transfer **into** an `investment` account is
 `saving`. A deposit therefore fills a saving plan item ("Invest 300") and
 counts on the cascade's Saving line once, on the bank side's booked date.
 
-A **withdrawal** is a transfer **out of** an investment account. Spec 01 and 04
-do not say how it counts; see open decision 2. The assumed default: it is a
-`transfer` and counts nowhere, so money taken out of savings does not raise
-**Free now** on its own (the user plans for it, or skips the saving item).
+A **withdrawal** is a transfer **out of** an investment account. Decided
+(decision 2): it is a `transfer` and counts nowhere, so money taken out of
+savings does not raise **Free now** on its own (the user plans for it, or
+skips the saving item).
 
 ## The month
 
@@ -242,25 +256,24 @@ What reaches the cascade ([04](04-month.md)) from an investment account:
 |---|---|
 | Deposit (paired) | Saving line, on the bank side's date. Fills saving items |
 | Deposit not yet paired | The bank side is an expense until the queue answers (the honest state, spec 03, with the queue badge); the Trading 212 side counts nowhere, by the rule below |
-| Withdrawal (paired) | Nowhere (assumed; open decision 2) |
-| Dividends, interest | Nowhere while they stay in the broker (assumed; open decision 3) |
-| Fees on the account | Nowhere (assumed; open decision 5) |
+| Withdrawal (paired) | Nowhere (decision 2) |
+| Dividends, interest | Nowhere; they count in the account's growth and in net worth (decision 3, [below](#growth-and-net-worth)) |
+| Fees on the account | Nowhere; they reduce growth (decision 5) |
 | Buys, sells, value changes | Never: they are not transactions |
 
-In short, with the defaults assumed here, **the cascade sees an investment
+In short, **the cascade sees an investment
 account only through the money you move in.** Everything that happens inside
 it shows on the account and on the investments screen.
 
 To make that hold without a special case in the month, investment accounts
 get a rule in the domain: income and expenses booked **on an account of kind
 `investment`** do not enter Income received, Unplanned or Overrun. Transfers
-to and from it follow spec 03 as usual. (If open decision 3 or 5 goes the
-other way, this rule narrows accordingly.)
+to and from it follow spec 03 as usual.
 
 `tracked` keeps its meaning: an untracked investment account is still synced
 and still matched as a transfer side (spec 02), but its deposits do not fill
 the Saving line. Spec 03 lists only tracked accounts as candidates; that
-contradicts spec 02 and is fixed in spec 03 with this one (open decision 10).
+contradicts spec 02 and is fixed in spec 03 with this one (decision 10).
 
 ### Currency
 
@@ -278,12 +291,46 @@ contradicts spec 02 and is fixed in spec 03 with this one (open decision 10).
   transactions (cash movements); the reconciliation check.
 - **Holdings**: the positions of the latest snapshot: name, quantity, value,
   and cost, in the account currency, each opening its fills.
-- **Money in, money out**: net deposits (deposits − withdrawals, derived from
-  the transactions), next to the value now. That is "what the money moved and
-  what it is worth"; whether to show Trading 212's profit and loss as well is
-  open decision 6.
-- **Value over time**: a line from the daily snapshots. Nothing is
+- **Money in, money out, growth**: net deposits, the value now, and the
+  growth between them ([below](#growth-and-net-worth)). Whether to show
+  Trading 212's own profit and loss as well is open decision 6.
+- **Value over time**: a line from the daily snapshots, with net deposits
+  under it, so the gap between the two lines is the growth. Nothing is
   interpolated before the history start or across a gap.
+
+### Growth and net worth
+
+Decided (decision 3): dividends and interest stay out of the cascade but
+count in what the account has grown and in net worth. Both are derived at read
+time, from transactions and snapshots; nothing is stored.
+
+**Growth** of an investment account, from its history start to a date:
+
+```
+  Value on the date                    12 400     last snapshot (total)
+− Net deposits                        −11 000     deposits − withdrawals (incl. Invest ↔ ISA)
+= Growth                                1 400
+    of which dividends and interest      +180     income on the account
+    of which fees                         −12     FEE items on the account
+    of which price and currency        +1 232     the rest
+```
+
+- Every line opens its transactions or snapshots (VISION: every number
+  explains itself).
+- A dividend that is then withdrawn still counts in growth: the withdrawal
+  lowers net deposits by the same amount.
+- Growth over a period (a month, a year) is growth at its end minus growth
+  at its start. Before the history start there is nothing to compute.
+- It is a difference of two facts, not a return: no percentage, no
+  annualised rate, no time weighting (VISION's scope). See new open decision
+  B for the split.
+
+**Net worth** is the sum of every account's balance on a date: the derived
+balance of bank accounts (spec 02), the declared balance of accounts kept by
+hand, and the last `total` snapshot of investment accounts. Dividends and
+interest are in it because they are in the investment account's value. Where
+it is shown and which accounts and currencies it includes are new open
+decision A.
 
 ## Credentials on a self-hosted instance
 
@@ -326,10 +373,12 @@ When this spec is approved, these follow:
 
 - **01:** `investment_fill` and `position_snapshot` in the record layer;
   `balance_snapshot` gains the types `cash`, `investments`, `total`; the
-  investment-account rule in the month; how a withdrawal counts (open
-  decision 2).
-- **03:** untracked accounts as candidates (open decision 10); no new signal.
+  investment-account rule in the month; a withdrawal from an investment
+  account is a plain `transfer` (decision 2).
+- **03:** untracked accounts as candidates (decision 10); no new signal.
 - **04:** the cascade table gains the investment rows above.
+- **06** (analytics, to write): growth and net worth as defined here, unless
+  open decision A puts net worth there.
 - `vault.rs`: `connections.credentials_sealed` in `SEALED_COLUMNS`.
 
 ## Open decisions
@@ -337,48 +386,46 @@ When this spec is approved, these follow:
 For the operator to choose. Each has the default this spec assumes in bold;
 the spec changes if another is chosen.
 
-1. **Where the key lives.** **Per connection, in Postgres, sealed** (as
-   above) — or given to the server by the operator as a file, like the Enable
-   Banking key: simpler for one person, but one key per instance and no way
-   for a second user to connect their own account.
-2. **How a withdrawal counts in the month.** **A plain transfer, counted
-   nowhere**: taking money out of savings does not raise Free now; the user
-   plans for it. — or **negative saving**: it reduces the period's Saving line
-   (shown as "Taken from savings"), so a deposit and a withdrawal in the same
-   period cancel out — or **asked per withdrawal** ("Is this for spending this
-   month?").
-3. **Dividends and interest in the cascade.** **Not counted while they stay in
-   the broker** (they are reinvested or kept invested; they reach the month
-   when withdrawn, under decision 2) — or counted as income in the period they
-   are paid, raising Free now.
-4. **Value refresh frequency.** **Every hour, plus on opening the account** —
-   or only with the history sync (4 a day), or every 15 minutes during market
-   hours.
-5. **Fees.** **Account fees (`FEE`) and fill taxes stay inside the account,
-   out of the cascade** — or `FEE` items count as expenses in the month (fill
-   taxes stay inside the fill in both cases).
-6. **Profit and loss.** **Not shown**: value, cost of holdings and net deposits
-   only, as VISION's scope says — or show Trading 212's own
-   `unrealizedProfitLoss` / `realizedProfitLoss`, labelled as reported by
-   Trading 212, with no figure computed by Rahvo.
-7. **Snapshot retention.** **Hourly for 90 days, then one a day** — or one a
-   day from the start (smaller, but the "as of" value is only the last hourly
-   refresh, not kept) — or keep everything.
-8. **CSV exports as a fallback.** **Not used**: the history endpoints are
-   enough — or use `POST /equity/history/exports` for the first sync of long
-   histories, at the cost of a second parser for a format the API does not
-   document.
-9. **Key expiry.** **No expiry assumed** (`consent_expires_at` null; a 401
-   ends the connection) — or ask the user for the key's expiry date, if
-   Trading 212 lets keys expire, and warn before it as spec 02 does for
-   consents.
-10. **Untracked accounts in transfer matching.** **Candidates, as spec 02
-    says**: an untracked account is still a transfer side; spec 03 is
-    corrected — or keep spec 03's rule, so moving money to an untracked
-    investment account is an expense.
-11. **Demo environment.** **Offered on the connect screen**, so a user can try
-    the flow with a paper account — or hidden behind a server setting, for
-    development only.
-12. **Holdings detail.** **Positions and fills per account** — or only the
-    account's total value (no `position_snapshot`, no fills), the smallest
-    version that still answers "what is it worth".
+- **6. Trading 212's profit and loss.** **Not shown**: Rahvo shows value, net
+  deposits and growth, all from the movements and the reported value — or
+  also show Trading 212's own figures, per holding and for the account:
+  `unrealizedProfitLoss` (value minus cost of what is still held) and
+  `realizedProfitLoss` (gain or loss on what was sold), labelled "as reported
+  by Trading 212". They answer another question than growth: they leave out
+  dividends, interest, fees and cash, and they measure against the purchase
+  price, not against the money you moved in, so the two numbers differ.
+- **A. Net worth: where and what.** **On the accounts screen, as one figure
+  with its line over time, summing every account, tracked or not, in the
+  main income's currency; accounts in other currencies converted at the ECB
+  rate of the day (spec 03, open decision 7) and left out, with a note, while
+  there is no rate** — or only tracked accounts — or wait for spec 06
+  (analytics) and show only each investment account's growth until then.
+- **B. Splitting growth.** **Total growth, split into dividends and
+  interest, fees, and price and currency (the rest)** — or the total only —
+  or also split price from currency, using `walletImpact.fxImpact` per
+  holding (only for holdings still open: Trading 212 gives no currency effect
+  for what was sold).
+
+### Decided
+
+1. **Where the key lives — decided:** per connection, in Postgres, sealed
+   ([Credentials](#credentials-on-a-self-hosted-instance)).
+2. **How a withdrawal counts in the month — decided:** a plain transfer,
+   counted nowhere. Taking money out of savings does not raise Free now.
+3. **Dividends and interest — decided:** not in the cascade; they count in
+   the account's growth and in net worth
+   ([Growth and net worth](#growth-and-net-worth)).
+4. **Value refresh — decided:** with each history sync (4 a day) and when
+   the app opens the account (at most once a minute).
+5. **Fees — decided:** account fees (`FEE`) and fill taxes stay inside the
+   account, out of the cascade; they reduce growth.
+7. **Snapshot retention — decided:** every refresh for 90 days, then one a
+   day.
+8. **CSV exports — decided:** not used; the history endpoints are enough.
+9. **Key expiry — decided:** taken from what Trading 212 gives with the key
+   when it gives one, with spec 02's warnings; otherwise none, and a 401 ends
+   the connection ([Key expiry](#key-expiry)).
+10. **Untracked accounts in transfer matching — decided:** candidates, as
+    spec 02 says; spec 03 is corrected.
+11. **Demo environment — decided:** offered on the connect screen.
+12. **Holdings detail — decided:** positions and fills per account.
