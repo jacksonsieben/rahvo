@@ -422,7 +422,7 @@ describe('transactions by hand', () => {
   });
 
   it('a transfer says where the money went, and that Rahvo matched it', async () => {
-    const matched = { auto: true, in_transit: false, confidence_pct: 100 };
+    const matched = { auto: true, in_transit: false, confidence_pct: 100, rule_id: null };
     const bank = { account_id: 'bank', manual: false, booked_on: '2026-12-15' };
     const [out, back, saved] = [
       { ...matched, account_id: 'cash', transaction_id: 'in', booked_on: '2026-12-16' },

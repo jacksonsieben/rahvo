@@ -114,6 +114,9 @@ function server(
         return me ? Response.json(connections) : error(401, 'unauthorized');
       case 'GET /api/transactions':
       case 'GET /api/plan-items':
+      case 'GET /api/review':
+      case 'GET /api/rules':
+      case 'GET /api/transfers/rejected':
         return me ? Response.json([]) : error(401, 'unauthorized');
       case 'GET /api/open-banking':
         return me

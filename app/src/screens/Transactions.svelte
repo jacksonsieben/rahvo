@@ -21,7 +21,16 @@
 
   let { api, desk, onRetry }: { api: Api; desk: Desk; onRetry: () => void } = $props();
 
-  const MODES: Mode[] = ['new-tx', 'edit-tx', 'tx', 'delete-tx', 'ignore-tx', 'refund-tx'];
+  const MODES: Mode[] = [
+    'new-tx',
+    'edit-tx',
+    'tx',
+    'delete-tx',
+    'ignore-tx',
+    'refund-tx',
+    'undo-transfer',
+    'edit-rule',
+  ];
 
   let query = $state('');
   let showDeleted = $state(false);

@@ -2,22 +2,32 @@
 //! ([spec 03](../../../../docs/spec/03-transfers.md)): which debit goes with
 //! which credit, how sure that is, and whether it counts without asking.
 //!
-//! [`Pool::transfers`] always looks at the whole history, so its result depends
+//! [`Pool::matched`] always looks at the whole history, so its result depends
 //! on the data and never on the order in which it arrived. The caller brings the
 //! transactions and stores what comes out.
 
 mod choose;
 #[cfg(test)]
 mod examples;
+mod question;
 pub mod rates;
+pub mod rule;
+#[cfg(test)]
+mod rule_tests;
 mod score;
 mod words;
+
+use std::collections::HashMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use uuid::Uuid;
 
 use crate::{annotation::AnnotationSource, flow::Flow, month::plan::PlanItemType};
 use rates::{Rate, Rates};
+use rule::Rule;
+
+pub use question::{Choice, Question};
+pub use score::Signals;
 
 /// Stored with each transfer found. Raise it with any change to what is found:
 /// everybody's transfers are then worked out again.
@@ -41,6 +51,8 @@ pub const TOLERANCE_PCT: i128 = 3;
 pub const IN_TRANSIT_PCT: u32 = 90;
 /// Money to or from an account whose own side is never seen.
 pub const ONE_SIDED_PCT: u32 = 95;
+/// What a rule says.
+pub const RULE_PCT: u32 = 100;
 
 /// One of the person's accounts, whether it is synced or not.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,6 +117,13 @@ pub struct Pool {
     /// How banks may write the person's name.
     pub own_names: Vec<String>,
     pub rejections: Vec<Rejection>,
+    /// In the person's order: the first that fits a transaction decides.
+    pub rules: Vec<Rule>,
+    /// "Wait longer": until which day not to ask about money that left with this
+    /// transaction and hasn't arrived.
+    pub waits: HashMap<Uuid, NaiveDate>,
+    /// IBANs in the person's name that they said are not theirs.
+    pub declined_ibans: Vec<String>,
     /// Only needed when the accounts hold more than one currency.
     pub rates: Rates,
     pub today: NaiveDate,
@@ -164,6 +183,17 @@ pub struct Transfer {
     pub confidence_pct: u32,
     /// `None`: it counts, without asking.
     pub review: Option<Review>,
+    /// The rule that says so.
+    pub rule: Option<Uuid>,
+}
+
+/// What comes out of a [`Pool`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Matched {
+    /// The ones to ask about included.
+    pub transfers: Vec<Transfer>,
+    /// What to ask, the newest money first.
+    pub questions: Vec<Question>,
 }
 
 /// Whether a transaction may be matched at all, from what was said about it. One

@@ -10,7 +10,7 @@ use crate::{
     ApiError, AppState,
     auth::CurrentUser,
     json::{JsonBody, QueryParams},
-    plan, record,
+    plan, record, review, transfers,
 };
 
 pub(super) async fn preview(
@@ -47,6 +47,12 @@ pub(super) async fn preview(
         }
         api::Change::UnskipPlanItem { id, day } => {
             plan::unskip_in(&mut db, user.id, id, today, day).await?;
+        }
+        api::Change::AnswerReview { answer } => {
+            review::answer_in(&mut db, user.id, answer).await?;
+        }
+        api::Change::UndoTransfer { id } => {
+            transfers::undo_in(&mut db, user.id, id).await?;
         }
     }
     let after = view::view(&load(&mut db, user.id, today, None).await?, None)?;

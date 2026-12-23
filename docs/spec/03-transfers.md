@@ -354,7 +354,7 @@ from "rejected pairs" brings back the auto-accepted pair on the next pass.
 
 What the matcher (`crates/domain/src/transfer/`) and its storage
 (`crates/api/src/transfers.rs`, `migrations/0009_transfers.sql`) settle where
-the text above leaves room:
+the text above leaves room. The queue and the rules are below, on their own.
 
 - **Where the money can't be seen.** A debit to an own account is *in transit*
   only when that account would show it: synced, tracked, and with a history that
@@ -382,6 +382,35 @@ the text above leaves room:
   `DELETE /api/transfers/rejected/{id}`.
 - **An external own account** is an account kept by hand with an IBAN
   (`iban` in `POST /api/accounts`).
+
+The review queue (`crates/api/src/review.rs`), the rules
+(`crates/api/src/rules.rs`) and what they keep (`migrations/0011_review.sql`):
+
+- **Questions are worked out when they are read**, by the same pass that matches,
+  and only answers are stored. So a question goes away by itself when a sync
+  settles it. An answer to one that is gone is refused (`question_gone`).
+- **Routes:** `GET /api/review`, `POST /api/review/answers`, and
+  `POST /api/review/undo` with what the answer said it wrote. Rules are
+  `GET`/`POST /api/rules` and `PUT`/`DELETE /api/rules/{id}`.
+- **Identical pairs are one question** ("are these 2 transfers…?"), and one
+  answer covers them. A question shows at most five choices.
+- **"Wait longer"** is five more days from the day it is answered. When money
+  never arrived, the credits offered are those of the account it went to, within
+  ±3 % of the amount.
+- **"No" to an unknown IBAN** is kept for good and offers no rule. It is listed
+  with the other rejections and can be taken back there.
+- **What a rule goes by:** the counterparty's IBAN when there is one, else the
+  description without its numbers, dates and month names, which the user can
+  change before saving. It needs three letters or more.
+- **What a rule does:** it applies before any score, to debits only. "Is a
+  transfer" looks for the credit in the account it names, and without one the
+  debit is in transit or one-sided, as above. "Never a transfer" stores nothing:
+  it keeps the debit out of matching. A rule leaves alone what the user
+  answered: their pairs, and a debit they said doesn't go to that account.
+- **Undoing one a rule matched** offers "only this one" (a rejection) or to edit
+  the rule.
+- **Order:** the rules apply in the order they were made. Changing the order is
+  not there yet (#79).
 
 ## Open decisions
 

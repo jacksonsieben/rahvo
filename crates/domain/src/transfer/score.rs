@@ -27,7 +27,7 @@ pub(super) struct Side<'a> {
     pub account: &'a Account,
     account_iban: Option<String>,
     pub counterparty_iban: Option<String>,
-    own_name: bool,
+    pub own_name: bool,
     wording: bool,
 }
 
@@ -49,12 +49,31 @@ pub(super) struct Candidate {
     pub confidence_pct: u32,
     /// Days between the two.
     pub apart: i64,
+    pub signals: Signals,
+}
+
+/// What speaks for (or against) two transactions being one movement, besides
+/// their dates: to say why a pair is asked about.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Signals {
+    /// The amounts are in two currencies, and one is worth the other. Otherwise
+    /// they are the same.
+    pub converted: bool,
+    /// The debit names the credit's account by its IBAN.
+    pub debit_points: bool,
+    /// The credit names the debit's account by its IBAN.
+    pub credit_points: bool,
+    /// The debit names an account that is none of the person's.
+    pub points_elsewhere: bool,
+    pub reference: bool,
+    pub own_name: bool,
+    pub wording: bool,
 }
 
 pub(super) struct Scorer<'a> {
     pool: &'a Pool,
     pub sides: Vec<Side<'a>>,
-    own_ibans: HashSet<String>,
+    pub own_ibans: HashSet<String>,
     /// A debit and a credit that are no pair.
     rejected: HashSet<(Uuid, Uuid)>,
     /// A transaction and the account of the one it is no pair with.
@@ -121,7 +140,7 @@ impl<'a> Scorer<'a> {
         self.apart_from.contains(&(tx, account)) || self.one_sided.contains(&(tx, account))
     }
 
-    fn is_rejected(&self, debit: &Tx, credit: &Tx) -> bool {
+    pub fn is_rejected(&self, debit: &Tx, credit: &Tx) -> bool {
         self.rejected.contains(&(debit.id, credit.id))
             || self.one_sided.contains(&(debit.id, credit.account))
             || self.one_sided.contains(&(credit.id, debit.account))
@@ -165,7 +184,7 @@ impl<'a> Scorer<'a> {
     }
 
     /// `None` when they can't be one movement.
-    fn score(&self, debit: usize, credit: usize) -> Option<Candidate> {
+    pub fn score(&self, debit: usize, credit: usize) -> Option<Candidate> {
         let (from, to) = (&self.sides[debit], &self.sides[credit]);
         // The date first: it rules out the most, for the least work.
         let days = days_between(from.tx, to.tx);
@@ -186,33 +205,51 @@ impl<'a> Scorer<'a> {
             self.converted(from, to).then_some(CONVERTED_AMOUNT)?
         };
 
-        let mut score = amount + date;
-        if let Some(pointed) = &from.counterparty_iban {
-            if Some(pointed) == to.account_iban.as_ref() {
-                score += POINTS_AT;
-            } else if !self.own_ibans.contains(pointed) {
-                score += POINTS_ELSEWHERE;
-            }
-        }
-        if to.counterparty_iban.is_some() && to.counterparty_iban == from.account_iban {
-            score += POINTS_AT;
-        }
-        let shared = |reference| to.tx.references.contains(reference);
-        if from.tx.references.iter().any(shared) {
-            score += SHARED_REFERENCE;
-        }
-        if from.own_name || to.own_name {
-            score += OWN_NAME;
-        }
-        if from.wording || to.wording {
-            score += WORDING;
-        }
+        let pointed = from.counterparty_iban.as_ref();
+        let signals = Signals {
+            converted: from.account.currency != to.account.currency,
+            debit_points: pointed.is_some() && pointed == to.account_iban.as_ref(),
+            credit_points: to.counterparty_iban.is_some()
+                && to.counterparty_iban == from.account_iban,
+            points_elsewhere: pointed.is_some_and(|iban| !self.own_ibans.contains(iban)),
+            reference: from
+                .tx
+                .references
+                .iter()
+                .any(|reference| to.tx.references.contains(reference)),
+            own_name: from.own_name || to.own_name,
+            wording: from.wording || to.wording,
+        };
+        let score = amount
+            + date
+            + [
+                (signals.debit_points, POINTS_AT),
+                (signals.points_elsewhere, POINTS_ELSEWHERE),
+                (signals.credit_points, POINTS_AT),
+                (signals.reference, SHARED_REFERENCE),
+                (signals.own_name, OWN_NAME),
+                (signals.wording, WORDING),
+            ]
+            .into_iter()
+            .filter_map(|(there, worth)| there.then_some(worth))
+            .sum::<i32>();
         Some(Candidate {
             debit,
             credit,
             confidence_pct: score.clamp(0, 100).unsigned_abs(),
             apart: days.abs(),
+            signals,
         })
+    }
+
+    /// Whether the amounts are about the same, whatever the days: a fee may have
+    /// been taken on the way.
+    pub fn about_as_much(&self, from: &Side<'_>, to: &Side<'_>) -> bool {
+        if from.account.currency == to.account.currency {
+            near(to.money().minor.into(), from.money().minor.into())
+        } else {
+            self.converted(from, to)
+        }
     }
 
     /// Whether the credit is what the debit was worth: by what the provider says

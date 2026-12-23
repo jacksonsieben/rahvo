@@ -2,12 +2,14 @@
 <script lang="ts">
   import type { Month, MonthItem } from '../../lib/api/client';
   import { dayOfMonth, monthName, nextMonth, ordinal } from '../../lib/dates';
-  import { t } from '../../lib/i18n/index.svelte';
+  import { t, tn } from '../../lib/i18n/index.svelte';
   import type { LineKey } from '../../lib/month/cascade';
   import { amount, dayList, ending, expectedRange } from '../../lib/month/text';
+  import { navigate } from '../../lib/router.svelte';
   import Signal from './Signal.svelte';
 
   let {
+    questions,
     month,
     currency,
     busy,
@@ -18,6 +20,8 @@
     onSkip,
     onSuggestion,
   }: {
+    /** How many wait in Review: their answers may change the month. */
+    questions: number;
     month: Month;
     currency: string;
     busy: boolean;
@@ -35,8 +39,21 @@
   const missing = $derived(month.items.filter((item) => month.signals.missing.includes(item.id)));
 </script>
 
-{#if late || heavier || suggestion || missing.length > 0}
+{#if late || heavier || suggestion || missing.length > 0 || questions > 0}
   <div class="mo-signals">
+    {#if questions > 0}
+      <Signal
+        warn={false}
+        title={tn('review.month_title', questions)}
+        text={t('review.month_text')}
+      >
+        {#snippet actions()}
+          <a class="mo-act" href="/review" onclick={(e) => navigate(e, '/review')}>
+            {t('review.month_open')}
+          </a>
+        {/snippet}
+      </Signal>
+    {/if}
     {#if heavier}
       <Signal
         title={t('month.heavier_title')}
