@@ -11,6 +11,6 @@ approved. Order after M3 is tentative.
 | M3 | The month | [04](spec/04-month.md) | Plan items, main income and periods, the cascade, carry-over |
 | — | **First stable version** | | The core is usable every day |
 | M4 | Categories and analytics | [05](spec/05-categories.md), [06](spec/06-analytics.md) | Where the money goes, trends, projection |
-| M5 | Credit cards | (to write) | Card accounts, settlement, instalments |
+| M5 | Credit cards | [07](spec/07-credit-cards.md) (draft) | Card accounts, statements and their payment, instalments |
 | M6 | Investments | (to write) | Trading 212 |
 | — | Later, no date | | Goals, recurring-item suggestions, shared finances, cash |
