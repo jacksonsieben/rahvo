@@ -322,15 +322,12 @@ time, from transactions and snapshots; nothing is stored.
 - Growth over a period (a month, a year) is growth at its end minus growth
   at its start. Before the history start there is nothing to compute.
 - It is a difference of two facts, not a return: no percentage, no
-  annualised rate, no time weighting (VISION's scope). See new open decision
-  B for the split.
+  annualised rate, no time weighting (VISION's scope). How it is split is
+  decided in [09](09-net-worth.md).
 
-**Net worth** is the sum of every account's balance on a date: the derived
-balance of bank accounts (spec 02), the declared balance of accounts kept by
-hand, and the last `total` snapshot of investment accounts. Dividends and
-interest are in it because they are in the investment account's value. Where
-it is shown and which accounts and currencies it includes are new open
-decision A.
+**Net worth** is specified in [09 — Net worth](09-net-worth.md). An investment
+account enters it at its last `total` snapshot, so dividends and interest are
+in it.
 
 ## Credentials on a self-hosted instance
 
@@ -377,8 +374,8 @@ When this spec is approved, these follow:
   account is a plain `transfer` (decision 2).
 - **03:** untracked accounts as candidates (decision 10); no new signal.
 - **04:** the cascade table gains the investment rows above.
-- **06** (analytics, to write): growth and net worth as defined here, unless
-  open decision A puts net worth there.
+- **09** ([net worth](09-net-worth.md)): uses the value and growth defined
+  here.
 - `vault.rs`: `connections.credentials_sealed` in `SEALED_COLUMNS`.
 
 ## Open decisions
@@ -394,17 +391,8 @@ the spec changes if another is chosen.
   by Trading 212". They answer another question than growth: they leave out
   dividends, interest, fees and cash, and they measure against the purchase
   price, not against the money you moved in, so the two numbers differ.
-- **A. Net worth: where and what.** **On the accounts screen, as one figure
-  with its line over time, summing every account, tracked or not, in the
-  main income's currency; accounts in other currencies converted at the ECB
-  rate of the day (spec 03, open decision 7) and left out, with a note, while
-  there is no rate** — or only tracked accounts — or wait for spec 06
-  (analytics) and show only each investment account's growth until then.
-- **B. Splitting growth.** **Total growth, split into dividends and
-  interest, fees, and price and currency (the rest)** — or the total only —
-  or also split price from currency, using `walletImpact.fxImpact` per
-  holding (only for holdings still open: Trading 212 gives no currency effect
-  for what was sold).
+- **A and B** (net worth, and how growth is split) moved to
+  [09 — Net worth](09-net-worth.md#open-decisions).
 
 ### Decided
 
