@@ -1,12 +1,18 @@
 # 06 — Analytics
 
-Three questions the month screen does not answer on its own:
+Four questions the month screen does not answer on its own:
 
 1. **Where did the money go?** In one period, or in several, by category.
 2. **Is it changing?** This period against the ones before, overall and per
    category.
 3. **Where will it land?** At the end of this period, and at the end of the
    year.
+4. **How much do I have, and how will it grow?** Net worth across your accounts,
+   how it moved, and where it gets in months or years for a given monthly
+   contribution.
+
+Analytics is one of the app's places, next to the month, not hidden inside it
+([Where it lives](#where-it-lives)).
 
 Terms come from [01 — Domain](01-domain.md). Periods are the ones of
 [04 — The month](04-month.md) (from one main-income arrival to the day before
@@ -98,8 +104,11 @@ of the periods in it, never averages; averages appear only as the *usual* of
 
 Inside a category, the detail also shows:
 
-- the **top counterparties** in that category for the range (by amount, top 5
-  and *others*);
+- the **top counterparties** in that category for the range: who the money
+  in that category went to, by amount, the 5 largest and *others* (in
+  Restaurants: which restaurants; in Groceries: Pingo Doce 320.00, Lidl
+  140.00…). Five is what fits on a phone without scrolling; *others* keeps the
+  total whole. See open decision 9;
 - the same category in the previous periods (a small series, see
   [Trends](#trends)).
 
@@ -228,6 +237,73 @@ nor in the usual. A yearly bill (insurance, a tax) paid in one period is in no
 median of 6, so it is not projected unless it is a plan item. Plan items are
 per period today; see open decision 13.
 
+## Net worth and growth
+
+### Net worth now and over time
+
+**Net worth** is the sum of the balances of your accounts, at a date. Balances
+are the derived ones of [02](02-import.md) (*Balances*): the latest reported
+balance plus what was booked after it, and backwards from there for any
+earlier date. Nothing new is stored.
+
+- **Which accounts** (open decision 16). *Assumed:* every account with a known
+  balance, tracked or not: `tracked` decides what counts in the month, not what
+  you own. A declared external own account with no balance is left out and
+  listed ("Caixa BR: no balance known").
+- **Investment accounts** (open decision 17). Until M6 brings their value from
+  the provider, an investment account counts what it is worth when its provider
+  reports a balance; otherwise, the money moved into it (the sum of its saving
+  transfers), labelled *at cost*. Investment performance (returns per asset,
+  dividends, cost basis) stays out of this spec (VISION, *Not in scope*); only
+  the account's value counts.
+- **Credit cards** (M5) will be liabilities and subtract.
+
+Shown:
+
+- **Now**: net worth, and by account kind (checking, savings, investment).
+- **Over time**: a line of net worth at the end of each period of the history,
+  the open period at today; the same 12 periods as [Trends](#trends), or the
+  whole history.
+- **Growth per period**: the change from one period's end to the next. Until
+  M6, the change is what came in minus what was spent (transfers between your
+  accounts change nothing). With M6 it splits into *what you put in* and *what
+  the value did*.
+
+### Growth projection
+
+A calculator on top of today's net worth: given a monthly contribution, how much
+you have in months or years, as a chart and as values.
+
+Inputs, each with a default the user can change:
+
+| Input | Default |
+|---|---|
+| Starting amount | Net worth now (or only the accounts the user picks) |
+| Contribution per month | The usual of *Kept + Left* (median of the last 6 closed periods): what you actually put aside. Open decision 18 |
+| Annual return | 0 %, so nothing is promised; the user enters a rate. Open decision 19 |
+| Horizon | 10 years; from 6 months to 40 years. Open decision 21 |
+| Inflation | Off. Open decision 20 |
+
+Computed month by month, the contribution at the end of each month:
+
+```
+balance(m+1) = balance(m) × (1 + annual_return)^(1/12) + contribution
+```
+
+Months here are periods: a contribution per period is a contribution per month.
+
+Shown:
+
+- a **chart** of the projected balance over the horizon, split into *what you
+  put in* (start + contributions) and *what it earned* (the rest);
+- **values** at 1, 5 and 10 years and at the horizon, each with its split;
+- optionally a **target**: an amount, answered with the month it is reached
+  ("200 000.00 in 11 years 4 months"), or "not within 40 years".
+
+It is an estimate, labelled as one, computed on request and never stored as a
+fact. The inputs the user changed are kept as a user setting so the next visit
+starts from them (open decision 22).
+
 ## Multi-currency
 
 Rahvo has one **display currency** per user: the one [04](04-month.md) assumes
@@ -248,7 +324,11 @@ Until exchange rates exist:
 Once rates exist (spec 03, open decision 7, assumes ECB daily rates stored by
 the server): transactions in other currencies are **converted at their booked
 date's rate**, the provider's rate in `raw` first, then the ECB one, and each
-converted figure is marked as such. See open decision 7.
+converted figure is marked as such (decided, open decision 7).
+
+Balances (net worth) follow the same rule: until rates exist, accounts in other
+currencies are listed apart, not added; with rates, a balance is converted at
+the rate of the date it is shown for.
 
 ## On the phone
 
@@ -258,14 +338,23 @@ contains and in what order.
 
 ### Where it lives
 
-The shell has five places (Month, Transactions, Review, Accounts, Settings);
-analytics is not one of them. *Assumed* (open decision 1):
+**Analytics is a place of its own** (decided, open decision 1): what the money
+did is close to the core of the product, so it is never hidden behind another
+screen. It is reached from the navigation everywhere, like Month.
 
-- the **Month** screen gains a short section under the cascade, **Where it
-  went**: the 3 largest categories so far, *the rest*, and a link to the full
-  analytics screen;
-- the **analytics** screen opens from there (and from the sidebar on the
-  desktop) and starts on the period the month screen was showing.
+- **Desktop and tablet**: one more entry in the sidebar or rail, right after
+  Month.
+- **Phone**: the bottom bar has room for four places plus the gear. *Assumed*
+  (open decision 15): Month, Transactions, **Analytics**, Accounts; Review
+  leaves the bar and becomes a badge with its count in the top bar (and a row
+  on the Month screen while something waits), since it is visited only when
+  there is something to answer.
+- The **Month** screen keeps a short section under the cascade, **Where it
+  went**: the 3 largest categories so far, *the rest*, and a link to Analytics
+  on the same period (open decision 14).
+
+The Analytics place has two views: **Spending** (where it went, trends,
+projection) and **Net worth** (now, over time, growth projection).
 
 ### What the phone shows, top to bottom
 
@@ -282,6 +371,15 @@ analytics is not one of them. *Assumed* (open decision 1):
 5. **Projection**: projected free at close for the open period; for the year,
    kept this year so far and projected.
 6. **Left out**: transactions in other currencies, if any.
+
+And on the **Net worth** view:
+
+1. **Net worth now**, by account kind.
+2. **Over time**: the line of the last 12 period ends (or all).
+3. **Growth projection**: the inputs (contribution, return, horizon) as fields
+   with their defaults, the chart below them, then the values at 1, 5, 10 years
+   and the horizon. Changing a field redraws at once, without a request
+   (the formula runs in the app; the defaults come from the API).
 
 The charts are those of the shell design (`docs/design/shell/charts.html`):
 bars, proportion, six months, month against month, each in its fixed shape and
@@ -305,6 +403,8 @@ over the rows the API loads), with no cache. One request per screen:
 | `GET /api/analytics/spending?from=<period>&to=<period>&account=<id>…` | The four lines, Spent by category and sub-category, Kept by account, left-out currencies |
 | `GET /api/analytics/trends?category=<id>` | 12 periods of series, the usual, this period at the same day |
 | `GET /api/analytics/projection` | Projection to close and for the year, with the method used |
+| `GET /api/analytics/net-worth` | Net worth now by account and kind, the series of period ends, accounts left out, and the defaults of the growth projection |
+| `PUT /api/analytics/growth-settings` | The user's growth-projection inputs (open decision 22) |
 
 Bodies typed in `api-types`. If it ever gets slow, a projection cache is allowed
 by [01](01-domain.md) (recomputable, never a fact); not before it is measured.
@@ -324,10 +424,9 @@ by [01](01-domain.md) (recomputable, never a fact); not before it is measured.
 ## Out of scope
 
 - **Transfers**, other than `saving`, and **ignored** transactions (above).
-- **Investment performance** and the value of holdings (VISION, *Not in scope*;
-  M6 covers what money moved).
-- **Balances and net worth over time.** Balances are derived in spec 02; a chart
-  of them belongs with investments (open decision 11).
+- **Investment performance**: returns per asset, dividends, cost basis (VISION,
+  *Not in scope*). The value of an investment account counts in net worth;
+  how each holding did does not. M6 brings the values from Trading 212.
 - **Budgets per category.** Envelopes are `variable` plan items, in the month.
 - **Credit cards** (M5): purchases are expenses on the day of purchase
   ([01](01-domain.md)), so they will appear here without a change; instalments
@@ -390,55 +489,91 @@ Projected year: Came in 9 000 + 1 800 + 10 800 = 21 600; Spent 6 200 + 1 186 +
 6 600 = 13 986; Kept 750 + 150 + 900 = 1 800; Left 5 814. **Kept this year**:
 1 800 + 5 814 = 7 614 (estimate).
 
+### 5. Growth projection
+
+Net worth now 18 000.00. Usual Kept + Left: 650.00 per period. The user enters
+an annual return of 4 %, horizon 10 years. Each month: balance × 1.04^(1/12)
+(≈ 1.00327) + 650.
+
+After 10 years (120 months): about **122 000**, of which 96 000 put in
+(18 000 + 120 × 650) and about 26 000 earned. With the default 0 %: exactly
+96 000.00. Target 50 000.00 at 4 %: reached in month 43 (3 years 7 months).
+
 ## Open decisions
 
-For the operator to choose. Each has the default this spec assumes.
+Decided on the PR are kept here, marked, so the numbers stay those of the
+discussion. The rest is for the operator to choose; each has the default this
+spec assumes.
 
-1. **Where analytics lives.** *Assumed:* no new place; a *Where it went*
-   section under the month's cascade, and a full screen opened from it (and
-   from the desktop sidebar). Alternatives: a sixth place (on the phone it
-   would replace one of the four in the bottom bar, or go in a menu), or a tab
-   inside Month.
-2. **Which year.** *Assumed:* the 12 periods named after the year's months, so
-   the year equals the sum of the periods the user sees. Alternative: the
-   calendar year by booked date (1 Jan – 31 Dec), which cuts the periods at
-   both ends and so disagrees with the month screen there.
-3. **How the rest of a period is projected.** *Assumed:* plan still to come +
-   the usual unplanned from the same day to the end (median of 6); the current
-   pace (*rough*) until 3 periods have closed; nothing before day 5.
-   Alternatives: always the current pace, or plan only (no unplanned at all).
-4. **One figure or a range.** *Assumed:* one figure, labelled as an estimate.
-   Alternative: a range (e.g. between the 25th and 75th percentile of past
-   unplanned spending), at the cost of a busier phone screen.
-5. **Periods of different lengths.** *Assumed:* series show totals per period,
-   and the open period is compared day by day. Alternative: normalise every
-   period to 30 days, which makes series smoother but shows amounts that were
-   never spent.
-6. **The usual and "above its usual".** *Assumed:* median of the last 6 closed
-   periods, at least 3 needed; above when more than 1.5 × and at least 50.00
-   over, the thresholds of 04's *heavier than usual*. Alternatives: other
-   numbers, or a per-user setting.
-7. **Multi-currency.** *Assumed:* left out of totals with a per-currency note
-   until rates exist; then converted at the booked date's rate (provider's,
-   then ECB). Depends on spec 03's decision 7 and spec 04's open point.
-   Alternative: one view per currency, never converted.
-8. **Plan against actual in analytics.** *Assumed:* no; the month screen owns
-   it. Alternative: show a variable plan item's envelope next to its category
-   when the item matches exactly that category.
-9. **Other dimensions.** *Assumed:* category first; top 5 counterparties inside
-   a category; a filter by account. Alternatives: counterparty as a view of its
-   own ("where I spend the most"), or no counterparty at all.
-10. **Income.** *Assumed:* split only by income source (main income, other).
-    Alternative: income categories too, if 05 gives them.
-11. **Balances over time.** *Assumed:* out of this spec, with investments (M6).
-    Alternative: a balance line per account here, from spec 02's derived
-    balances.
-12. **The partial first period.** *Assumed:* shown, marked partial, left out of
-    every usual. Alternative: hidden from analytics altogether.
-13. **Yearly and irregular expenses.** *Assumed:* not projected unless they are
-    a plan item; the year projection says so. Alternative: plan items with a
-    yearly frequency (a change to spec 01 and 04), or a "usual per year" from
-    the past 12 periods per category.
-14. **Where it went on the phone, how many categories.** *Assumed:* 3 plus *the
-    rest* under the cascade; all on the analytics screen. Alternative: 5, or the
-    proportion bar only.
+1. **Where analytics lives.** **Decided:** a place of its own, reachable from
+   everywhere. How the phone's bottom bar makes room is decision 15.
+2. **Which year.** The Spending view shows "the year so far" and "projected to
+   the end of the year" ([The year](#the-year)). The question is what *year*
+   means there, because Rahvo's months are periods that start on salary day:
+   *Assumed:* the 12 periods named January to December (the year starts on the
+   salary day of late December or early January), so the year is exactly the
+   sum of the months the user sees in the month screen. Alternative: the
+   calendar year, 1 January to 31 December by booked date, which splits the
+   first and last periods in two and so disagrees with the month screen at both
+   ends.
+3. **How the rest of a period is projected.** **Decided** as assumed: plan still
+   to come + the usual unplanned from the same day to the end (median of 6); the
+   current pace (*rough*) until 3 periods have closed; nothing before day 5.
+4. **One figure or a range, on screen.** Where it shows: the projection block of
+   the Spending view ("At this pace: −40.00 at close") and the year's "kept this
+   year". *Assumed:* one figure, labelled as an estimate. Alternative: a range
+   ("between −90.00 and +10.00 at close", from the 25th and 75th percentile of
+   past unplanned spending), which is honest about the uncertainty but makes the
+   screen busier. It is a spec question (what the API computes) and then a
+   design one (how #47 draws it).
+5. **Periods of different lengths.** **Decided** as assumed: totals per period,
+   the open period compared day by day.
+6. **The usual and "above its usual".** **Decided** as assumed: median of the
+   last 6 closed periods, at least 3; more than 1.5 × and at least 50.00 over.
+7. **Multi-currency.** **Decided** as assumed: left out with a per-currency note
+   until rates exist, then converted at the booked date's rate. The tasks that
+   make rates exist are the chief's.
+8. **Plan against actual in analytics.** **Decided** as assumed: no; the month
+   screen owns it.
+9. **Other dimensions.** The *top 5* is inside a category's detail: the 5
+   counterparties (shops, payees) that received the most in that category, and
+   *others* for the rest ([Where the money goes](#where-the-money-goes)). It
+   has nothing to do with investments. *Assumed:* category first; top 5
+   counterparties inside a category; a filter by account. Alternatives: also a
+   counterparty view of its own ("where I spend the most", across categories),
+   or no counterparties at all.
+10. **Income.** **Decided** as assumed: split only by income source.
+11. **Balances over time.** **Decided:** in this spec, as net worth now, over
+    time and a growth projection ([Net worth and growth](#net-worth-and-growth)).
+    Its own questions are 16 to 22.
+12. **The partial first period.** **Decided** as assumed: shown, marked
+    partial, left out of every usual.
+13. **Yearly and irregular expenses.** **Decided** as assumed: not projected
+    unless they are a plan item; the year projection says so.
+14. **Where it went on the Month screen.** **Decided** as assumed: 3 plus *the
+    rest*, now as a shortcut into the Analytics place.
+15. **The phone's bottom bar.** *Assumed:* Month, Transactions, Analytics,
+    Accounts; Review becomes a badge in the top bar and a row on Month while
+    something waits. Alternatives: five places in the bar (tighter targets on a
+    small phone), or Accounts moves under Settings and Review stays.
+16. **Which accounts count in net worth.** *Assumed:* every account with a known
+    balance, tracked or not; external own accounts without one are listed apart.
+    Alternatives: only tracked accounts, or a per-account switch "counts in net
+    worth".
+17. **Investment accounts before M6.** *Assumed:* the provider's balance when
+    there is one, otherwise the money moved in, labelled *at cost*.
+    Alternatives: left out until M6, or a value the user types now and then.
+18. **Default monthly contribution.** *Assumed:* the usual Kept + Left (what you
+    actually put aside). Alternatives: only the planned `saving` items, or
+    nothing until the user types one.
+19. **Annual return.** *Assumed:* one rate for the whole projection, 0 % by
+    default, typed by the user. Alternatives: a rate per account kind (savings
+    and investment apart, checking 0 %), or presets (0 %, 2 %, 5 %, 7 %).
+20. **Inflation.** *Assumed:* off; a switch shows values in today's money at a
+    rate the user types. Alternative: on by default at 2 % (the ECB target).
+21. **Horizon and target.** *Assumed:* 10 years by default, 6 months to 40
+    years; an optional target amount answered with the month it is reached.
+    Alternative: no target.
+22. **Keeping the inputs.** *Assumed:* the inputs the user changed are saved as
+    a user setting (one row per user, not a total). Alternative: always start
+    from the defaults.
