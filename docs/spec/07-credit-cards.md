@@ -7,9 +7,10 @@ from [01 — Domain](01-domain.md); import from [02](02-import.md), transfers
 from [03](03-transfers.md), the month from [04](04-month.md). Where this
 document and 01 disagree, 01 wins until it is changed.
 
-Milestone M5 ([ROADMAP](../ROADMAP.md)). This spec is a draft: the choices
-marked *Assumed* are the ones it is written around, and each is listed under
-[Open decisions](#open-decisions) for the operator to settle.
+Milestone M5 ([ROADMAP](../ROADMAP.md)). This spec is a draft. The operator
+has settled most of its choices (marked *Decided*). The choices still marked
+*Assumed* are listed under [Open decisions](#open-decisions), each with the
+option the spec is written around.
 
 ## Why a card needs its own spec
 
@@ -76,7 +77,10 @@ closing days, and the amount due by the next due day.
   due date and its paid status are computed.
 - **Purchase date** is the card transaction's `transaction_date` when the
   bank reports it (Enable Banking: "for card transaction: date of the
-  transaction"), otherwise `booked_on`. *Assumed*; see open decision 2.
+  transaction"), otherwise `booked_on`: the day the purchase shows on the
+  statement. *Decided* (decision 2). A purchase in instalments is the
+  exception: its instalments count in the statements that bill them
+  ([Instalments in the month](#instalments-in-the-month)).
 - **Closing dates** come from `closing_day`. When the bank closes on a
   different day one month (a weekend, a holiday), the user can move that
   statement's closing date; the override is stored, like a period override in
@@ -97,7 +101,8 @@ closed one (total, due 10 Jan, paid / not yet) and the list behind each.
 ### Partial payment and revolving credit
 
 Most cards in Portugal and Brazil let you pay less than the total (a minimum,
-or a fixed percentage) and carry the rest at interest.
+or a fixed percentage) and carry the rest at interest. *Decided* (decision 8):
+M5 supports this as follows.
 
 - What a payment leaves unpaid moves into the next statement as a line
   "unpaid from November". The purchases behind it already counted, in their
@@ -129,10 +134,15 @@ card credit are an ordinary candidate pair. What is different:
   With them, the usual case (same amount, 1 day apart, from `pays_from`,
   equal to the statement) scores 0.40 + 0.15 + 0.20 + 0.20 = 0.95 and is
   auto-accepted. Without `pays_from` it scores 0.75 and is asked once; the
-  answer becomes a rule, as in spec 03.
-- **Date window.** Some card issuers book the payment on the card days after
-  it left checking. *Assumed:* the same −1 / +5 days as other transfers; see
-  open decision 6.
+  answer becomes a rule, as in spec 03. *Decided* (decision 7): these weights
+  are the defaults, and they can be adjusted (who adjusts them is open
+  decision 2).
+- **Date window.** This window is for pairing the two sides of one payment.
+  It counts from the day the money left checking (the debit's `booked_on`)
+  to the day the card books the money in. The statement's due date plays no
+  part in it. Some card issuers book the payment on the card days after it
+  left checking. *Assumed:* the same −1 / +5 days as other transfers; see
+  open decision 3.
 
 ### When the card is not synced
 
@@ -149,6 +159,7 @@ account** (spec 03, shape 2): the debit is paired with the card account as
   purchases, if typed by hand, would count a second time. So when Rahvo
   sees card-payment wording on a debit and the user has no card account, the
   review queue asks: "This looks like a credit card payment. Add the card?"
+  *Assumed*; see open decision 1.
 
 ## Instalments
 
@@ -189,15 +200,20 @@ How a plan is found:
   `NN/MM` or `PARC NN/MM` (and the bank's own variants): `MM` is `count`,
   `NN` places it. Later instalments of the same merchant, amount and `MM` link
   to the same plan.
-- **Shape B:** the bank's data usually does not say a purchase was split (it
-  is decided after the purchase, in the bank's app). The user marks it: "Split
-  in 6". *Assumed*; Rahvo does not guess shape B.
+- **Shape B:** the split is often decided after the purchase, in the bank's
+  app, so the purchase line itself may not say it. *Decided* (decision 4):
+  Rahvo takes the plan from the bank's data wherever the bank gives it (the
+  description, other fields in `raw`, a later line for the spread or its
+  interest). Where that is checked is part of the validation in
+  [At the banks of spec 02](#at-the-banks-of-spec-02). When the bank does not
+  give the plan, the user says how many instalments: "Split in 6".
 
 ### Instalments in the month
 
-This is the central choice of the spec (open decision 1). *Assumed:* **each
-instalment counts in the period of the statement that bills it**, as an
-expense on its statement's closing date — not the full amount on the purchase
+*Decided* (decisions 1 and 2): **the total of a purchase in instalments is
+committed, but it is spread over the months it is paid in.** Each instalment
+counts in the period of the statement that bills it, as an expense on its
+statement's closing date. The full amount does not count on the purchase
 day.
 
 - Shape A already behaves this way on its own: each instalment is a
@@ -217,11 +233,6 @@ day.
 - **Refund of a split purchase:** the refund is an expense with a positive
   amount on its day, as any refund; the user ends the plan at that statement.
 
-The alternative, the whole amount on the purchase day with no plan at all, is
-simpler and follows spec 01 literally, but a large purchase makes one month
-look broken and the next ones look free. Open decision 1 lists both, and a
-per-purchase choice.
-
 ### Interest on instalments
 
 Instalments with interest ("6x com juros", TAEG on a *fracionamento*): the
@@ -237,7 +248,7 @@ Nothing new in the cascade's lines (spec 04); the card only feeds them:
 |---|---|
 | A purchase not in a plan, linked to a plan item | That item's line, as for any expense |
 | A purchase not in a plan, linked to nothing | Unplanned |
-| An instalment (shape A transaction or shape B plan) | *Assumed:* Fixed, as committed money; linked to a plan item if the user links it |
+| An instalment (shape A transaction or shape B plan) | Fixed, as committed money (*Decided*, decision 3) |
 | Interest and fees | Unplanned, unless linked to a plan item |
 | The statement payment | Nowhere: a transfer |
 | Unpaid balance carried to the next statement | Nowhere: the purchases already counted |
@@ -275,13 +286,16 @@ spec 02 changes.
 ### At the banks of spec 02
 
 What each bank shares for cards through Enable Banking is **not documented
-publicly**; it depends on what the bank's PSD2 interface exposes. This must be
-checked against a real connection in restricted mode before M5's issues are
-written (open decision 9).
+publicly**; it depends on what the bank's PSD2 interface exposes. *Decided*
+(decision 9): this is checked against a real connection in restricted mode
+before M5's issues are written, so that every point is settled first. Until
+then this spec assumes cards are kept by hand. The check also looks for the
+instalment plan (decision 4): the wording on the lines, and any field in
+`raw` that gives the count or the remaining instalments.
 
 | Bank | Credit cards | Expected through Enable Banking | To check |
 |---|---|---|---|
-| **BPI** | Issues credit cards | Unknown. PSD2 requires access to card accounts that are payment accounts, but many Portuguese banks share only current and savings accounts | Does the session list a `CARD` account? With transactions? `transaction_date`? `credit_limit`? Which balance types? |
+| **BPI** | Issues credit cards | Unknown. PSD2 requires access to card accounts that are payment accounts, but many Portuguese banks share only current and savings accounts | Does the session list a `CARD` account? With transactions? `transaction_date`? `credit_limit`? Which balance types? Where does an instalment plan show? |
 | **ActivoBank** | Issues credit cards | Unknown, same questions | Same |
 | **Wise** | **No credit card**: its card is a debit card on the balances | Nothing to bring: card payments are already transactions on the Wise balances | — |
 
@@ -297,55 +311,65 @@ When the bank does not share the card (or until it is checked that it does):
 - **Or the statement only.** The user types each statement as one manual
   transaction (the total, dated on the closing day) instead of each purchase.
   Coarser, but the payment still pairs with it and nothing counts twice.
+  *Assumed*; see open decision 5.
 - **Instalments, closing day, due day, interest rate**: always by hand, even
   for a synced card (they are not in the API).
 
 Importing the bank's statement file (PDF, CSV) is out of scope for M5.
 
+## Decided
+
+The operator's answers on the first draft (PR #53). The numbers are the
+draft's.
+
+1. **Instalments in the month:** each instalment counts in the period of the
+   statement that bills it. The instalments still to come show as committed
+   in their periods.
+2. **Which date puts a purchase in a period:** for a purchase in
+   instalments, the total is committed but spread over the months it is
+   paid in (as in 1). For a purchase paid at once, the purchase date as the
+   statement shows it (`transaction_date`, else `booked_on`).
+3. **Line of the cascade for instalments:** Fixed.
+4. **Plans the bank splits after the purchase (shape B):** take the plan from
+   the bank's data wherever it is given, which the validation of decision 9
+   looks for. Otherwise the user says how many instalments.
+7. **The two card signals:** `pays_from` 0.20 and "equals a statement total"
+   0.20 by default, and adjustable. Who adjusts them is open decision 2
+   below.
+8. **Revolving credit:** supported, as in this spec (unpaid rolls over,
+   interest is an expense, a warning).
+9. **What BPI and ActivoBank share:** validated with a real connection in
+   restricted mode before M5's issues are written, so every point is settled
+   first. That includes where the instalment plan comes from (decision 4).
+
 ## Open decisions
 
-For the operator to choose. Each says what this spec assumes; the spec changes
-if another option is chosen.
+Still for the operator to choose. Each says what this spec assumes; the spec
+changes if another option is chosen.
 
-1. **Instalments in the month.** *Assumed:* **each instalment in the period
-   of the statement that bills it**, and future ones shown as committed in
-   their periods. Alternatives: (b) the whole amount on the purchase day, no
-   plans (spec 01 as written, simplest); (c) the user chooses per purchase,
-   with (a) or (b) as the default.
-2. **Which date puts a card purchase in a period.** *Assumed:* the purchase
-   date (`transaction_date`, else `booked_on`). Alternative: `booked_on`
-   always, as for every other account (spec 01 says `booked_on` decides the
-   month), at the cost of a purchase on the 26th landing after a salary on
-   the 27th.
-3. **Line of the cascade for instalments.** *Assumed:* Fixed (committed
-   money). Alternative: the line of the plan item the purchase belongs to
-   (Food, Home…), with only the not-yet-billed instalments on Fixed.
-4. **Shape B detection.** *Assumed:* the user marks a purchase as split;
-   Rahvo does not guess. Alternative: suggest a split when a statement total
-   is much lower than the purchases it holds.
-5. **Statement payment when the card is not synced and no card account
-   exists.** *Assumed:* the queue asks "Add the card?" and the payment stays
-   an expense until answered. Alternative: treat the payment as an expense
-   for good (the card is then just a way of paying, and only the statement
-   total is spending, on the payment day).
-6. **Date window for statement payments.** *Assumed:* the same −1 / +5 days
-   as spec 03. Alternative: a wider window (e.g. +10) only for credits on a
-   `credit_card` account.
-7. **The two card signals.** *Assumed:* `pays_from` 0.20 and "equals a
-   statement total" 0.20, versioned with the matcher. Alternative: no new
-   signals; the first payment is always asked and the rule does the rest.
-8. **Revolving credit.** *Assumed:* supported as above (unpaid rolls over,
-   interest is an expense, a warning). Alternative: out of M5; Rahvo assumes
-   statements are paid in full and only flags when they are not.
-9. **What BPI and ActivoBank share.** Before writing M5's issues: connect the
-   operator's own cards in restricted mode and record what the session
-   returns (account type, transactions, `transaction_date`, `credit_limit`,
-   balance types, instalment wording). *Assumed until then:* cards are kept
-   by hand, and synced cards are a bonus where the bank shares them.
-10. **Several cards on one statement** (a main card and an extra card for
-    someone else, billed together). *Assumed:* one account per statement;
-    the extra card's purchases are on it, and can be told apart only by
-    description. Alternative: one account per card, with a shared statement.
-11. **Statement by hand.** *Assumed:* both ways are allowed for a card kept by
-    hand (each purchase, or each statement as one line). Alternative: only
-    each purchase, so categories and analytics stay meaningful.
+1. **Statement payment when the card is not synced and no card account
+   exists** (draft's 5). *Assumed:* the review queue asks "This looks like a
+   card payment. Add the card?", and until that is answered the payment
+   counts as an expense. Alternative: a card with no account in Rahvo is
+   only a way of paying: the payment stays an expense for good, on the day
+   it leaves checking, and the purchases are never seen one by one.
+2. **Who adjusts the card signals** (new, from decision 7). *Assumed:* each
+   user, in the card account's settings, with the defaults above.
+   Alternative: the operator, for the whole instance, in the server's
+   configuration.
+3. **Date window for statement payments** (draft's 6). The window counts
+   from the day the money left checking to the day the card books it in; the
+   due date plays no part. *Assumed:* the same −1 / +5 days as spec 03.
+   Alternative: a wider window (e.g. +10) only for credits on a
+   `credit_card` account, for issuers that book the payment late.
+4. **Several cards on one statement** (draft's 10): a main card plus an
+   extra card on the same contract (for a partner, say), billed on one
+   statement. *Assumed:* one Rahvo account per statement. The extra card's
+   purchases are on it, and only the description tells them apart.
+   Alternative: one account per card, with a shared statement and one
+   payment that pays both.
+5. **A statement typed by hand** (draft's 11), for a card the bank does not
+   share. *Assumed:* the user chooses: type each purchase, or type each
+   statement as one line (the total, on the closing day). Alternative: only
+   each purchase, so that categories and analytics see what was bought. One
+   line per statement says only "card, 410.00".
