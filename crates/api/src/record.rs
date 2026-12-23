@@ -64,6 +64,9 @@ struct AccountRow {
     balance_minor: Option<i64>,
     transactions: i64,
     last_booked_on: Option<NaiveDate>,
+    pending: i64,
+    history_start: Option<NaiveDate>,
+    balance_off_minor: Option<i64>,
 }
 
 async fn accounts(
@@ -89,11 +92,17 @@ pub(crate) async fn list_accounts(
                         WHERE t.booked_on > b.reference_date
                            OR (t.booked_on = b.reference_date AND t.source = 'manual'
                                AND t.created_at > b.created_at)), 0))::bigint AS balance_minor,
-                count(t.id) AS transactions, max(t.booked_on) AS last_booked_on
+                count(t.id) AS transactions, max(t.booked_on) AS last_booked_on,
+                (SELECT count(*) FROM pending_transactions p
+                 WHERE p.user_id = a.user_id AND p.account_id = a.id) AS pending,
+                a.history_start,
+                (SELECT r.balance_off_minor FROM sync_runs r
+                 WHERE r.user_id = a.user_id AND r.account_id = a.id AND r.error IS NULL
+                 ORDER BY r.finished_at DESC LIMIT 1) AS balance_off_minor
          FROM accounts a
          LEFT JOIN LATERAL (
              SELECT s.amount_minor, s.reference_date, s.created_at FROM balance_snapshots s
-             WHERE s.account_id = a.id AND s.user_id = a.user_id
+             WHERE s.account_id = a.id AND s.user_id = a.user_id AND s.anchor
              ORDER BY s.reference_date DESC, s.created_at DESC LIMIT 1) b ON true
          LEFT JOIN transactions t
              ON t.account_id = a.id AND t.user_id = a.user_id AND t.voided_at IS NULL
@@ -122,6 +131,9 @@ pub(crate) async fn list_accounts(
                 balance_minor: row.balance_minor,
                 transactions: u32::try_from(row.transactions).unwrap_or(u32::MAX),
                 last_booked_on: row.last_booked_on,
+                pending: u32::try_from(row.pending).unwrap_or(u32::MAX),
+                history_start: row.history_start,
+                balance_off_minor: row.balance_off_minor.filter(|off| *off != 0),
             })
         })
         .collect()
@@ -193,6 +205,9 @@ async fn add_account(
             balance_minor,
             transactions: 0,
             last_booked_on: None,
+            pending: 0,
+            history_start: None,
+            balance_off_minor: None,
         }),
     ))
 }

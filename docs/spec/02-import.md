@@ -216,7 +216,8 @@ is claimed to be known; balances before it are not shown.
 2. `transaction_id`, when present and not empty.
 3. Otherwise a **deterministic hash**: SHA-256, hex, prefixed `h:`, over a
    canonical string of
-   - the account id,
+   - the account's identity (above), not Rahvo's row id, so the id stays the
+     same when the account is merged with one kept by hand,
    - `booking_date`, `value_date`,
    - amount in minor units, with sign, and currency,
    - the counterparty IBAN and name, trimmed, lower-cased, inner whitespace

@@ -153,6 +153,8 @@ fn cascade(cascade: &Cascade, per_day_minor: Option<i64>) -> api::Cascade {
         free_to_spend_minor: cascade.free_to_spend_minor,
         unplanned_minor: cascade.unplanned_minor,
         overrun_minor: cascade.overrun_minor,
+        pending_minor: cascade.pending_minor,
+        pending_count: u32::try_from(cascade.pending_count).unwrap_or(u32::MAX),
         free_now_minor: cascade.free_now_minor,
         per_day_minor,
     }

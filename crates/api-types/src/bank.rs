@@ -1,6 +1,6 @@
 //! Connecting a bank (spec 02).
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -68,6 +68,65 @@ pub struct Connection {
     pub consent_expires_at: DateTime<Utc>,
     #[ts(type = "string")]
     pub created_at: DateTime<Utc>,
+    /// When the last sync of every account ended well. Null before the first.
+    #[ts(type = "string | null")]
+    pub synced_at: Option<DateTime<Utc>>,
+    /// Why the last syncs failed, while they do: `network`, `bank_unavailable`,
+    /// `rate_limited`, `session_ended` or `bank_refused`.
+    pub last_error: Option<String>,
+    /// When "Sync now" works again (at most every 15 minutes). Null: now.
+    #[ts(type = "string | null")]
+    pub sync_again_at: Option<DateTime<Utc>>,
+}
+
+/// What started a sync.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum SyncTrigger {
+    /// One of the four a day.
+    Scheduled,
+    /// "Sync now".
+    OnDemand,
+    /// Right after the account was connected.
+    First,
+    /// Right after its connection was made again.
+    Renewal,
+}
+
+/// An item of `GET /api/connections/{id}/runs` and of the answer to
+/// `POST /api/connections/{id}/sync`: one sync of one account, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct SyncRun {
+    pub id: Uuid,
+    pub account_id: Option<Uuid>,
+    pub trigger: SyncTrigger,
+    /// The days asked for.
+    #[ts(type = "string | null")]
+    pub date_from: Option<NaiveDate>,
+    #[ts(type = "string | null")]
+    pub date_to: Option<NaiveDate>,
+    #[ts(type = "string")]
+    pub started_at: DateTime<Utc>,
+    #[ts(type = "string")]
+    pub finished_at: DateTime<Utc>,
+    /// Booked and pending transactions the bank sent in the account's currency.
+    pub received: u32,
+    /// Booked ones new to Rahvo.
+    pub inserted: u32,
+    /// Booked ones Rahvo had already.
+    pub known: u32,
+    /// Not booked yet: shown, not part of the record.
+    pub pending: u32,
+    /// Transactions that could not be read: kept as they came.
+    pub unread: u32,
+    /// What the bank reported minus what Rahvo derived, on the reported day.
+    /// Not zero: a transaction is missing or doubled.
+    #[ts(type = "number | null")]
+    pub balance_off_minor: Option<i64>,
+    /// Why it failed, as in [`Connection::last_error`], or `paused`.
+    pub error: Option<String>,
 }
 
 /// Body of `PATCH /api/accounts/{id}`: what to change; what is left out stays.

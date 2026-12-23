@@ -165,6 +165,11 @@ pub struct Cascade {
     pub unplanned_minor: i64,
     #[ts(type = "number")]
     pub overrun_minor: i64,
+    /// Not booked yet at the bank, spending positive: an estimate, already
+    /// counted in `free_now_minor`. Zero once closed.
+    #[ts(type = "number")]
+    pub pending_minor: i64,
+    pub pending_count: u32,
     /// The result, once closed. May be negative.
     #[ts(type = "number")]
     pub free_now_minor: i64,
@@ -351,6 +356,16 @@ pub struct Account {
     pub transactions: u32,
     #[ts(type = "string | null")]
     pub last_booked_on: Option<NaiveDate>,
+    /// Not booked yet, as the bank reported at the last sync.
+    pub pending: u32,
+    /// The earliest day its history is known from; null before its first sync
+    /// and when kept by hand.
+    #[ts(type = "string | null")]
+    pub history_start: Option<NaiveDate>,
+    /// What the bank reported at the last sync minus what Rahvo derived: not
+    /// zero, a transaction is missing or doubled. Null when not checked.
+    #[ts(type = "number | null")]
+    pub balance_off_minor: Option<i64>,
 }
 
 /// Body of `POST /api/accounts`: an account kept by hand.
