@@ -13,4 +13,5 @@ approved. Order after M3 is tentative.
 | M4 | Categories and analytics | [05](spec/05-categories.md), [06](spec/06-analytics.md) | Where the money goes, trends, projection |
 | M5 | Credit cards | (to write) | Card accounts, settlement, instalments |
 | M6 | Investments | [08](spec/08-investments.md) | Trading 212: cash movements, deposits as savings, holdings and market value |
+| — | Net worth | [09](spec/09-net-worth.md) | How much you have, why it changed, and a projection. In steps: bank accounts with M4, cards with M5, investments with M6 |
 | — | Later, no date | | Goals, recurring-item suggestions, shared finances, cash |
