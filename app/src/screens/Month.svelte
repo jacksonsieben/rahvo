@@ -49,7 +49,7 @@
   let aside = $state<HTMLElement>();
 
   /** The sheet on screen; one at a time. */
-  let sheet = $state<'line' | 'carry' | 'start' | 'arrived' | 'link' | null>(null);
+  let sheet = $state<'line' | 'carry' | 'start' | 'arrived' | 'link' | 'salary' | null>(null);
   /** The plan item a payment is being linked to. */
   let linking = $state<MonthItem | null>(null);
 
@@ -112,6 +112,12 @@
     savedNote?.focus();
   }
 
+  /** A payment of the item being linked, or money back on it. */
+  function link(transaction: string) {
+    const item = linking;
+    if (item) void change(() => api.linkPlanItem(transaction, item.id));
+  }
+
   // A new start closes this period: the open one is the one to look at.
   const startOn = (day: string) => change(() => api.setPeriodStart(today, day), null);
 </script>
@@ -128,6 +134,7 @@
       onCarry={() => show('carry')}
       onUnskip={(item) => change(() => api.unskipPlanItem(today, item.id, month.period.start))}
       onClearStart={() => change(() => api.clearPeriodStart(today, month.period.start), null)}
+      onPickSalary={() => show('salary')}
     />
   {/if}
 {/snippet}
@@ -265,6 +272,7 @@
     title={t('month.link_title', { name: linking?.name ?? '' })}
     bind:open={() => sheet === 'link', () => show(null)}
   >
+    {@const back = month.income.filter((credit) => !credit.main_income)}
     {#if month.unplanned.length > 0}
       <p class="small muted">{t('month.link_text')}</p>
       <div class="mo-pick">
@@ -272,15 +280,41 @@
           transactions={month.unplanned}
           {currency}
           disabled={busy}
-          onPick={(expense) => {
-            const item = linking;
-            if (item) void change(() => api.linkPlanItem(expense.id, item.id));
-          }}
+          onPick={(expense) => link(expense.id)}
         />
       </div>
     {:else}
       <p>{t('month.link_none')}</p>
     {/if}
+    {#if back.length > 0}
+      <p class="small muted">{t('month.link_back_text')}</p>
+      <div class="mo-pick">
+        <TransactionList
+          transactions={back}
+          {currency}
+          disabled={busy}
+          onPick={(credit) => link(credit.id)}
+        />
+      </div>
+    {/if}
+    {#if failed}<ErrorBanner message={failed} />{/if}
+  </Sheet>
+
+  <Sheet
+    id="month-salary"
+    title={t('month.salary_title')}
+    bind:open={() => sheet === 'salary', () => show(null)}
+  >
+    <p class="small muted">{t('month.salary_text')}</p>
+    <div class="mo-pick">
+      <TransactionList
+        transactions={month.income.filter((credit) => !credit.main_income)}
+        {currency}
+        disabled={busy}
+        suggested={month.signals.suggestion?.transaction_id ?? null}
+        onPick={(credit) => change(() => api.confirmMainIncome(credit.id), null)}
+      />
+    </div>
     {#if failed}<ErrorBanner message={failed} />{/if}
   </Sheet>
 {:else if data.view}

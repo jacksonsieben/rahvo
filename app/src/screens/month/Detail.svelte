@@ -39,6 +39,7 @@
     onCarry,
     onUnskip,
     onClearStart,
+    onPickSalary,
   }: {
     line: LineKey;
     month: Month;
@@ -50,6 +51,8 @@
     onCarry: () => void;
     onUnskip: (item: MonthItem) => void;
     onClearStart: () => void;
+    /** "One of these is my salary", from the credits of the month. */
+    onPickSalary: () => void;
   } = $props();
 
   const cascade = $derived(month.cascade);
@@ -138,6 +141,11 @@
         })}
       {:else}
         {t('month.no_main_income')}
+      {/if}
+      {#if month.income.some((credit) => !credit.main_income)}
+        <button type="button" class="mo-act" disabled={busy} onclick={onPickSalary}>
+          {t(month.main_income ? 'month.salary_other' : 'month.salary_pick')}
+        </button>
       {/if}
     </p>
     {#if month.period.start_set}

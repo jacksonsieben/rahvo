@@ -41,6 +41,7 @@ export type Mode =
   | 'edit-tx'
   | 'tx'
   | 'delete-tx'
+  | 'refund-tx'
   | 'new-item'
   | 'edit-item'
   | 'delete-item'
@@ -463,6 +464,50 @@ export class Desk {
     const back = old.flow;
     this.#say(t(ignore ? 'entry.ignored' : 'entry.counts_again'), (api) => api.setFlow(id, back));
     this.focus = { on: 'panel' };
+  }
+
+  /**
+   * "This is my salary": the payer of this credit is the main income, and
+   * months start on its arrivals. Undo gives back the salary there was, or
+   * calendar months when there was none.
+   */
+  async confirmSalary(): Promise<void> {
+    const old = this.transaction;
+    if (!old) return;
+    const { id } = old;
+    const was = this.transactions.find((one) => one.main_income && one.id !== id);
+    const none = !this.open?.main_income;
+    if (!(await this.#run((api) => api.confirmMainIncome(id)))) return;
+    let undo: ((api: Api) => Promise<unknown>) | null = null;
+    if (none) undo = (api) => api.forgetMainIncome();
+    else if (was) undo = (api) => api.confirmMainIncome(was.id);
+    this.#say(t('entry.salary_set'), undo, false);
+    this.focus = { on: 'panel' };
+  }
+
+  /**
+   * Money back on a plan item, or on something outside the plan (`item`
+   * null): it lowers that line instead of adding to the income.
+   */
+  async markRefund(item: string | null): Promise<void> {
+    await this.#reflow(item, 'expense', t('entry.refund_set'));
+  }
+
+  /** It is income after all, on no plan item. */
+  async markIncome(): Promise<void> {
+    await this.#reflow(null, 'income', t('entry.income_set'));
+  }
+
+  async #reflow(item: string | null, flow: 'income' | 'expense', said: string): Promise<void> {
+    const old = this.transaction;
+    if (!old || old.flow === 'saving') return;
+    const { id, flow: back, plan_item_id: was } = old;
+    const set = (api: Api, link: string | null, to: typeof back) =>
+      api.linkPlanItem(id, link).then(() => api.setFlow(id, to));
+    if (!(await this.#run((api) => set(api, item, flow)))) return;
+    this.#say(said, (api) => set(api, was, back));
+    this.id = id;
+    this.#enter('tx', 'panel');
   }
 
   async saveItem(): Promise<void> {

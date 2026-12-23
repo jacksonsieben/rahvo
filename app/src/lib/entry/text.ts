@@ -35,6 +35,15 @@ export function shapeOf(tx: Transaction, items: readonly PlanItem[]): string {
   return mark(shape, TINT[shape]);
 }
 
+/**
+ * Money that came back on something: it lowers the line it belongs to, or
+ * Unplanned, instead of adding to the income.
+ */
+export function isRefund(tx: Transaction, items: readonly PlanItem[]): boolean {
+  if (tx.amount_minor <= 0) return false;
+  return tx.flow === 'expense' || (tx.flow === 'income' && itemOf(tx, items) !== undefined);
+}
+
 /** What a transaction is for, in the words of the plan. */
 export function whatFor(tx: Transaction, items: readonly PlanItem[], start: string): string {
   const item = itemOf(tx, items);
@@ -47,6 +56,10 @@ export function whatFor(tx: Transaction, items: readonly PlanItem[], start: stri
       return t('month.line_saving');
     case 'income':
     case 'expense':
+      if (isRefund(tx, items)) {
+        const name = item && versionOf(item, start)?.name;
+        return name ? t('entry.refund_of', { name }) : t('entry.refund_unplanned');
+      }
       if (item) return versionOf(item, start)?.name ?? '';
       if (tx.flow === 'expense') return t('entry.not_planned');
       return t(tx.main_income ? 'month.main_income' : 'entry.income');

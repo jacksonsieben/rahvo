@@ -15,6 +15,7 @@
   import TransactionDelete from './TransactionDelete.svelte';
   import TransactionDetail from './TransactionDetail.svelte';
   import TransactionForm from './TransactionForm.svelte';
+  import TransactionRefund from './TransactionRefund.svelte';
 
   let {
     api,
@@ -63,6 +64,8 @@
     <TransactionDetail {api} {desk} tx={desk.transaction} />
   {:else if mode === 'delete-tx' && desk.transaction}
     <TransactionDelete {api} {desk} tx={desk.transaction} />
+  {:else if mode === 'refund-tx' && desk.transaction}
+    <TransactionRefund {desk} tx={desk.transaction} />
   {:else if mode === 'new-item' || mode === 'edit-item'}
     <ItemForm {api} {desk} />
   {:else if mode === 'delete-item' && desk.planItem}

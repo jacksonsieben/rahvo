@@ -104,6 +104,8 @@ export const ptBR: Messages = {
     'Este servidor ainda não tem conta: crie a primeira com o código de instalação.',
   'error.date_in_future': 'Escolha um dia que já chegou.',
   'error.period_open': 'Este mês ainda está aberto.',
+  'error.not_income': 'Só dinheiro que entrou pode ser o seu salário.',
+  'error.no_payer': 'Este crédito não diz quem pagou, então o próximo não pode ser reconhecido.',
   'error.not_found': 'Isto não existe mais.',
   'error.password_wrong': 'A senha atual está errada.',
   'error.unauthorized': 'Sua sessão terminou. Recarregue o Rahvo e entre de novo.',
@@ -337,6 +339,12 @@ export const ptBR: Messages = {
   'month.link_title': 'Ligar um pagamento a {name}',
   'month.link_text':
     'Escolha o gasto que o pagou. Ele sai de Não planejado e vai para a linha dele.',
+  'month.link_back_text': 'Ou escolha um reembolso dele. Sai da Receita e vai para a linha dele.',
+  'month.salary_pick': 'Escolher o seu salário',
+  'month.salary_other': 'É outro',
+  'month.salary_title': 'Qual destes é o seu salário?',
+  'month.salary_text':
+    'Escolha uma chegada. O Rahvo segue quem paga: cada mês começa no dia em que o salário chega.',
   'month.link_none': 'Não há gasto sem item do plano neste mês.',
 
   'transactions.search': 'Buscar descrição ou valor',
@@ -611,6 +619,21 @@ export const ptBR: Messages = {
   'entry.restored': 'Ela voltou.',
   'entry.ignored': 'Ignorada.',
   'entry.counts_again': 'Voltou a contar.',
+  'entry.is_salary': 'Este é o meu salário',
+  'entry.salary_set': 'Seus meses agora começam quando este salário chega.',
+  'entry.is_refund': 'É um reembolso',
+  'entry.refund_other': 'Reembolso de…',
+  'entry.is_income': 'É receita',
+  'entry.refund_title': 'Reembolso de',
+  'entry.refund_text':
+    'Escolha do que é este reembolso. Ele diminui essa linha em vez de somar à sua receita.',
+  'entry.refund_unplanned_name': 'Algo fora do plano',
+  'entry.refund_unplanned_text': 'Diminui o Não planejado',
+  'entry.refund_of': 'Reembolso · {name}',
+  'entry.refund_unplanned': 'Reembolso · fora do plano',
+  'entry.refund_set': 'Contado como reembolso.',
+  'entry.income_set': 'Contado como receita.',
+  'entry.back': 'Voltar',
   'entry.free_now': 'Livre agora: {amount}.',
 
   'plan.edit': 'Editar o plano',
