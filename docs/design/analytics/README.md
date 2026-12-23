@@ -9,7 +9,7 @@ do [shell](../shell/README.md) e com os padrões do [mês](../month/README.md) e
 [lançamentos à mão](../entry/README.md). Só design: nenhum código do app.
 
 Abra [`index.html`](index.html) no navegador. Cada tela segue o que o spec supõe.
-As **16 decisões** (as 14 do spec, uma levantada aqui e uma pedida na revisão do PR: como desenhar o gasto por período; a 11 já foi decidida no PR, as outras 15 estão em aberto) estão em
+As **16 decisões** (as 14 do spec, uma levantada aqui e uma pedida na revisão do PR: como desenhar o gasto por período; a 11 e a 16 já foram decididas no PR, as outras 14 estão em aberto) estão em
 [`options.html`](options.html), cada uma com as alternativas lado a lado e os
 mesmos números das outras telas, para o operador escolher.
 
@@ -35,7 +35,7 @@ its alternatives side by side.
 | 13 | Yearly and irregular bills | Not projected, and said under the year | Yearly plan items; a “usual per year” |
 | 14 | How many categories under the month | The 3 largest and the rest | 5; the proportion bar only |
 | 15 | **Saving still to come: Spent or Kept?** (not in the spec) | In Kept | In Spent, as the spec's formula reads |
-| 16 | **Spent per period: how to draw it** (asked on the PR) | Cells: ▲ per €200, ○ up to the projection | Bars (`?alt=bars`); distance from the usual, one row per period (`?alt=diff`). Any page takes `?alt=`; `late.html` shows them |
+| 16 | Spent per period: how to draw it (asked on the PR) | **Decided on the PR:** bars, on every screen with the chart; the open period solid so far and pale up to its projection, the usual dashed | Cells of ▲ and ○, and the distance from the usual, were dropped |
 
 Decision 15 is a question about the spec itself. Its projection says *spent so
 far + plan still to come + the usual unplanned*, and the plan still to come

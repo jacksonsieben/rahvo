@@ -1134,8 +1134,6 @@ button.cz__row:hover { background: var(--surface-2); }
 .an-usual { stroke: var(--ink-2); stroke-width: .06; stroke-dasharray: .3 .2; }
 .an-t--sel { fill: var(--ink); font-weight: 700; }
 .an-t--v { fill: var(--ink-2); font-size: .36px; }
-.an-t--row { font-size: .62px; }
-.an-trend__svg--rows { max-height: none !important; }
 .an-t--v { font-size: .55px; }
 .an-series { display: block; width: 100%; max-width: 360px; height: auto; }
 
@@ -2425,40 +2423,9 @@ button.cz__row:hover { background: var(--surface-2); }
   }
 
   /* ------------------------------------------------------------- trend
-   * Spent per period, one cell = €200. The open period: ▲ so far, then ○
-   * up to its projection. A partial period is drawn in outline. */
-  function trendSVG(from, sel, opts) {
-    opts = opts || {};
-    var cols = [], max = 0, pr = A.projection();
-    for (var i = Math.max(from, A.S.first); i <= A.CUR; i++) {
-      var p = A.period(i), v = opts.per30 ? A.per30(i) : p.spent, proj = i === A.CUR && pr.spentAtClose != null && !opts.per30 ? pr.spentAtClose : 0;
-      cols.push({ i: i, p: p, v: v, proj: proj });
-      max = Math.max(max, v, proj);
-    }
-    var unit = 20000, rows = Math.max(6, Math.ceil(max / unit)), body = "", w = cols.length * 2 - 1;
-    var closed = cols.filter(function (c) { return !c.p.open && !c.p.p.partial; }).slice(-6).map(function (c) { return c.v; });
-    var u = closed.length >= 3 ? A.median(closed) : null;
-    cols.forEach(function (c, k) {
-      var x = k * 2, n = Math.round(c.v / unit), np = Math.round(c.proj / unit), g = "";
-      for (var y = 0; y < Math.max(n, np); y++) {
-        if (y < n) g += c.p.p.partial ? DM.cell("ring", x, rows - 1 - y, T.triangle) : DM.cell("triangle", x, rows - 1 - y, T.triangle);
-        else g += DM.cell("ring", x, rows - 1 - y, "var(--ink-3)");
-      }
-      var label = c.p.p.short.slice(0, 3).toUpperCase() + (c.p.p.partial ? "*" : "");
-      g += '<text x="' + (x + 0.5) + '" y="' + (rows + 0.95) + '" text-anchor="middle" class="ch__t' + (c.i === sel ? " an-t--sel" : "") + '">' + label + "</text>";
-      if (c.i === sel) g += '<rect x="' + (x - 0.2) + '" y="' + (rows + 1.25) + '" width="1.4" height=".14" fill="var(--ink)"/>';
-      var tip = c.p.p.name + " · " + eur(c.v) + (c.p.open ? t(" so far", " até agora") + (c.proj ? t(" · about ", " · cerca de ") + eur(c.proj) + t(" at close", " no fechamento") : "") : "") + (c.p.p.partial ? t(" · partial", " · parcial") : "");
-      var href = c.i === A.CUR ? "analytics.html" : "closed.html?p=" + c.i;
-      body += opts.static ? '<g><title>' + tip + "</title>" + g + "</g>" : '<a href="' + lang(href) + '" class="an-col" aria-label="' + tip + '"><title>' + tip + '</title><rect x="' + (x - 0.4) + '" y="0" width="1.8" height="' + (rows + 1.4) + '" fill="transparent"/>' + g + "</a>";
-    });
-    if (u != null) {
-      var yu = rows - u / unit;
-      body += '<line x1="-0.4" x2="' + (w + 0.4) + '" y1="' + yu.toFixed(2) + '" y2="' + yu.toFixed(2) + '" class="an-usual"/>';
-    }
-    return { svg: '<svg class="an-trend__svg" viewBox="-0.6 -0.3 ' + (w + 1.2) + " " + (rows + 1.9) + '" role="group" aria-label="' + t("Spent per period", "Gasto por período") + '">' + body + "</svg>", usual: u };
-  }
-  /* Two other ways to draw the same series, for the operator to compare
-   * (PR #64): ?alt=bars and ?alt=diff. Neither uses ▲ or ○. */
+   * Spent per period, as bars (decision 16, chosen on PR #64). The open
+   * period: solid so far, pale up to its projection. A partial period is
+   * paler, and marked *. */
   function trendCols(from) {
     var cols = [], pr = A.projection();
     for (var i = Math.max(from, A.S.first); i <= A.CUR; i++) {
@@ -2496,42 +2463,13 @@ button.cz__row:hover { background: var(--surface-2); }
     body += '<line x1="-0.4" x2="' + (w + 0.4) + '" y1="' + (top + H) + '" y2="' + (top + H) + '" stroke="var(--line)" stroke-width=".04"/>';
     return { svg: '<svg class="an-trend__svg" viewBox="-0.6 0 ' + (w + 1.2) + " " + (top + H + 1.4) + '" role="group" aria-label="' + t("Spent per period", "Gasto por período") + '">' + body + "</svg>", usual: d.u };
   }
-  /* Against the usual: one row per period, how far it was above or below
-   * the usual. Above in yellow (never red), below in grey. */
-  function trendDiff(from, sel) {
-    var d = trendCols(from), cols = d.cols;
-    if (d.u == null) return trendBars(from, sel);
-    var max = 1, rows = "";
-    cols.forEach(function (c) { max = Math.max(max, Math.abs((c.proj || c.v) - d.u)); });
-    var mid = 10.5, half = 4.6, rh = 1.7, R = "ch__t an-t--row";
-    cols.forEach(function (c, n) {
-      var y = n * rh, ty = (y + 1.05).toFixed(2), v = c.proj || c.v, dv = v - d.u, len = Math.abs(dv) / max * half, up = dv > 0;
-      var g = '<text x="0" y="' + ty + '" class="' + R + (c.i === sel ? " an-t--sel" : "") + '">' + c.p.p.short.slice(0, 3).toUpperCase() + (c.p.p.partial ? "*" : "") + "</text>";
-      g += '<text x="2.6" y="' + ty + '" class="' + R + '">' + k(v) + (c.proj ? "?" : "") + "</text>";
-      g += '<rect x="' + (up ? mid : mid - len).toFixed(2) + '" y="' + (y + 0.4).toFixed(2) + '" width="' + Math.max(len, 0.05).toFixed(2) + '" height=".9" fill="' + (up ? T.half : "var(--ink-3)") + '"' + (c.proj || c.p.p.partial ? ' fill-opacity=".45"' : "") + "/>";
-      g += '<text x="' + (up ? mid + len + 0.25 : mid - len - 0.25).toFixed(2) + '" y="' + ty + '" text-anchor="' + (up ? "start" : "end") + '" class="' + R + '">' + (Math.abs(dv) < 100 ? t("≈ usual", "≈ habitual") : (up ? "+" : "−") + short(Math.abs(dv)).replace("−", "")) + "</text>";
-      rows += colLink(c, g, 0, 18, 0).replace('y="0" width="18" height="0"', 'y="' + y + '" width="18" height="' + rh + '"');
-    });
-    var h = cols.length * rh;
-    rows += '<line x1="' + mid + '" x2="' + mid + '" y1="0" y2="' + h + '" class="an-usual"/>';
-    rows += '<text x="' + mid + '" y="' + (h + 0.9) + '" text-anchor="middle" class="' + R + '">' + t("usual ", "habitual ") + short(d.u) + "</text>";
-    return { svg: '<svg class="an-trend__svg an-trend__svg--rows" viewBox="-0.3 -0.1 18.6 ' + (h + 1.3) + '" role="group" aria-label="' + t("Spent per period, against the usual", "Gasto por período, contra o habitual") + '">' + rows + "</svg>", usual: d.u };
-  }
-  function trendBlock(sel, opts) {
-    opts = opts || {};
-    var alt = opts.alt || q("alt");
-    if (!opts.per30 && (alt === "bars" || alt === "diff")) {
-      var f = alt === "bars" ? trendBars : trendDiff, s6 = f(A.CUR - 5, sel), s12 = f(0, sel);
-      var key2 = alt === "bars"
-        ? t("Spent per period · pale: December at close, estimate (?) · ", "Gasto por período · claro: dezembro no fechamento, estimativa (?) · ") + (s6.usual != null ? t("— the usual, ", "— o habitual, ") + short(s6.usual) : t("no usual line yet", "ainda sem linha do habitual"))
-        : t("How far each period was from the usual for a whole period · yellow: above · grey: below · December: at close, estimate (?)", "Quanto cada período ficou longe do habitual de um período inteiro · amarelo: acima · cinza: abaixo · dezembro: no fechamento, estimativa (?)");
-      return '<div class="an-trend an-trend--6">' + s6.svg + '</div><div class="an-trend an-trend--12">' + s12.svg + '</div><p class="ch-key">' + key2 + (A.S.first === 0 ? t(" · * partial", " · * parcial") : "") + "</p>";
-    }
-    var six = trendSVG(A.CUR - 5, sel, opts), twelve = trendSVG(0, sel, opts);
-    var key = t("One cell = €200 spent · ○ December at close, estimate · ", "Uma célula = € 200 gastos · ○ dezembro no fechamento, estimativa · ") +
-      (six.usual != null ? t("— the usual for a whole period, ", "— o habitual de um período inteiro, ") + short(six.usual) : t("no usual line yet", "ainda sem linha do habitual")) +
+  function trendBlock(sel) {
+    var s6 = trendBars(A.CUR - 5, sel), s12 = trendBars(0, sel), pr = A.projection();
+    var key = t("Spent per period", "Gasto por período") +
+      (pr.spentAtClose != null ? t(" · pale: December at close, estimate (?)", " · claro: dezembro no fechamento, estimativa (?)") : "") +
+      (s6.usual != null ? t(" · — the usual for a whole period, ", " · — o habitual de um período inteiro, ") + short(s6.usual) : t(" · no usual line yet", " · ainda sem linha do habitual")) +
       (A.S.first === 0 ? t(" · * partial", " · * parcial") : "");
-    return '<div class="an-trend an-trend--6">' + six.svg + "</div>" + '<div class="an-trend an-trend--12">' + twelve.svg + "</div>" + '<p class="ch-key">' + key + "</p>";
+    return '<div class="an-trend an-trend--6">' + s6.svg + '</div><div class="an-trend an-trend--12">' + s12.svg + '</div><p class="ch-key">' + key + "</p>";
   }
   function compare(r) {
     if (r.list) return "";
@@ -2607,17 +2545,17 @@ button.cz__row:hover { background: var(--surface-2); }
   /* ------------------------------------------------------------ details
    * A category, a line of the four, the method, the left out. Phone: a
    * bottom sheet. Desktop: a panel on the right. */
-  function seriesCells(c, upto) {
+  function seriesBars(c, upto) {
     var list = [];
     for (var i = Math.max(A.S.first, upto - 5); i <= upto; i++) list.push(A.period(i));
     var max = Math.max.apply(null, list.map(function (p) { return p.cats[c]; }).concat([1])), rows = 8, body = "";
     list.forEach(function (p, k) {
-      var n = Math.round(p.cats[c] / max * rows), x = k * 2;
-      for (var y = 0; y < n; y++) body += DM.cell(p.p.partial ? "ring" : "triangle", x, rows - 1 - y, p.open ? T.half : T.triangle);
+      var n = p.cats[c] / max * rows, x = k * 2;
+      body += '<rect x="' + x + '" y="' + (rows - n).toFixed(2) + '" width="1" height="' + n.toFixed(2) + '" fill="' + T.triangle + '"' + (p.p.partial ? ' fill-opacity=".45"' : "") + "/>";
       body += '<text x="' + (x + 0.5) + '" y="' + (rows + 0.95) + '" text-anchor="middle" class="ch__t">' + p.p.short.slice(0, 3).toUpperCase() + "</text>";
-      body += '<text x="' + (x + 0.5) + '" y="' + (rows - n - 0.3) + '" text-anchor="middle" class="ch__t an-t--v">' + short(p.cats[c]).replace("€", "").trim() + "</text>";
+      body += '<text x="' + (x + 0.5) + '" y="' + (rows - n - 0.3).toFixed(2) + '" text-anchor="middle" class="ch__t an-t--v">' + short(p.cats[c]).replace("€", "").trim() + "</text>";
     });
-    return '<svg class="an-series" viewBox="-0.6 -1.4 ' + (list.length * 2 + 0.2) + " " + (rows + 2.6) + '" role="img" aria-label="' + t("The same category in the last periods", "A mesma categoria nos últimos períodos") + '">' + body + "</svg>";
+    return '<svg class="an-series" viewBox="-0.6 -1.4 ' + (list.length * 2 + 0.2) + " " + (rows + 2.6) + '" role="img" aria-label="' + t("The same category in the last periods", "A mesma categoria nos últimos períodos") + '">' + body + '<line x1="-0.4" x2="' + (list.length * 2 - 0.6) + '" y1="' + rows + '" y2="' + rows + '" stroke="var(--line)" stroke-width=".04"/></svg>';
   }
   function txRow(x, act) {
     return '<li class="lrow"><span class="lrow__body"><span class="lrow__title d-block">' + esc(x.name) + '</span><span class="lrow__meta d-block">' + E.day(x.date) + " · " + esc(E.acc(x.acc).name) + (x.cp && x.cp !== x.name ? " · " + esc(x.cp) : "") + "</span></span>" +
@@ -2650,7 +2588,7 @@ button.cz__row:hover { background: var(--surface-2); }
       }).join("") + (rest ? '<li class="lrow"><span class="lrow__body"><span class="lrow__title d-block muted">' + t("Others", "Outros") + '</span></span><span class="lrow__trail amount">' + eur(-rest) + "</span></li>" : "") + "</ul>";
     }
     var upto = r.list ? A.CUR : r.i;
-    out += '<p class="overline an-ov">' + t("The same category, last periods", "A mesma categoria, últimos períodos") + "</p>" + seriesCells(id, upto);
+    out += '<p class="overline an-ov">' + t("The same category, last periods", "A mesma categoria, últimos períodos") + "</p>" + seriesBars(id, upto);
     if (r.txs) {
       out += '<p class="overline an-ov">' + r.txs[id].length + " " + plural(r.txs[id].length, t("transaction", "transação"), t("transactions", "transações")) + '</p><ul class="list an-dl">' +
         r.txs[id].slice().reverse().map(function (x) { return txRow(x); }).join("") + "</ul>";
@@ -2759,7 +2697,7 @@ button.cz__row:hover { background: var(--surface-2); }
   /* ------------------------------------------------------- the screen */
   function current() {
     if (state === "range") { var n = q("n") === "3" ? 3 : 6; return A.range(A.CUR - n + 1, A.CUR); }
-    if (state === "closed") { var p = +q("p"); if (!(p >= 0 && p < A.CUR)) p = 10; return A.period(p); }
+    if (state === "closed") { var p = q("p") == null ? 10 : +q("p"); if (!(p >= 0 && p < A.CUR)) p = 10; return A.period(p); }
     return A.period(A.CUR);
   }
   function screenHTML() {
@@ -2872,7 +2810,7 @@ button.cz__row:hover { background: var(--surface-2); }
     DM = window.rahvoDM; T = DM.tint;
     /* options.html draws some of these views inline, without the screen. */
     window.rahvoAnViews = {
-      trend: function (alt) { return trendBlock(A.CUR, { alt: alt }); },
+      trend: function () { return trendBlock(A.CUR); },
       where: function (how) { return whereItWent(A.period(A.CUR), how); },
       late: STARTS.late
     };
@@ -3066,17 +3004,12 @@ button.cz__row:hover { background: var(--surface-2); }
         alt(t("In Kept", "Em Guardado"), line(t("Spent at close", "Gasto no fechamento"), eur(-pr.spentAtClose)) + line(t("Kept at close", "Guardado no fechamento"), eur(-E.SAVING)), t("Kept is never spending, as everywhere else in analytics.", "Guardado nunca é gasto, como em todo o resto das análises."), true),
         alt(t("In Spent, as the spec reads", "Em Gasto, como o spec diz"), line(t("Spent at close", "Gasto no fechamento"), eur(-(pr.spentAtClose + pr.savingLeft))) + line(t("Kept at close", "Guardado no fechamento"), eur(-cur.keptTotal)), t("The spec's formula, word for word. Saving would show as spending.", "A fórmula do spec, ao pé da letra. A poupança apareceria como gasto."))]));
 
-    /* The late-salary December, drawn inline in each version (no iframe). */
-    var keep = { today: A.S.today, late: A.S.late }, charts = {};
-    V.late(); ["cells", "bars", "diff"].forEach(function (k) { charts[k] = V.trend(k); });
-    A.S.today = keep.today; A.S.late = keep.late;
-    var fr = function (alt) { return '<div class="op-inline op-inline--trend">' + charts[alt || "cells"] + "</div>"; };
-    var op = function (alt) { var u = lang("late.html" + (alt ? "?alt=" + alt : "")); return '<a href="' + u + '">' + t("Open (phone)", "Abrir (celular)") + "</a> · " + t("on a wide window it shows 12 periods", "numa janela larga mostra 12 períodos"); };
-    out.push(q(16, t("Spent per period: how to draw it", "Gasto por período: como desenhar"),
-      t("Asked on the PR: the ▲ and ○ cells don't make it clear what is happening. Three versions of the same series (the late-salary December), to choose one.", "Pedido no PR: as células ▲ e ○ não deixam claro o que está acontecendo. Três versões da mesma série (o dezembro do salário atrasado), para escolher uma."), [
-        alt(t("Cells (the current one)", "Células (a atual)"), fr(""), t("One ▲ per €200, ○ up to the projection, a dashed usual. Matches the cascade's dot matrix. ", "Um ▲ por € 200, ○ até a projeção, o habitual tracejado. Combina com a matriz de pontos da cascata. ") + op("")),
-        alt(t("Bars", "Barras"), fr("bars"), t("A solid bar per period with its amount on top; December solid so far and pale up to its estimate; the usual dashed. ", "Uma barra sólida por período com o valor em cima; dezembro sólido até agora e claro até a estimativa; o habitual tracejado. ") + op("bars")),
-        alt(t("Against the usual", "Contra o habitual"), fr("diff"), t("A row per period: how far above (yellow) or below (grey) the usual it ended. Answers “is it changing?” directly; hides the totals' size. Without a usual it falls back to the bars. ", "Uma linha por período: quanto acima (amarelo) ou abaixo (cinza) do habitual ele terminou. Responde “está mudando?” direto; esconde o tamanho dos totais. Sem habitual, volta para as barras. ") + op("diff"))]));
+    /* The late-salary December, drawn inline (no iframe). */
+    var keep = { today: A.S.today, late: A.S.late };
+    V.late(); var bars = V.trend(); A.S.today = keep.today; A.S.late = keep.late;
+    out.push(q(16, t("Spent per period: how to draw it · decided", "Gasto por período: como desenhar · decidida"),
+      t("Asked on the PR, then decided there: bars, on every screen with this chart. The ▲ cells and the distance from the usual were dropped.", "Pedida no PR e decidida lá: barras, em todas as telas com este gráfico. As células ▲ e a distância do habitual saíram."), [
+        alt(t("Bars", "Barras"), '<div class="op-inline op-inline--trend">' + bars + "</div>", t("A solid bar per period with its amount on top; December solid so far and pale up to its estimate; the usual dashed. ", "Uma barra sólida por período com o valor em cima; dezembro sólido até agora e claro até a estimativa; o habitual tracejado. ") + '<a href="' + lang("late.html") + '">' + t("See it", "Ver") + "</a>", "decided")]));
 
     return out.join("");
   }

@@ -154,17 +154,12 @@
         alt(t("In Kept", "Em Guardado"), line(t("Spent at close", "Gasto no fechamento"), eur(-pr.spentAtClose)) + line(t("Kept at close", "Guardado no fechamento"), eur(-E.SAVING)), t("Kept is never spending, as everywhere else in analytics.", "Guardado nunca é gasto, como em todo o resto das análises."), true),
         alt(t("In Spent, as the spec reads", "Em Gasto, como o spec diz"), line(t("Spent at close", "Gasto no fechamento"), eur(-(pr.spentAtClose + pr.savingLeft))) + line(t("Kept at close", "Guardado no fechamento"), eur(-cur.keptTotal)), t("The spec's formula, word for word. Saving would show as spending.", "A fórmula do spec, ao pé da letra. A poupança apareceria como gasto."))]));
 
-    /* The late-salary December, drawn inline in each version (no iframe). */
-    var keep = { today: A.S.today, late: A.S.late }, charts = {};
-    V.late(); ["cells", "bars", "diff"].forEach(function (k) { charts[k] = V.trend(k); });
-    A.S.today = keep.today; A.S.late = keep.late;
-    var fr = function (alt) { return '<div class="op-inline op-inline--trend">' + charts[alt || "cells"] + "</div>"; };
-    var op = function (alt) { var u = lang("late.html" + (alt ? "?alt=" + alt : "")); return '<a href="' + u + '">' + t("Open (phone)", "Abrir (celular)") + "</a> · " + t("on a wide window it shows 12 periods", "numa janela larga mostra 12 períodos"); };
-    out.push(q(16, t("Spent per period: how to draw it", "Gasto por período: como desenhar"),
-      t("Asked on the PR: the ▲ and ○ cells don't make it clear what is happening. Three versions of the same series (the late-salary December), to choose one.", "Pedido no PR: as células ▲ e ○ não deixam claro o que está acontecendo. Três versões da mesma série (o dezembro do salário atrasado), para escolher uma."), [
-        alt(t("Cells (the current one)", "Células (a atual)"), fr(""), t("One ▲ per €200, ○ up to the projection, a dashed usual. Matches the cascade's dot matrix. ", "Um ▲ por € 200, ○ até a projeção, o habitual tracejado. Combina com a matriz de pontos da cascata. ") + op("")),
-        alt(t("Bars", "Barras"), fr("bars"), t("A solid bar per period with its amount on top; December solid so far and pale up to its estimate; the usual dashed. ", "Uma barra sólida por período com o valor em cima; dezembro sólido até agora e claro até a estimativa; o habitual tracejado. ") + op("bars")),
-        alt(t("Against the usual", "Contra o habitual"), fr("diff"), t("A row per period: how far above (yellow) or below (grey) the usual it ended. Answers “is it changing?” directly; hides the totals' size. Without a usual it falls back to the bars. ", "Uma linha por período: quanto acima (amarelo) ou abaixo (cinza) do habitual ele terminou. Responde “está mudando?” direto; esconde o tamanho dos totais. Sem habitual, volta para as barras. ") + op("diff"))]));
+    /* The late-salary December, drawn inline (no iframe). */
+    var keep = { today: A.S.today, late: A.S.late };
+    V.late(); var bars = V.trend(); A.S.today = keep.today; A.S.late = keep.late;
+    out.push(q(16, t("Spent per period: how to draw it · decided", "Gasto por período: como desenhar · decidida"),
+      t("Asked on the PR, then decided there: bars, on every screen with this chart. The ▲ cells and the distance from the usual were dropped.", "Pedida no PR e decidida lá: barras, em todas as telas com este gráfico. As células ▲ e a distância do habitual saíram."), [
+        alt(t("Bars", "Barras"), '<div class="op-inline op-inline--trend">' + bars + "</div>", t("A solid bar per period with its amount on top; December solid so far and pale up to its estimate; the usual dashed. ", "Uma barra sólida por período com o valor em cima; dezembro sólido até agora e claro até a estimativa; o habitual tracejado. ") + '<a href="' + lang("late.html") + '">' + t("See it", "Ver") + "</a>", "decided")]));
 
     return out.join("");
   }

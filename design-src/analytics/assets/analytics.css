@@ -94,8 +94,6 @@
 .an-usual { stroke: var(--ink-2); stroke-width: .06; stroke-dasharray: .3 .2; }
 .an-t--sel { fill: var(--ink); font-weight: 700; }
 .an-t--v { fill: var(--ink-2); font-size: .36px; }
-.an-t--row { font-size: .62px; }
-.an-trend__svg--rows { max-height: none !important; }
 .an-t--v { font-size: .55px; }
 .an-series { display: block; width: 100%; max-width: 360px; height: auto; }
 
