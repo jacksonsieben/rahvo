@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="b" data-force-dir="b">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Categories · Compare</title>
+<link rel="stylesheet" href="../shell/assets/base.css">
+<link rel="stylesheet" href="../shell/assets/b-piste.css">
+<link rel="stylesheet" href="../month/assets/month.css">
+<link rel="stylesheet" href="assets/cat.css">
+<script src="../shell/assets/dotmatrix.js"></script>
+<script src="../shell/assets/mockup.js"></script>
+<script src="assets/decisions.js"></script>
+</head>
+<body>
+<div class="doc ca-compare">
+  <header>
+    <p class="overline"><a href="index.html">Categories</a> · open decision</p>
+    <h1 id="title" style="margin-top: 8px"></h1>
+    <p class="lead" id="lead"></p>
+    <nav class="ca-tabs" id="other" aria-label="Other decisions" style="flex-wrap: wrap; margin-top: 16px"></nav>
+  </header>
+  <section><div class="mo-frames" id="frames"></div></section>
+</div>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search), lang = q.get("lang") === "pt" ? "pt" : "en", D = window.rahvoDecisions;
+  var d = D.filter(function (x) { return x.id === q.get("d"); })[0] || D[0], L = "ABC";
+  document.title = "Rahvo · Categories · " + d.title;
+  document.getElementById("title").textContent = (/^\d+$/.test(d.id) ? d.id + ". " : "") + d.title;
+  document.getElementById("lead").textContent = (d.note ? d.note + " " : "") + "Each frame is the same screen with one alternative; A is what spec 05 assumes. They work: try them.";
+  document.getElementById("other").innerHTML = D.filter(function (x) { return x.page; }).map(function (x) {
+    return '<a href="compare.html?d=' + x.id + "&lang=" + lang + '"' + (x === d ? ' aria-current="page"' : "") + ">" + (/^\d+$/.test(x.id) ? x.id : "Form") + "</a>";
+  }).join("") + '<a href="compare.html?d=' + d.id + "&lang=" + (lang === "pt" ? "en" : "pt") + '">' + (lang === "pt" ? "English" : "Português") + "</a>";
+  document.getElementById("frames").innerHTML = d.page ? d.alts.map(function (a, k) {
+    var src = d.page + "?alt=" + L[k].toLowerCase() + "&lang=" + lang;
+    return '<figure><iframe src="' + src + '" title="' + L[k] + ": " + a[0] + '" loading="lazy"></iframe><figcaption><b>' + L[k] + " · " + a[0] + "</b>" + a[1] + ' <a href="' + src + '">Open</a></figcaption></figure>';
+  }).join("") : "<p>No screen changes for this one. See the README.</p>";
+})();
+</script>
+</body>
+</html>
