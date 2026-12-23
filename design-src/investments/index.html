@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="b" data-force-dir="b">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Investments with Trading 212</title>
+<link rel="stylesheet" href="../shell/assets/base.css">
+<link rel="stylesheet" href="../shell/assets/b-piste.css">
+<link rel="stylesheet" href="../month/assets/month.css">
+<link rel="stylesheet" href="../entry/assets/entry.css">
+<link rel="stylesheet" href="assets/inv.css">
+<script src="../shell/assets/dotmatrix.js"></script>
+<script src="../shell/assets/mockup.js"></script>
+</head>
+<body>
+<div class="doc">
+  <header>
+    <span data-logo="lg"></span>
+    <h1 style="margin-top: 24px">Investments: Trading 212</h1>
+    <p class="lead">Mockups for issue #49, following spec 08: connecting a Trading 212 account with an API key, what the account holds and what it is worth, its dividends, and how a deposit shows up in the month. On phone and desktop, in English and Brazilian Portuguese. No app code.</p>
+    <p class="small muted" style="margin-top: 12px">The account and every figure are invented; the instruments are real names, for realism only. December is the approved month's December, to the cent: a €100 deposit to Trading 212 is one of its two saving items, and Free now stays €112.70. Open a page on a wide window for the desktop layout. The pill on each page switches the theme, the notes and the language.</p>
+  </header>
+
+  <section>
+    <h2>Connecting Trading 212</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>Accounts, with Investments</b><p>Trading 212 gets a group of its own, with what it is worth as of the last refresh.</p><nav><a href="accounts.html?lang=en">English</a><a href="accounts.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Add an account</b><p>A bank, Trading 212, or one kept by hand.</p><nav><a href="add.html?lang=en">English</a><a href="add.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Connect: the form</b><p>Where to make the key, the read-only permissions to turn on, key and secret, real money or demo, a name.</p><nav><a href="connect.html?lang=en">English</a><a href="connect.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Connect: a permission missing</b><p>Trading 212 answered 403 for dividends: the form names the permission to turn on. Nothing is saved.</p><nav><a href="connect-errors.html?lang=en">English</a><a href="connect-errors.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Connect: key refused</b><p>Trading 212 answered 401: both fields are marked.</p><nav><a href="connect-wrong.html?lang=en">English</a><a href="connect-wrong.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Connected, first sync running</b><p>The key is checked; it can also place orders, so a warning. The history comes page by page.</p><nav><a href="connected.html?lang=en">English</a><a href="connected.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>The account</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>What it holds and is worth</b><p>Worth now with its time, cash and invested, money in and out, the value over time, holdings, December’s cash movements.</p><nav><a href="portfolio.html?lang=en">English</a><a href="portfolio.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>A holding</b><p>Apple: quantity, price in dollars, value in euros, its buy with the FX fee, its dividends.</p><nav><a href="holding.html?lang=en">English</a><a href="holding.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Dividends and interest</b><p>What 2026 paid, by holding, and every payment.</p><nav><a href="dividends.html?lang=en">English</a><a href="dividends.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Cash off by €3.10</b><p>The reconciliation on the cash part, and the movements around the gap.</p><nav><a href="off.html?lang=en">English</a><a href="off.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Key refused</b><p>The key was deleted in Trading 212: syncing stops, everything stays, a new key fixes it.</p><nav><a href="revoked.html?lang=en">English</a><a href="revoked.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Key about to end</b><p>You gave the key an end date when connecting (decision 9, decided): 14 days before, the account warns and offers to replace it.</p><nav><a href="expiring.html?lang=en">English</a><a href="expiring.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Replace the key: another account</b><p>A key of another Trading 212 account is refused, and says how to add that one.</p><nav><a href="replace.html?lang=en">English</a><a href="replace.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>The month</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>December, Saving open</b><p>The cascade as approved; the deposit fills the saving item “Invest”, on the bank’s date.</p><nav><a href="month.html?lang=en">English</a><a href="month.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>The first deposit, asked once</b><p>Same amount, a day apart, no IBAN on the Trading 212 side: Rahvo asks, and the answer becomes a rule.</p><nav><a href="review.html?lang=en">English</a><a href="review.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>December with a withdrawal to Checking</b><p>€250 out of Trading 212 to Checking on 17 Dec is taken from savings (decision 2, decided): Saving €50.00, Free now €362.70.</p><nav><a href="month-withdrawal.html?lang=en">English</a><a href="month-withdrawal.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Open decisions, side by side</h2>
+    <p class="small muted" style="margin-bottom: 12px">Also on the page: 1 where the key lives, 5 fees, 7 what is kept of the values, 10 an untracked account, 11 demo.</p>
+    <div class="mo-states">
+      <div class="en-state"><b>All of them</b><p>Each decision of spec 08 that changes a screen (2, 4 and 9 are decided), with its alternatives next to each other.</p><nav><a href="compare.html?lang=en">English</a><a href="compare.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>2 · How a withdrawal counts · decided</b><p>To Checking: taken from savings. To a savings account: a plain transfer.</p><nav><a href="compare.html?lang=en#d2">English</a><a href="compare.html?lang=pt#d2">Português</a></nav></div>
+      <div class="en-state"><b>4 · How fresh the value is · decided</b><p>4 times a day with the history sync, and when you open the account.</p><nav><a href="compare.html?lang=en#d4">English</a><a href="compare.html?lang=pt#d4">Português</a></nav></div>
+      <div class="en-state"><b>9 · Key expiry · decided</b><p>From Trading 212 if it says; otherwise an optional date on the form, warned before it ends.</p><nav><a href="compare.html?lang=en#d9">English</a><a href="compare.html?lang=pt#d9">Português</a></nav></div>
+      <div class="en-state"><b>3 · Dividends in the cascade</b><p>Kept out while in the broker, or income when paid.</p><nav><a href="compare.html?lang=en#d3">English</a><a href="compare.html?lang=pt#d3">Português</a></nav></div>
+      <div class="en-state"><b>6 · Profit and loss</b><p>Not shown, or Trading 212’s own figures.</p><nav><a href="compare.html?lang=en#d6">English</a><a href="compare.html?lang=pt#d6">Português</a></nav></div>
+      <div class="en-state"><b>12 · Holdings detail</b><p>Positions and fills, or only the total.</p><nav><a href="compare.html?lang=en#d12">English</a><a href="compare.html?lang=pt#d12">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>What is decided here</h2>
+    <ul class="mo-q">
+      <li><b>A withdrawal counts by where it lands</b> (decision 2, decided on the PR). Out of Trading 212 into Checking, or any account that is not savings: taken from savings, so it lowers the month’s Saving and raises Free now. Into a savings account such as Wise Jar: a plain transfer, counted nowhere.</li>
+      <li><b>The worth refreshes 4 times a day and on opening</b> (decision 4, decided on the PR): with each history sync, and when the app opens the account, at most once a minute.</li>
+      <li><b>The key’s end date: from Trading 212 if it says, otherwise optional on the form</b> (decision 9, decided on the PR). Its API gives no expiry today, so the form asks; with a date, the account warns 14, 3 and 1 days before and on the day.</li>
+      <li><b>Investments live in Accounts.</b> No sixth place in the navigation: a group in the account list, after the bank connections, and Trading 212 is one more thing “Add” offers.</li>
+      <li><b>The key is checked before anything is saved.</b> One call per permission. A 401 marks key and secret; a 403 names the permission to turn on in Trading 212. A key that can also place orders works, with a warning.</li>
+      <li><b>The secret is never shown again.</b> The connection shows the key’s last 4 characters, the date it was added, real money or demo, and when it last synced.</li>
+      <li><b>The worth is Trading 212’s figure, with its time.</b> “Worth now · as of 14:00”: cash, invested, total. Rahvo derives none of it and computes no gain or percentage.</li>
+      <li><b>Money in, money out instead of performance.</b> Put in, taken out, net, next to what it is worth and the cost of what it holds.</li>
+      <li><b>The value over time is the approved balance line</b>, one cell a week, with what was put in drawn under it. Before the history starts, nothing is drawn.</li>
+      <li><b>Buys and sells are inside the account.</b> They open from a holding, and they are never transactions nor in the month.</li>
+      <li><b>A deposit is saving.</b> It fills the saving item, once, on the bank’s date; the first one is asked in Review and becomes a rule.</li>
+      <li><b>The cash check is the reconciliation of spec 02</b>, on the cash part only: “Rahvo is €3.10 off”, with what is around the gap.</li>
+      <li><b>Removing a connection keeps the account.</b> Only the key goes; the screen says to delete it in Trading 212 too.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Open questions</h2>
+    <p class="small muted" style="margin-bottom: 12px">The twelve open decisions of spec 08 are in the README and on the page above. These are about the design.</p>
+    <ul class="mo-q">
+      <li><b>A place of its own?</b> Investments stay inside Accounts here. A sixth place in the navigation would give the value over time more room, at the cost of one more tab on the phone.</li>
+      <li><b>The value on the month?</b> The month shows only the deposit. Should it say anywhere what Trading 212 is worth, or is that only for the account?</li>
+      <li><b>One chart or two?</b> The value and what was put in share one chart. They could be two rows instead.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Other screens</h2>
+    <ul class="linklist">
+      <li><a href="../month/index.html">The month: the cascade <span>approved design, issue #5</span></a></li>
+      <li><a href="../entry/index.html">By hand: transactions and the plan <span>approved design, issue #26</span></a></li>
+      <li><a href="../shell/index.html">Identity, navigation and sign-in <span>approved design, issue #3</span></a></li>
+    </ul>
+  </section>
+</div>
+</body>
+</html>
