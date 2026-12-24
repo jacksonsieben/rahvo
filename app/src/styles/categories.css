@@ -41,6 +41,10 @@
   color: var(--ink-3);
   padding-left: 8px;
 }
+.ca-chip--ask {
+  border-style: dashed;
+  color: var(--ink-2);
+}
 .ca-chip--off {
   color: var(--ink-3);
   text-decoration: line-through;
@@ -230,4 +234,158 @@
   position: static;
   width: 32px;
   height: 32px;
+}
+
+/* The rule offered with a category */
+.ca-offer {
+  padding: var(--s-3);
+  background: var(--surface-2);
+}
+.ca-offer b {
+  font-weight: 650;
+}
+.ca-cond {
+  display: grid;
+  gap: var(--s-3);
+  padding-left: var(--s-4);
+  border-left: 2px solid var(--line);
+}
+
+/* Several transactions at once: from 720 px, as the approved mockup has it */
+.ca-selbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  gap: var(--s-2);
+  align-items: center;
+  padding: var(--s-2) var(--s-3);
+  background: var(--ink);
+  color: var(--bg);
+}
+.ca-selbar span {
+  flex: 1;
+  font: 600 12px/1 var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.ca-selbar .btn--ghost {
+  color: var(--bg);
+}
+.ca-tick {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--ink-2);
+}
+.ca-tick.is-on {
+  background: var(--c-blue);
+  border-color: var(--c-blue);
+  box-shadow: inset 0 0 0 3px var(--surface);
+}
+.en-row:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+@media (max-width: 719px) {
+  .ca-select {
+    display: none;
+  }
+}
+
+/* Categories | Rules */
+.ca-tabs {
+  display: flex;
+  gap: var(--s-1);
+  border-bottom: 1px solid var(--line);
+}
+.ca-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  margin-bottom: -1px;
+  padding: 0 var(--s-3);
+  border-bottom: 3px solid transparent;
+  color: var(--ink-2);
+  font: 600 12px/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+.ca-tabs a[aria-current='page'] {
+  color: var(--ink);
+  border-color: var(--c-blue);
+}
+
+/* The rules, in their order */
+.ca-rule {
+  display: flex;
+  align-items: center;
+}
+.ca-rule + .ca-rule {
+  border-top: 1px solid var(--line);
+}
+.ca-rule__n {
+  flex: none;
+  width: 32px;
+  text-align: center;
+  font: 600 12px/1 var(--font-mono);
+  color: var(--ink-3);
+}
+.ca-rule .lrow {
+  flex: 1;
+  min-width: 0;
+  padding-left: 0;
+}
+.ca-rule .lrow__title,
+.ca-rule .lrow__meta {
+  white-space: normal;
+}
+.ca-rule .lrow__title {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.ca-rule__move {
+  display: flex;
+  flex-direction: column;
+  padding-right: var(--s-2);
+}
+.ca-rule__move .icon-btn {
+  width: 36px;
+  height: 30px;
+}
+.ca-rule__move .icon-btn[disabled] {
+  opacity: 0.25;
+}
+
+/* A rule's conditions, and what changing it moves */
+.ca-conds {
+  display: grid;
+  gap: var(--s-2);
+}
+.ca-cond-row {
+  display: flex;
+  gap: var(--s-2);
+  align-items: center;
+}
+.ca-cond-row .input {
+  flex: 1;
+  min-width: 0;
+}
+.ca-cond-k {
+  flex: none;
+  width: 104px;
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+}
+.en-fx .ca-big-n {
+  margin: 0 0 var(--s-2);
+  color: var(--ink);
+  font-weight: 650;
+}
+.en-fx .ca-closed {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 var(--s-2);
 }

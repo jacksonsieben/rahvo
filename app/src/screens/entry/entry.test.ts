@@ -68,6 +68,8 @@ function tx(id: string, name: string, amount_minor: number, rest: Partial<Transa
     category_item_id: null,
     category: null,
     idle_category: null,
+    category_rule_id: null,
+    suggestion: null,
     transfer: null,
     ...rest,
   };
@@ -133,7 +135,8 @@ function server(change: Partial<State> = {}) {
       if (place === 'month') return Response.json(view);
       if (place === 'accounts') return Response.json(state.accounts);
       if (place === 'plan-items') return Response.json(state.items);
-      if (place === 'categories') return Response.json([]);
+      if (place === 'categories' || place === 'category-rules') return Response.json([]);
+      if (pathname === '/api/review/categories') return Response.json([]);
       if (place === 'transactions' && action === 'history') return Response.json([]);
       if (place === 'transactions') {
         // Either the ones that count or the deleted ones, never both.

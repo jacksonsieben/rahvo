@@ -142,6 +142,8 @@ async function show(change: Partial<State> = {}, path: '/review' | '/transaction
         '/api/transactions': deleted ? [] : state.transactions,
         '/api/review': state.questions,
         '/api/rules': state.rules,
+        '/api/category-rules': [],
+        '/api/review/categories': [],
         '/api/transfers/rejected': state.rejected,
       };
       return Response.json(pathname.endsWith('/history') ? [] : answers[pathname]);
@@ -358,6 +360,8 @@ describe('what was answered before', () => {
       category_item_id: null,
       category: null,
       idle_category: null,
+      category_rule_id: null,
+      suggestion: null,
       transfer: {
         account_id: 'wallet',
         transaction_id: 'b',

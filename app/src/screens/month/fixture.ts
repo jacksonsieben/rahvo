@@ -10,7 +10,7 @@ export function transaction(
   booked_on: string,
   main_income = false,
 ): MonthTransaction {
-  return { id, name, amount_minor, booked_on, account: 'Everyday', main_income };
+  return { id, name, amount_minor, booked_on, account: 'Everyday', main_income, category: null };
 }
 
 export function item(id: string, type: MonthItem['type'], rest: Partial<MonthItem>): MonthItem {

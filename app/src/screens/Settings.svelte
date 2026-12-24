@@ -137,6 +137,16 @@
           <Icon name="chevron" class="lrow__chev" />
         </a>
       </li>
+      <li>
+        <a class="lrow" href="/category-rules" onclick={(e) => navigate(e, '/category-rules')}>
+          <span class="lrow__lead"><Svg svg={mark('bar', TINT.bar)} /></span>
+          <span class="lrow__body">
+            <span class="lrow__title d-block">{t('crules.title')}</span>
+            <span class="lrow__meta d-block">{t('settings.crules_text')}</span>
+          </span>
+          <Icon name="chevron" class="lrow__chev" />
+        </a>
+      </li>
     </ul>
   </div>
 </section>

@@ -11,6 +11,7 @@
   import { amount } from '../lib/month/text';
   import Icon from '../lib/ui/Icon.svelte';
   import Svg from '../lib/ui/Svg.svelte';
+  import Tabs from './categories/Tabs.svelte';
   import Choice from './entry/Choice.svelte';
   import Failed from './entry/Failed.svelte';
   import Panel from './entry/Panel.svelte';
@@ -46,7 +47,9 @@
     const item = desk.items.find(({ id }) => id === category.plan_item_id);
     const count = countOf(desk.categories, category.id);
     return [
-      count > 0 ? tn('categories.count', count) : t('categories.not_used'),
+      count > 0 || category.rules > 0 ? tn('categories.count', count) : t('categories.not_used'),
+      category.rules > 0 &&
+        tn(isOffered(category) ? 'categories.rules' : 'categories.still_sets', category.rules),
       item && versionOf(item, desk.start)?.name,
     ]
       .filter(Boolean)
@@ -100,6 +103,7 @@
     <p class="topbar__sub mo-sub">{t('categories.sub').toLocaleUpperCase(locale())}</p>
 
     <div class="stack-lg">
+      <Tabs at="/categories" />
       <Choice
         name="categories-kind"
         label={t('categories.kind')}

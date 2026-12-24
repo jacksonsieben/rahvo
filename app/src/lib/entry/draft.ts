@@ -55,7 +55,25 @@ export interface AccountDraft {
 }
 
 export type Errors = Partial<
-  Record<'amount' | 'name' | 'date' | 'account' | 'due' | 'balance' | 'text' | 'into', string>
+  Record<
+    | 'amount'
+    | 'name'
+    | 'date'
+    | 'account'
+    | 'due'
+    | 'balance'
+    | 'text'
+    | 'into'
+    // Of a rule about categories.
+    | 'payee'
+    | 'iban'
+    | 'description'
+    | 'above'
+    | 'below'
+    | 'days'
+    | 'shown',
+    string
+  >
 >;
 
 /** What a transaction is called on screen. */

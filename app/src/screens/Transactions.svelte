@@ -6,9 +6,10 @@
   import type { Api, Transaction } from '../lib/api/client';
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
   import { familyOf, kindFor } from '../lib/categories';
+  import { askedOf } from '../lib/category-rules';
   import { nameOf } from '../lib/entry/draft';
   import { dayHeading, isRefund, movement, shapeOf, whatFor } from '../lib/entry/text';
-  import { locale, t } from '../lib/i18n/index.svelte';
+  import { locale, t, tn } from '../lib/i18n/index.svelte';
   import { money } from '../lib/money';
   import { amount } from '../lib/month/text';
   import { navigate } from '../lib/router.svelte';
@@ -29,6 +30,8 @@
     'edit-tx',
     'tx',
     'pick-category',
+    'offer-category',
+    'pick-for-several',
     'delete-tx',
     'ignore-tx',
     'refund-tx',
@@ -55,6 +58,10 @@
 
   /** What can have a category says so with a chip; the rest says what it is. */
   const hasChip = (tx: Transaction) => kindFor(tx) !== null && !tx.deleted;
+
+  /** The rows are ticked, not opened. */
+  const selecting = $derived(desk.picked !== null);
+  const isPicked = (tx: Transaction) => desk.picked?.includes(tx.id) ?? false;
 
   const about = (tx: Transaction) => {
     const account = desk.accountOf(tx.account_id)?.name;
@@ -102,6 +109,15 @@
   <p class="small muted">
     {t(canWrite ? 'transactions.choose_or_write' : 'transactions.choose')}
   </p>
+{/snippet}
+
+{#snippet chip(tx: Transaction)}
+  {@const asked = askedOf(tx)}
+  <Chip
+    category={desk.categoryOf(asked?.category ?? tx.category)}
+    ask={asked !== null}
+    tag={tx.category && tx.suggestion?.accepted ? t('category.auto_tag') : ''}
+  />
 {/snippet}
 
 {#snippet keep()}
@@ -191,6 +207,25 @@
       {/if}
       {#if !canWrite}{@render keep()}{/if}
 
+      {#if desk.picked}
+        {@const mixed = desk.pickedKinds.length > 1}
+        <div class="ca-selbar" role="region" aria-label={t('transactions.selection')}>
+          <span role="status">{tn('transactions.selected', desk.picked.length)}</span>
+          <button
+            class="btn"
+            type="button"
+            disabled={desk.picked.length === 0 || mixed}
+            onclick={() => desk.show('pick-for-several')}
+          >
+            {t('transactions.categorise')}
+          </button>
+          <button class="btn btn--ghost" type="button" onclick={() => desk.select(false)}>
+            {t('transactions.stop_selecting')}
+          </button>
+        </div>
+        {#if mixed}<p class="en-foot" role="status">{t('category.bulk_mixed')}</p>{/if}
+      {/if}
+
       <section class="en-days" aria-label={t('transactions.list')}>
         {#each days as { day, transactions } (day)}
           <h2 class="en-day">{dayHeading(day, desk.today(), desk.yesterday)}</h2>
@@ -204,10 +239,19 @@
                     class:en-void={tx.deleted}
                     class:en-off={tx.flow === 'ignored'}
                     data-row={tx.id}
+                    role={selecting ? 'checkbox' : undefined}
+                    aria-checked={selecting ? isPicked(tx) : undefined}
                     aria-current={desk.id === tx.id ? 'true' : undefined}
-                    onclick={() => desk.show('tx', tx.id)}
+                    disabled={selecting && !hasChip(tx)}
+                    onclick={() => (selecting ? desk.tick(tx.id) : desk.show('tx', tx.id))}
                   >
-                    <span class="lrow__lead"><Svg svg={shapeOf(tx, desk.items)} /></span>
+                    <span class="lrow__lead">
+                      {#if selecting}
+                        <span class="ca-tick" class:is-on={isPicked(tx)}></span>
+                      {:else}
+                        <Svg svg={shapeOf(tx, desk.items)} />
+                      {/if}
+                    </span>
                     <span class="lrow__body">
                       <span class="lrow__title d-block">{nameOf(tx)}</span>
                       <span class="lrow__meta d-block">
@@ -216,7 +260,7 @@
                             <Icon name="pen" />
                           </span>
                         {/if}
-                        {#if hasChip(tx)}<Chip category={desk.categoryOf(tx.category)} />{/if}
+                        {#if hasChip(tx)}{@render chip(tx)}{/if}
                         {about(tx)}
                       </span>
                     </span>

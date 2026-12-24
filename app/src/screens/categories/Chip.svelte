@@ -8,17 +8,24 @@
   let {
     category,
     off = false,
+    ask = false,
+    tag = '',
   }: {
     category: Category | undefined;
     /** Kept, but it doesn't count. */
     off?: boolean;
+    /** Only suggested: "Groceries?" */
+    ask?: boolean;
+    /** What set it, when it wasn't the person. */
+    tag?: string;
   } = $props();
 </script>
 
 {#if category}
-  <span class="ca-chip" class:ca-chip--off={off}>
+  <span class="ca-chip" class:ca-chip--off={off} class:ca-chip--ask={ask}>
     <Svg svg={markOf(category, 10)} />
-    <span>{category.name}</span>
+    <span>{ask ? t('category.maybe', { name: category.name }) : category.name}</span>
+    {#if tag}<i>{tag}</i>{/if}
     {#if category.archived_at}<i>{t('categories.archived_tag')}</i>{/if}
   </span>
 {:else}

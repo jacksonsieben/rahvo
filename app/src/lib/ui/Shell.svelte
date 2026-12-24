@@ -39,7 +39,11 @@
   let menu = $state(false);
 
   /** The places reached from another one, which stays marked. */
-  const PART_OF: Partial<Record<Place, Place>> = { categories: 'settings' };
+  const PART_OF: Partial<Record<Place, Place>> = {
+    categories: 'settings',
+    'category-rules': 'settings',
+    unplanned: 'month',
+  };
 
   const PLACES: { id: Place; label: MessageKey; icon: DmIcon }[] = [
     { id: 'month', label: 'nav.month', icon: 'month' },
@@ -102,7 +106,7 @@
           <Icon name="back" />
         </a>
       {/if}
-      {#if place === 'plan'}
+      {#if place === 'plan' || place === 'unplanned'}
         <a
           class="icon-btn en-back"
           href="/"
@@ -112,7 +116,7 @@
           <Icon name="back" />
         </a>
       {/if}
-      {#if place === 'categories'}
+      {#if place === 'categories' || place === 'category-rules'}
         <a
           class="icon-btn en-back"
           href="/settings"
