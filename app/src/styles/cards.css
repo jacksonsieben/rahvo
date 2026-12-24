@@ -95,6 +95,9 @@
   border-top: 1px solid var(--line);
 }
 .cd-stmt__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
   padding: var(--s-3) var(--s-4);
   border-top: 1px solid var(--line);
 }
@@ -113,4 +116,71 @@
   display: flex;
   align-items: center;
   color: var(--ink-2);
+}
+
+/* Instalments: a cell for each one */
+.cd-inst {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  margin-top: 6px;
+}
+.cd-wrap {
+  white-space: normal;
+}
+.cd-plan {
+  margin-top: var(--s-2);
+  border-top: 1px solid var(--line);
+}
+.cd-plan .lrow {
+  padding-left: 0;
+  padding-right: 0;
+}
+.cd-plan .lrow__meta {
+  white-space: normal;
+}
+.cd-in > * + * {
+  margin-top: var(--s-1);
+}
+.cd-preview {
+  padding: var(--s-3);
+  background: var(--surface-2);
+}
+.cd-preview .mo-sum {
+  border-top: 0;
+}
+.cd-preview .mo-sum div {
+  padding: 8px 0;
+  border-color: var(--dot);
+}
+.cd-preview .mo-sum + p {
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+}
+.cd-preview .is-this {
+  font-weight: 650;
+}
+
+/* Why two transactions were matched */
+.cd-why {
+  list-style: none;
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font: 500 12px/1.5 var(--font-mono);
+  color: var(--ink-2);
+}
+.cd-why li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.cd-why b {
+  color: var(--ink);
+  font-weight: 650;
+}
+.cd-why__sum {
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
 }

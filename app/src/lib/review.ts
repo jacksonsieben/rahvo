@@ -79,14 +79,18 @@ export function sideAmount(tx: ReviewTransaction): string {
 }
 
 const SIGNALS: Record<TransferSignal, MessageKey | null> = {
-  // Said by the amount.
+  // Said by the amount and the days.
   converted: null,
+  same_amount: null,
+  days_apart: null,
   debit_iban: 'review.why_debit_iban',
   credit_iban: 'review.why_credit_iban',
   other_iban: 'review.why_other_iban',
   reference: 'review.why_reference',
   own_name: 'review.why_own_name',
   wording: 'review.why_wording',
+  pays_card: 'review.why_pays_card',
+  statement_total: 'review.why_statement_total',
 };
 
 /** Why Rahvo thinks so, and how sure it is. */

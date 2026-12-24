@@ -20,6 +20,7 @@ export function transaction(
     main_income,
     category: null,
     other_side: null,
+    instalment: null,
     ...change,
   };
 }
@@ -67,6 +68,7 @@ export function december(change: Partial<Month> = {}): Month {
       income_minor: 300000,
       carried_minor: -8000,
       fixed_minor: 120000,
+      instalments_minor: 0,
       saving_minor: 30000,
       taken_from_savings_minor: 0,
       variable_minor: 60000,
@@ -79,6 +81,8 @@ export function december(change: Partial<Month> = {}): Month {
       per_day_minor: 6107,
     },
     income: [transaction('salary', 'Acme Ltd', 300000, '2026-11-27', true)],
+    instalments: [],
+    committed_next: null,
     items: [
       item('Rent', 'fixed', {
         planned_minor: 100000,

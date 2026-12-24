@@ -261,6 +261,7 @@ async function show(path: Path, change: Partial<State> = {}) {
         '/api/accounts': [BANK],
         '/api/categories': CATEGORIES,
         '/api/transactions': listed,
+        '/api/instalments': { plans: [], declined: [] },
         '/api/category-rules': state.rules,
         '/api/rules': state.flowRules,
         '/api/review/categories': state.groups,

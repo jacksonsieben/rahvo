@@ -36,6 +36,9 @@
     'ignore-tx',
     'refund-tx',
     'undo-transfer',
+    'split-tx',
+    'plan',
+    'end-plan',
     'edit-rule',
   ];
 

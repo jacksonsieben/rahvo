@@ -11,7 +11,10 @@ import {
   type CategoryRuleChange,
   type Change,
   type ChildrenGo,
+  type DeclinedInstalment,
   type Flow,
+  type InstalmentPlan,
+  type InstalmentsEnd,
   type MonthItem,
   type NewTransaction,
   type PlanItem,
@@ -45,6 +48,7 @@ import {
   type Offer,
 } from '../category-rules';
 import { locale, t, tn } from '../i18n/index.svelte';
+import { isSplit, toCome } from '../instalments';
 import { parseMoney } from '../money';
 import type { MonthData } from '../month/data.svelte';
 import { amount } from '../month/text';
@@ -58,11 +62,15 @@ import {
   checkAccount,
   checkCard,
   checkItem,
+  checkSplit,
   checkTransaction,
   emptyCard,
+  emptySplit,
   itemBody,
   itemDraft,
   itemState,
+  splitBody,
+  splitOf,
   transactionBody,
   transactionDraft,
   versionOf,
@@ -71,6 +79,7 @@ import {
   type CardDraft,
   type Errors,
   type ItemDraft,
+  type SplitDraft,
   type TransactionDraft,
 } from './draft';
 import { emptyRule, ruleBody, ruleDraft, type RuleDraft } from '../review';
@@ -89,6 +98,9 @@ export type Mode =
   | 'ignore-tx'
   | 'refund-tx'
   | 'undo-transfer'
+  | 'split-tx'
+  | 'plan'
+  | 'end-plan'
   | 'edit-rule'
   | 'new-item'
   | 'edit-item'
@@ -128,6 +140,10 @@ export class Desk {
   groups = $state.raw<CategoryQuestion[]>([]);
   /** The transactions ticked to be categorised at once; null when not selecting. */
   picked = $state.raw<string[] | null>(null);
+  /** The card purchases paid in instalments. */
+  plans = $state.raw<InstalmentPlan[]>([]);
+  /** The lines that read like an instalment and were said not to be. */
+  declined = $state.raw<DeclinedInstalment[]>([]);
   loaded = $state(false);
   error = $state<unknown>(null);
 
@@ -146,6 +162,9 @@ export class Desk {
   card = $state<CardDraft>(emptyCard('EUR'));
   category = $state<CategoryDraft>(emptyCategory());
   merge = $state<{ into: string; children: ChildrenGo }>({ into: '', children: 'top_level' });
+  split = $state<SplitDraft>(emptySplit());
+  /** How the open plan ends, and on which statement. */
+  end = $state<InstalmentsEnd>({ month: '', why: 'paid_off' });
   rule = $state<RuleDraft>(emptyRule());
   /** The category chosen for one or a group, and the rule that goes with it. */
   offer = $state<Offer>(emptyOffer());
@@ -240,6 +259,10 @@ export class Desk {
     if (category === 'transfer' || what === 'none') return null;
     return what ?? this.itemOfCategory(category);
   }
+  /** The plan the panel is about. */
+  get plan(): InstalmentPlan | undefined {
+    return this.plans.find(({ id }) => id === this.id);
+  }
   get openRule(): Rule | undefined {
     return this.rules.find(({ id }) => id === this.id);
   }
@@ -290,6 +313,7 @@ export class Desk {
         categoryRules,
         groups,
         inCategory,
+        { plans, declined },
       ] = await Promise.all([
         api.accounts(),
         api.transactions(),
@@ -299,8 +323,11 @@ export class Desk {
         api.categoryRules(this.today()),
         api.categoryQuestions(),
         filter === 'all' || filter === 'none' ? null : api.transactionsIn(filter),
+        api.instalments(this.today()),
       ]);
       if (asked !== this.#asked) return;
+      this.plans = plans;
+      this.declined = declined;
       this.categories = categories;
       this.uncategorised = uncategorised;
       this.categoryRules = categoryRules;
@@ -362,6 +389,8 @@ export class Desk {
     this.accounts = [];
     this.transactions = [];
     this.items = [];
+    this.plans = [];
+    this.declined = [];
     this.categories = [];
     this.uncategorised = [];
     this.categoryRules = [];
@@ -396,6 +425,8 @@ export class Desk {
         return JSON.stringify(this.card);
       case 'edit-rule':
         return JSON.stringify(this.rule);
+      case 'split-tx':
+        return JSON.stringify(this.split);
       case 'edit-category-rule':
         return JSON.stringify(this.categoryRule);
       case 'offer-category':
@@ -478,6 +509,24 @@ export class Desk {
     if (this.mode !== 'new-category') return;
     this.category = emptyCategory(kind, parent);
     this.#was = this.#typed();
+  }
+
+  /** Splits a purchase the bank booked whole; `of` is what the form shows of it. */
+  startSplit(of: Pick<SplitDraft, 'id' | 'account' | 'name' | 'on' | 'minor' | 'currency'>): void {
+    this.show('split-tx', of.id);
+    if (this.mode !== 'split-tx' || this.leaving) return;
+    this.split = { ...emptySplit(), ...of };
+    this.#was = this.#typed();
+    this.focus = { on: 'field' };
+  }
+
+  /** What was left of the open plan is on one statement: the open one at first. */
+  startEnd(why: InstalmentsEnd['why']): void {
+    const { plan } = this;
+    if (!plan) return;
+    const next = plan.instalments.find(({ state }) => state === 'open') ?? toCome(plan)[0];
+    this.show('end-plan', plan.id);
+    this.end = { month: next?.month ?? '', why };
   }
 
   #enter(mode: Mode, focus: Focus): void {
@@ -599,6 +648,16 @@ export class Desk {
         const change = now.status === 'skipped' ? 'unskip_plan_item' : 'skip_plan_item';
         return { change, id: now.id, day: this.start };
       }
+      case 'split-tx': {
+        const split = splitBody(this.split);
+        const fits = split && Object.keys(checkSplit(this.split)).length === 0;
+        if (!fits || this.split.currency !== this.currency) return null;
+        return { change: 'split_purchase', split };
+      }
+      case 'end-plan': {
+        const { id, end } = this;
+        return id && end.month ? { change: 'end_instalments', id, end: { ...end } } : null;
+      }
       default:
         return null;
     }
@@ -694,8 +753,11 @@ export class Desk {
     return false;
   }
 
-  /** `another`: opens an empty form again, on the same day and account. */
-  async saveTransaction(another = false): Promise<void> {
+  /**
+   * `then`: "another" opens an empty form again, on the same day and account;
+   * "split" goes on to its instalments.
+   */
+  async saveTransaction(then: 'another' | 'split' | null = null): Promise<void> {
     const currency = this.txCurrency;
     if (!this.#valid(checkTransaction(this.tx, currency, this.today()))) return;
     const { date, account } = this.tx;
@@ -715,9 +777,17 @@ export class Desk {
       return;
     }
     this.#say(t('entry.added'), (api) => api.deleteTransaction(id));
-    if (another) {
+    if (then === 'another') {
       this.tx = { ...emptyTransaction(date, account) };
       this.#enter('new-tx', 'field');
+    } else if (then === 'split') {
+      const { toast } = this;
+      this.#enter('tx', 'panel');
+      const { amount_minor, description, booked_on } = body;
+      const of = { account, name: description, on: booked_on, currency };
+      this.startSplit({ id, minor: 0 - amount_minor, ...of });
+      // It was added, and that can be undone, whatever comes of the split.
+      this.toast = toast;
     } else {
       this.shut();
     }
@@ -979,6 +1049,69 @@ export class Desk {
     if (!saved) return false;
     this.#say(t(`review.said_${body.answer}`), (api) => api.undoAnswer(saved.done));
     return true;
+  }
+
+  /* -------------------------------------------------------- instalments */
+
+  async saveSplit(): Promise<void> {
+    if (!this.#valid(checkSplit(this.split))) return;
+    const body = splitBody(this.split);
+    if (!body) return;
+    const saved = await this.#run((api) => api.splitPurchase(this.today(), body));
+    if (!saved) return;
+    const { id } = saved.done;
+    this.#say(t('cards.split_done', { count: body.count }), (api) => api.undoInstalments(id));
+    this.id = id;
+    this.#enter('plan', 'panel');
+  }
+
+  /** Undoes the open plan: its purchase counts as the bank booked it. */
+  async undoPlan(): Promise<void> {
+    const old = this.plan;
+    if (!old || !(await this.#run((api) => api.undoInstalments(old.id)))) return;
+    this.#say(
+      t(isSplit(old) ? 'cards.unsplit_done' : 'cards.not_instalments_done'),
+      async (api) => {
+        const { transaction_id, ended } = old;
+        const today = this.today();
+        const id = isSplit(old)
+          ? (await api.splitPurchase(today, splitOf(old))).id
+          : (await api.answerReview({ answer: 'instalments', transaction_id })).instalment_plan_id;
+        if (id && ended) await api.endInstalments(today, id, ended);
+      },
+    );
+    this.shut();
+  }
+
+  async endPlan(): Promise<void> {
+    const old = this.plan;
+    if (!old || !this.end.month) return;
+    const { id } = old;
+    const end = { ...this.end };
+    if (!(await this.#run((api) => api.endInstalments(this.today(), id, end)))) return;
+    this.#say(t('cards.end_done'), (api) => api.resumeInstalments(id));
+    this.#enter('plan', 'panel');
+  }
+
+  async resumePlan(): Promise<void> {
+    const old = this.plan;
+    if (!old?.ended) return;
+    const { id, ended } = old;
+    if (!(await this.#run((api) => api.resumeInstalments(id)))) return;
+    this.#say(t('cards.end_undone'), (api) => api.endInstalments(this.today(), id, ended));
+    this.#enter('plan', 'panel');
+  }
+
+  /** A line said not to be an instalment is one after all. */
+  async acceptInstalment(transaction_id: string): Promise<void> {
+    const saved = await this.#run((api) =>
+      api.answerReview({ answer: 'instalments', transaction_id }),
+    );
+    if (!saved) return;
+    const plan = saved.done.instalment_plan_id;
+    // Taking the plan away says again that they are not.
+    this.#say(t('review.said_instalments'), plan ? (api) => api.undoInstalments(plan) : null);
+    this.#enter('tx', 'panel');
   }
 
   /** "Not a transfer", of the transaction that is open. */

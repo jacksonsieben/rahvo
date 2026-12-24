@@ -1,6 +1,7 @@
 <!-- Writing a transaction, or editing one written by hand. -->
 <script lang="ts">
   import type { Api, MonthPreview, PlanItem } from '../../lib/api/client';
+  import { hasDays } from '../../lib/cards';
   import { monthName } from '../../lib/dates';
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { totalOf } from '../../lib/categories';
@@ -37,6 +38,16 @@
   const moves = $derived.by(() => {
     if (draft.direction === 'out') return 'category.not_spending';
     return desk.onCard ? 'cards.is_payment_option' : 'category.not_income';
+  });
+  /** A purchase on a card whose statements are known may be paid in instalments. */
+  const splits = $derived.by(() => {
+    const account = desk.accountOf(draft.account);
+    return (
+      draft.direction === 'out' &&
+      draft.category !== 'transfer' &&
+      account?.card?.settings.entry === 'purchases' &&
+      hasDays(account)
+    );
   });
   const counted = $derived(desk.items.find(({ id }) => id === desk.draftItem));
   const shape = $derived<Shape>(
@@ -242,9 +253,14 @@
       {t(desk.failed ? 'entry.try_again' : edit ? 'entry.save' : 'entry.add')}
     </button>
     {#if !edit && !desk.failed}
-      <button class="btn btn--ghost" type="button" onclick={() => desk.saveTransaction(true)}>
+      <button class="btn btn--ghost" type="button" onclick={() => desk.saveTransaction('another')}>
         {t('entry.add_another')}
       </button>
+      {#if splits}
+        <button class="btn btn--ghost" type="button" onclick={() => desk.saveTransaction('split')}>
+          {t('cards.split_add')}
+        </button>
+      {/if}
     {/if}
   </Actions>
 </form>

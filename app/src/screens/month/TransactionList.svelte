@@ -38,7 +38,13 @@
         <span class="chip chip--warn">{t('month.maybe_salary')}</span>
       {/if}
     </span>
-    <span class="lrow__meta d-block">{tx.account} · {shortDay(tx.booked_on)}</span>
+    <span class="lrow__meta d-block">
+      {tx.account} · {shortDay(tx.booked_on)}{#if tx.instalment}
+        · {t('cards.inst_line', {
+          number: tx.instalment.number,
+          count: tx.instalment.count,
+        })}{/if}
+    </span>
   </span>
   <span class="lrow__trail amount" class:amount--in={tx.amount_minor > 0}>
     {#if onPick}
@@ -51,7 +57,7 @@
 {/snippet}
 
 <ul class="list">
-  {#each transactions as tx (tx.id)}
+  {#each transactions as tx (`${tx.id} ${tx.instalment?.number ?? ''}`)}
     {#if onPick}
       <li>
         <button type="button" class="lrow" {disabled} onclick={() => onPick(tx)}>

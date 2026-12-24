@@ -96,7 +96,7 @@ export function cardMeta(card: Account, statement: Statement | null | undefined)
 export function lineMark(line: StatementLine, type: string | undefined): string {
   let shape: Shape = 'quarter';
   if (line.amount_minor > 0) shape = 'circle';
-  else if (type === 'fixed') shape = 'square';
+  else if (line.instalment || type === 'fixed') shape = 'square';
   else if (type === 'variable') shape = 'triangle';
   return mark(shape, TINT[shape]);
 }

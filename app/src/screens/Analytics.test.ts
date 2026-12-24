@@ -141,6 +141,8 @@ function server(
         ]);
       case '/api/transactions':
         return Response.json(url.searchParams.get('category') === 'none' ? [PARKING] : []);
+      case '/api/instalments':
+        return Response.json({ plans: [], declined: [] });
       case '/api/categories':
         return Response.json([TRANSPORT]);
       case '/api/transactions/t6/category-rules':

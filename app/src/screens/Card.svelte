@@ -17,10 +17,11 @@
   } from '../lib/cards';
   import type { Connections } from '../lib/connections.svelte';
   import { dayRange, monthName, ordinal, shortDay } from '../lib/dates';
-  import type { Shape } from '../lib/dm';
+  import { TINT, type Shape } from '../lib/dm';
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
   import { errorText } from '../lib/errors';
   import { locale, t, tn } from '../lib/i18n/index.svelte';
+  import { planCells, planMeta, statesOf, sumOf, toCome } from '../lib/instalments';
   import { typedMoney } from '../lib/money';
   import { mark } from '../lib/month/cascade';
   import { amount } from '../lib/month/text';
@@ -32,6 +33,7 @@
   import Svg from '../lib/ui/Svg.svelte';
   import ClosingForm from './cards/ClosingForm.svelte';
   import FindPayment from './cards/FindPayment.svelte';
+  import SplitPick from './cards/SplitPick.svelte';
   import StatementCard from './cards/StatementCard.svelte';
   import Failed from './entry/Failed.svelte';
   import Panel from './entry/Panel.svelte';
@@ -53,6 +55,9 @@
     'ignore-tx',
     'refund-tx',
     'undo-transfer',
+    'split-tx',
+    'plan',
+    'end-plan',
   ];
   /** How many of the other statements show at first. */
   const FEW = 6;
@@ -66,7 +71,7 @@
   let view = $state.raw<CardView | null>(null);
   let error = $state<unknown>(null);
   let every = $state(false);
-  let sheet = $state<'closing' | 'payment' | null>(null);
+  let sheet = $state<'closing' | 'payment' | 'split' | null>(null);
   /** The statement the sheet is about. */
   let about = $state.raw<Statement | null>(null);
 
@@ -98,6 +103,7 @@
   const others = $derived(
     statements.filter((statement) => statement.month !== shown?.statement.month),
   );
+  const plans = $derived(mine?.instalments ?? []);
   const last = $derived(statements.find((statement) => statement.status !== 'open'));
   /** The day the statement after the one shown closes: payments until then are its own. */
   const paidBy = $derived.by(() => {
@@ -194,7 +200,7 @@
     }
   });
 
-  function open(which: 'closing' | 'payment', statement: Statement) {
+  function open(which: 'closing' | 'payment' | 'split', statement: Statement) {
     desk.failed = '';
     about = statement;
     sheet = which;
@@ -330,10 +336,49 @@
             {currency}
             {paidBy}
             onMove={() => shown && open('closing', shown.statement)}
+            onSplit={() => shown && open('split', shown.statement)}
           />
         </section>
       {:else if hasDays(account) && mine && !error}
         <p class="en-foot">{t('cards.no_statements')}</p>
+      {/if}
+
+      {#if plans.length > 0}
+        <section>
+          <div class="section-title"><h2>{t('cards.instalments')}</h2></div>
+          <div class="card card--flush">
+            <ul class="list">
+              {#each plans as plan (plan.id)}
+                {@const left = toCome(plan)}
+                <li>
+                  <button
+                    class="lrow"
+                    type="button"
+                    data-row={plan.id}
+                    aria-current={desk.id === plan.id ? 'true' : undefined}
+                    onclick={() => desk.show('plan', plan.id)}
+                  >
+                    <span class="lrow__lead"><Svg svg={mark('square', TINT.square)} /></span>
+                    <span class="lrow__body">
+                      <span class="lrow__title d-block">{plan.name || '—'}</span>
+                      <span class="lrow__meta d-block cd-wrap">{planMeta(plan, currency)}</span>
+                      <Svg svg={planCells(statesOf(plan))} />
+                    </span>
+                    <span class="lrow__trail">
+                      {#if left.length > 0}
+                        <span class="amount d-block">{amount(sumOf(left), currency)}</span>
+                        <span class="small muted">{t('cards.inst_to_come')}</span>
+                      {:else}
+                        <span class="small muted">{t('cards.inst_none_to_come')}</span>
+                      {/if}
+                    </span>
+                    <Icon name="chevron" class="lrow__chev" />
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        </section>
       {/if}
 
       {#if others.length > 0}
@@ -396,6 +441,29 @@
   >
     {#if about}
       <FindPayment {desk} {account} statement={about} onDone={() => (sheet = null)} />
+    {/if}
+  </Sheet>
+  <Sheet
+    id="card-split"
+    title={t('cards.split_pick')}
+    bind:open={() => sheet === 'split', () => (sheet = null)}
+  >
+    {#if shown}
+      <SplitPick
+        lines={shown.lines}
+        {currency}
+        onPick={({ id: purchase, name, booked_on, amount_minor }) => {
+          sheet = null;
+          desk.startSplit({
+            id: purchase,
+            account: id,
+            name,
+            on: booked_on,
+            minor: 0 - amount_minor,
+            currency,
+          });
+        }}
+      />
     {/if}
   </Sheet>
 {:else if desk.loaded}

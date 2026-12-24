@@ -6,7 +6,10 @@ import {
   type Account,
   type CardSettings,
   type CardView,
+  type InstalmentPlan,
+  type InstalmentPlans,
   type Me,
+  type NewInstalments,
   type Month,
   type NewAccount,
   type NewTransaction,
@@ -37,6 +40,8 @@ const SETTINGS: CardSettings = {
   due_day: 20,
   pays_from: 'main',
   entry: 'purchases',
+  payer_signal_pct: 20,
+  total_signal_pct: 20,
 };
 const MAIN: Account = {
   id: 'main',
@@ -84,6 +89,8 @@ const DUE: Statement = {
   status: 'due',
   purchases: 2,
   purchases_minor: 12_935,
+  instalments: 0,
+  instalments_minor: 0,
   refunds_minor: 1_500,
   carried_minor: 0,
   total_minor: 11_435,
@@ -113,6 +120,7 @@ const line = (id: string, on: string, amount_minor: number): StatementLine => ({
   booked_on: on,
   amount_minor,
   plan_item_id: null,
+  instalment: null,
 });
 
 function tx(id: string, amount_minor: number, rest: Partial<Transaction> = {}): Transaction {
@@ -140,12 +148,36 @@ function tx(id: string, amount_minor: number, rest: Partial<Transaction> = {}): 
   };
 }
 
+/** €600.00 on 2 October in 6: two billed, one on the open statement. */
+const LAPTOP: InstalmentPlan = {
+  id: 'plan',
+  account_id: 'gold',
+  transaction_id: 'Laptop',
+  name: 'Laptop',
+  bought_on: '2026-10-02',
+  purchase_minor: 60_000,
+  total_minor: 60_000,
+  instalments: ['2026-11', '2026-12', '2027-01', '2027-02', '2027-03', '2027-04'].map(
+    (month, i) => ({
+      number: i + 1,
+      month: `${month}-01`,
+      on: `${month}-04`,
+      amount_minor: 10_000,
+      state: i < 2 ? 'billed' : i === 2 ? 'open' : 'to_come',
+      transaction_id: null,
+    }),
+  ),
+  ended: null,
+  made_on: '2026-10-03',
+};
+
 interface State {
   accounts: Account[];
   transactions: Transaction[];
   statements: Statement[];
   detail: Partial<StatementDetail>;
   month: Month;
+  plans: InstalmentPlan[];
 }
 
 /** A server in memory with the card's statements as they are given. */
@@ -156,6 +188,7 @@ function server(change: Partial<State> = {}) {
     statements: [OPEN, DUE],
     detail: {},
     month: december(),
+    plans: [],
     ...change,
   };
   const writes: { method: string; path: string; body?: unknown }[] = [];
@@ -163,6 +196,7 @@ function server(change: Partial<State> = {}) {
     const { pathname, searchParams } = new URL(String(input), 'http://localhost');
     const method = init?.method ?? 'GET';
     const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
+    const today = searchParams.get('today');
     const month = { today: TODAY, currency: 'EUR', month: state.month };
     const [, , place, id, action, , last] = pathname.split('/');
     if (place === 'month' && id === 'preview')
@@ -183,7 +217,30 @@ function server(change: Partial<State> = {}) {
         left: [],
       });
     }
+    if (place === 'instalments' && id === 'preview') {
+      const { count, total_minor } = body as NewInstalments;
+      const each = (total_minor ?? 60_000) / count;
+      const months = Array.from({ length: count }, (_, i) => LAPTOP.instalments[i % 6]);
+      return Response.json({
+        first_statements: [
+          { month: '2026-11-01', closes_on: '2026-11-04' },
+          { month: '2026-12-01', closes_on: '2026-12-04' },
+        ],
+        instalments: months.map((one, i) => ({ ...one, number: i + 1, amount_minor: each })),
+        total_minor: total_minor ?? 60_000,
+      });
+    }
     if (method === 'GET') {
+      if (action === 'transfer')
+        return Response.json({
+          confidence_pct: 95,
+          reasons: [
+            { why: 'same_amount', pct: 40 },
+            { why: 'pays_card', pct: 20 },
+            { why: 'statement_total', pct: 20 },
+          ],
+          statement: { account_id: 'gold', month: '2026-12-01', total_minor: 11_435 },
+        });
       if (place === 'setup')
         return Response.json({ needed: false, sign_up_open: false, providers: [] });
       if (place === 'me') return Response.json(ALEX);
@@ -209,12 +266,28 @@ function server(change: Partial<State> = {}) {
           payments: [],
           ...state.detail,
         };
-        const view = { account_id: id, shown: shown ?? null, statements: state.statements };
+        const view = {
+          account_id: id,
+          shown: shown ?? null,
+          statements: state.statements,
+          instalments: state.plans.filter(({ account_id }) => account_id === id),
+        };
         return Response.json(view satisfies CardView);
       }
+      if (place === 'instalments')
+        return Response.json({ plans: state.plans, declined: [] } satisfies InstalmentPlans);
       return Response.json([]);
     }
     writes.push({ method, path: pathname, body });
+    if (place === 'instalments') {
+      expect(method === 'DELETE' || today === TODAY).toBe(true);
+      if (method === 'POST') {
+        state.plans = [LAPTOP];
+        return Response.json(LAPTOP, { status: 201 });
+      }
+      if (!action) state.plans = [];
+      return new Response(null, { status: 204 });
+    }
     if (place === 'accounts') {
       const { name, card } = body as NewAccount;
       const made = { ...STORE, id: 'new', name, card: { number_end: null, settings: card } };
@@ -430,6 +503,166 @@ describe('a card and its statement', () => {
   it('says when there is no such card', async () => {
     await card({}, 'nope');
     expect(await screen.findByText('There is no such card.')).toBeInTheDocument();
+  });
+});
+
+describe('purchases in instalments', () => {
+  const billed = {
+    ...line('Laptop', '2026-12-04', -10_000),
+    booked_on: '2026-10-02',
+    instalment: { plan_id: 'plan', number: 2, count: 6 },
+  };
+
+  it('splits a purchase booked whole, and undoes it', async () => {
+    const { writes } = await card({ detail: { lines: [line('Laptop', '2026-12-02', -60_000)] } });
+    await press('Split a purchase in instalments');
+    await fireEvent.click((await dialog()).getByRole('button', { name: /Laptop/ }));
+    const form = await dialog();
+    expect(form.getByRole('heading', { name: 'Laptop' })).toBeInTheDocument();
+    await fireEvent.click(form.getByRole('button', { name: 'Split in instalments' }));
+    expect(form.getByText('From 2 to 99.')).toBeInTheDocument();
+
+    await fireEvent.input(form.getByLabelText('In how many?'), { target: { value: '6' } });
+    expect(await form.findByText('6 instalments, Nov – Apr')).toBeInTheDocument();
+    expect(form.getByText('€100.00')).toBeInTheDocument();
+    await fireEvent.change(form.getByLabelText('First on the statement of'), {
+      target: { value: '2026-12-01' },
+    });
+    const total = form.getByLabelText(/^What you’ll pay in the end/);
+    await fireEvent.input(total, { target: { value: '500' } });
+    await fireEvent.click(form.getByRole('button', { name: 'Split in 6' }));
+    expect(form.getByText('At least what it cost: 600.00.')).toBeInTheDocument();
+    await fireEvent.input(total, { target: { value: '630' } });
+    await fireEvent.click(form.getByRole('button', { name: 'Split in 6' }));
+
+    // It goes on to the plan it made.
+    const plan = await dialog();
+    expect(await plan.findByText('You · split on 3 Oct')).toBeInTheDocument();
+    const body = {
+      transaction_id: 'Laptop',
+      count: 6,
+      first_statement: '2026-12-01',
+      total_minor: 63_000,
+    };
+    expect(writes).toEqual([{ method: 'POST', path: '/api/instalments', body }]);
+    await press('Undo');
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]).toMatchObject({ method: 'DELETE', path: '/api/instalments/plan' });
+  });
+
+  it('says on the statement where each instalment came from', async () => {
+    const statement = { ...DUE, instalments: 1, instalments_minor: 10_000 };
+    await card({ plans: [LAPTOP], statements: [OPEN, statement], detail: { lines: [billed] } });
+    expect(await screen.findByText('Instalments billed · 1')).toBeInTheDocument();
+    expect(screen.getByText('On the closing day · 4 Dec')).toBeInTheDocument();
+    const row = await button(/Instalment 2 of 6 · bought 2 Oct · Fixed/);
+    expect(row).toHaveTextContent('−€100.00');
+    await fireEvent.click(row);
+    expect((await dialog()).getByText('3 to come · €300.00')).toBeInTheDocument();
+  });
+
+  it('lists its plans, and ends one on a statement', async () => {
+    const { writes } = await card({ plans: [LAPTOP] });
+    const row = await button(/€600.00 in 6 · 2 billed · split by you/);
+    expect(row).toHaveTextContent('€300.00');
+    await fireEvent.click(row);
+    await fireEvent.click(
+      (await dialog()).getByRole('button', { name: /^Paid off early: the rest/ }),
+    );
+    const form = await dialog();
+    const on = form.getByLabelText('On the statement of');
+    // The open one, and none that was billed before the last one.
+    expect(on).toHaveValue('2027-01-01');
+    expect(within(on).queryByRole('option', { name: 'November' })).not.toBeInTheDocument();
+    await fireEvent.click(form.getByRole('button', { name: 'End it' }));
+    const path = '/api/instalments/plan/end';
+    const body = { month: '2027-01-01', why: 'paid_off' };
+    await waitFor(() => expect(writes).toEqual([{ method: 'PUT', path, body }]));
+  });
+
+  it('undoes a split, and makes it again as it was', async () => {
+    const { writes } = await card({ plans: [LAPTOP] });
+    await fireEvent.click(await button(/€600.00 in 6/));
+    await fireEvent.click((await dialog()).getByRole('button', { name: 'Undo the split' }));
+    await closed();
+    await press('Undo');
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.body).toEqual({
+      transaction_id: 'Laptop',
+      count: 6,
+      first_statement: '2026-11-01',
+      total_minor: 60_000,
+    });
+  });
+
+  it('says on the Fixed line what this month has, and what the next one has already', async () => {
+    const month = december();
+    await show('/', {
+      month: {
+        ...month,
+        instalments: [
+          {
+            plan_id: 'plan',
+            transaction_id: 'Laptop',
+            name: 'Laptop',
+            account: 'Gold card',
+            number: 3,
+            month: '2027-01-01',
+            on: '2027-01-04',
+            amount_minor: 10_000,
+            states: LAPTOP.instalments.map(({ state }) => state),
+          },
+        ],
+        committed_next: { count: 2, amount_minor: 14_000 },
+      },
+    });
+    const fixed = await button(/^Fixed/);
+    expect(fixed).toHaveTextContent('1 card instalment');
+    await fireEvent.click(fixed);
+    expect(
+      await screen.findByText('Card instalment 3 of 6 · January’s statement'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Already committed next month: €140.00 in 2 card instalments\./),
+    ).toBeInTheDocument();
+  });
+
+  it('says why a payment was matched to the statement', async () => {
+    const transfer = {
+      account_id: 'main',
+      transaction_id: 'out',
+      booked_on: '2026-12-10',
+      auto: true,
+      in_transit: false,
+      confidence_pct: 95,
+      rule_id: null,
+    };
+    const paid = tx('Payment received', 11_435, { flow: 'transfer', transfer });
+    await card({
+      transactions: [paid],
+      detail: { payments: [line('Payment received', '2026-12-10', 11_435)] },
+    });
+    await fireEvent.click(await button(/^Payment received/));
+    const detail = await dialog();
+    expect(await detail.findByText('Equals December’s statement')).toBeInTheDocument();
+    expect(detail.getByText('From the account that pays the card')).toBeInTheDocument();
+    expect(detail.getByText('Score').nextElementSibling).toHaveTextContent('95%');
+    expect(detail.getByRole('button', { name: 'Not a card payment' })).toBeInTheDocument();
+  });
+
+  it('takes what each sign of a payment counts, up to 100', async () => {
+    const { writes } = await card();
+    await press('Card settings');
+    const form = await dialog();
+    const total = form.getByLabelText('Equals a statement’s total');
+    expect(total).toHaveValue('20');
+    await fireEvent.input(total, { target: { value: '120' } });
+    await fireEvent.click(form.getByRole('button', { name: /^Save/ }));
+    expect(form.getByText('From 0 to 100.')).toBeInTheDocument();
+    await fireEvent.input(total, { target: { value: '35' } });
+    await fireEvent.click(form.getByRole('button', { name: /^Save/ }));
+    await closed();
+    expect(writes[0]?.body).toEqual({ ...SETTINGS, total_signal_pct: 35 });
   });
 });
 

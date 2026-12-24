@@ -19,6 +19,8 @@
   import Chip from './categories/Chip.svelte';
   import Failed from './entry/Failed.svelte';
   import Panel from './entry/Panel.svelte';
+  import CardPayment from './review/CardPayment.svelte';
+  import Instalments from './review/Instalments.svelte';
   import Question from './review/Question.svelte';
 
   let { api, desk, onRetry }: { api: Api; desk: Desk; onRetry: () => void } = $props();
@@ -46,6 +48,10 @@
         return question.debit.id;
       case 'own_account':
         return question.iban;
+      case 'card_payment':
+        return question.debits.map(({ id }) => id).join();
+      case 'instalments':
+        return question.transaction.id;
     }
   }
 
@@ -58,6 +64,25 @@
         title: t('review.own_account', { iban: shortIban(question.iban) }),
         meta: tn('review.own_account_sent', question.debits.length),
         amount: debit ? sideAmount(debit) : '',
+      };
+    }
+    if (question.question === 'instalments') {
+      const { transaction: tx, number, instalments } = question;
+      const which = t('cards.inst_line', { number, count: instalments.length });
+      return {
+        title: question.name || '—',
+        meta: `${t('review.line_instalments')} · ${which}`,
+        amount: sideAmount(tx),
+      };
+    }
+    if (question.question === 'card_payment') {
+      const [debit] = question.debits;
+      const [to] = question.account_ids;
+      if (!debit || !to) return { title: '', meta: '', amount: '' };
+      return {
+        title: `${nameOf(debit.account_id)} → ${nameOf(to)}`,
+        meta: `${t('review.line_card_payment')} · ${shortDay(debit.booked_on)}`,
+        amount: sideAmount(debit),
       };
     }
     const [debit, to] =
@@ -111,13 +136,14 @@
       {#if desk.failed && desk.mode === null}<ErrorBanner message={desk.failed} />{/if}
       {#if open}
         {#key keyOf(open)}
-          <Question
-            {api}
-            {desk}
-            question={open}
-            at={t('review.at', { at: place + 1, of: questions.length })}
-            onAnswered={focusCard}
-          />
+          {@const at = t('review.at', { at: place + 1, of: questions.length })}
+          {#if open.question === 'instalments'}
+            <Instalments {api} {desk} question={open} {at} onAnswered={focusCard} />
+          {:else if open.question === 'card_payment'}
+            <CardPayment {api} {desk} question={open} {at} onAnswered={focusCard} />
+          {:else}
+            <Question {api} {desk} question={open} {at} onAnswered={focusCard} />
+          {/if}
         {/key}
         <p class="en-foot">{t('review.honest')}</p>
       {:else}

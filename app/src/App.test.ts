@@ -142,6 +142,8 @@ function server(
       case 'GET /api/review/categories':
       case 'GET /api/transfers/rejected':
         return me ? Response.json([]) : error(401, 'unauthorized');
+      case 'GET /api/instalments':
+        return me ? Response.json({ plans: [], declined: [] }) : error(401, 'unauthorized');
       case 'GET /api/open-banking':
         return me
           ? Response.json({

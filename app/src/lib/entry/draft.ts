@@ -9,8 +9,10 @@ import type {
   CardSettings,
   Category,
   CategoryKind,
+  InstalmentPlan,
   MonthTransaction,
   NewAccount,
+  NewInstalments,
   NewPlanItem,
   NewTransaction,
   PlanItem,
@@ -68,6 +70,26 @@ export interface CardDraft {
   /** What is owed on it today, for a new one. */
   owed: string;
   entry: CardEntry;
+  /** What the two signals of its payment are worth, in percent. */
+  payerSignal: string;
+  totalSignal: string;
+}
+
+/** A purchase the bank booked whole, about to be split in instalments. */
+export interface SplitDraft {
+  /** The purchase: its transaction, and what of it the form shows. */
+  id: string;
+  account: string;
+  name: string;
+  on: string;
+  /** What it cost: above zero. */
+  minor: number;
+  currency: string;
+  count: string;
+  /** The first statement that bills one, by its month; "" for its own. */
+  first: string;
+  /** What is paid in the end, if it is more. */
+  total: string;
 }
 
 export type Errors = Partial<
@@ -89,7 +111,12 @@ export type Errors = Partial<
     | 'days'
     | 'shown'
     | 'limit'
-    | 'closing',
+    | 'closing'
+    | 'payerSignal'
+    | 'totalSignal'
+    // Of a purchase to split.
+    | 'count'
+    | 'total',
     string
   >
 >;
@@ -325,6 +352,9 @@ export function checkAccount(draft: AccountDraft): Errors {
 
 /* ----------------------------------------------------------- credit cards */
 
+/** What each signal of a card's payment is worth until it is changed. */
+const SIGNAL_PCT = 20;
+
 export function emptyCard(currency: string): CardDraft {
   return {
     name: '',
@@ -335,6 +365,8 @@ export function emptyCard(currency: string): CardDraft {
     payer: '',
     owed: '',
     entry: 'purchases',
+    payerSignal: String(SIGNAL_PCT),
+    totalSignal: String(SIGNAL_PCT),
   };
 }
 
@@ -349,6 +381,8 @@ export function cardDraft({ name, currency, card }: Account): CardDraft {
     due: String(of?.due_day ?? ''),
     payer: of?.pays_from ?? '',
     entry: of?.entry ?? 'purchases',
+    payerSignal: String(of?.payer_signal_pct ?? SIGNAL_PCT),
+    totalSignal: String(of?.total_signal_pct ?? SIGNAL_PCT),
   };
 }
 
@@ -359,7 +393,14 @@ export function cardSettings(draft: CardDraft): CardSettings {
     due_day: Number(draft.due) || null,
     pays_from: draft.payer || null,
     entry: draft.entry,
+    payer_signal_pct: whole(draft.payerSignal) ?? SIGNAL_PCT,
+    total_signal_pct: whole(draft.totalSignal) ?? SIGNAL_PCT,
   };
+}
+
+/** A whole number as typed; null when it is something else. */
+function whole(text: string): number | null {
+  return /^\d{1,3}$/.test(text.trim()) ? Number(text.trim()) : null;
 }
 
 export function cardBody(draft: CardDraft): NewAccount {
@@ -387,7 +428,69 @@ export function checkCard(draft: CardDraft): Errors {
   if (!draft.closing) errors.closing = t('cards.day_missing');
   if (!draft.due) errors.due = t('cards.day_missing');
   if (owed) errors.balance = owed;
+  for (const key of ['payerSignal', 'totalSignal'] as const) {
+    if ((whole(draft[key]) ?? 101) > 100) errors[key] = t('cards.weight_wrong');
+  }
   return errors;
+}
+
+/* ------------------------------------------------------------ instalments */
+
+export function emptySplit(): SplitDraft {
+  return {
+    id: '',
+    account: '',
+    name: '',
+    on: '',
+    minor: 0,
+    currency: 'EUR',
+    count: '',
+    first: '',
+    total: '',
+  };
+}
+
+const COUNT = { min: 2, max: 99 };
+
+/** In how many, once that is a number of instalments. */
+export function countOf(draft: SplitDraft): number | null {
+  const count = whole(draft.count);
+  return count !== null && count >= COUNT.min && count <= COUNT.max ? count : null;
+}
+
+/** null when there is nothing typed, or it isn't at least what it cost. */
+function totalOf(draft: SplitDraft): number | null {
+  const total = parseMoney(draft.total, draft.currency);
+  return total !== null && total >= draft.minor ? total : null;
+}
+
+export function checkSplit(draft: SplitDraft): Errors {
+  const errors: Errors = {};
+  if (countOf(draft) === null) errors.count = t('cards.count_wrong');
+  if (draft.total.trim() && totalOf(draft) === null)
+    errors.total = t('cards.total_wrong', { amount: typedMoney(draft.minor, draft.currency) });
+  return errors;
+}
+
+/** What the form describes. `count`: in how many while that isn't typed. */
+export function splitBody(draft: SplitDraft, count = countOf(draft)): NewInstalments | null {
+  if (count === null) return null;
+  return {
+    transaction_id: draft.id,
+    count,
+    first_statement: draft.first || null,
+    total_minor: totalOf(draft),
+  };
+}
+
+/** A split as it would be made again: what taking back its undoing sends. */
+export function splitOf(plan: InstalmentPlan): NewInstalments {
+  return {
+    transaction_id: plan.transaction_id,
+    count: plan.instalments.length,
+    first_statement: plan.instalments[0]?.month ?? null,
+    total_minor: plan.total_minor,
+  };
 }
 
 /** The accounts a transaction may be written in. */

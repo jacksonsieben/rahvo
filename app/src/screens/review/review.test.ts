@@ -116,6 +116,8 @@ async function show(change: Partial<State> = {}, path: '/review' | '/transaction
     rule_id: 'rule',
     account_id: null,
     waiting_transaction_id: null,
+    instalment_plan_id: null,
+    declined_instalment_id: null,
   };
   const before = [...state.questions];
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -148,6 +150,7 @@ async function show(change: Partial<State> = {}, path: '/review' | '/transaction
         '/api/category-rules': [],
         '/api/review/categories': [],
         '/api/transfers/rejected': state.rejected,
+        '/api/instalments': { plans: [], declined: [] },
       };
       return Response.json(pathname.endsWith('/history') ? [] : answers[pathname]);
     }
@@ -305,6 +308,80 @@ describe('the review queue', () => {
     setLocale('pt-BR');
     await show({ questions: [pair([choice('a', 'b')])] });
     await asked('Isto é uma transferência de Everyday para Wallet?');
+  });
+});
+
+describe('the questions about cards', () => {
+  const instalment: ReviewQuestion = {
+    question: 'instalments',
+    transaction: side('course', 'wallet', -4000, 'ONLINE COURSE 02/04'),
+    name: 'ONLINE COURSE',
+    number: 2,
+    instalments: ['2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01'].map((month, i) => ({
+      number: i + 1,
+      month,
+      on: month,
+      amount_minor: 4000,
+      state: i < 2 ? 'billed' : 'to_come',
+      transaction_id: i < 2 ? `line ${i}` : null,
+    })),
+    total_minor: 16000,
+  };
+  const payment: ReviewQuestion = {
+    question: 'card_payment',
+    debits: [
+      side('paid', 'main', -21000, 'LIQ CARTAO'),
+      side('before', 'main', -9000, 'LIQ CARTAO'),
+    ],
+    account_ids: ['wallet'],
+    rule: { ...RULE, description: 'liq cartao' },
+  };
+
+  it('a line that reads like an instalment', async () => {
+    const { writes } = await show({ questions: [instalment] });
+    await screen.findByRole('heading', { name: 'Is this instalment 2 of 4?' });
+    expect(
+      screen.getByText(/it’s a €160.00 purchase in 4, and the last 2 are already committed/),
+    ).toBeInTheDocument();
+    await fireEvent.click(await button('Yes, 4 instalments'));
+    expect(await screen.findByText(/^Saved as instalments\./)).toBeInTheDocument();
+    expect(writes[0]?.body).toEqual({ answer: 'instalments', transaction_id: 'course' });
+  });
+
+  it('or is none', async () => {
+    const { writes } = await show({ questions: [instalment] });
+    await fireEvent.click(await button('Not instalments'));
+    await waitFor(() =>
+      expect(writes[0]?.body).toEqual({ answer: 'not_instalments', transaction_id: 'course' }),
+    );
+  });
+
+  it('the payment of a card kept by hand, with its rule', async () => {
+    const { writes } = await show({ questions: [payment] });
+    await screen.findByRole('heading', { name: 'Did this pay Wallet?' });
+    await fireEvent.click(await button('Yes, it paid the card'));
+    await waitFor(() =>
+      expect(writes[0]?.body).toEqual({
+        answer: 'card_payment',
+        transaction_ids: ['paid', 'before'],
+        account_id: 'wallet',
+        rule: { ...RULE, description: 'liq cartao' },
+      }),
+    );
+  });
+
+  it('or something else, without the rule', async () => {
+    const { writes } = await show({ questions: [payment] });
+    await fireEvent.click(await button('No, it’s something else'));
+    await fireEvent.click(screen.getByRole('checkbox'));
+    await fireEvent.click(await button('Not a card payment'));
+    await waitFor(() =>
+      expect(writes[0]?.body).toEqual({
+        answer: 'not_card_payment',
+        transaction_ids: ['paid', 'before'],
+        rule: null,
+      }),
+    );
   });
 });
 
