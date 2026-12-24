@@ -6,6 +6,8 @@
 //! on the data and never on the order in which it arrived. The caller brings the
 //! transactions and stores what comes out.
 
+#[cfg(test)]
+mod card_tests;
 mod choose;
 #[cfg(test)]
 mod examples;
@@ -27,11 +29,11 @@ use rates::{Rate, Rates};
 use rule::Rule;
 
 pub use question::{Choice, Question};
-pub use score::Signals;
+pub use score::{Reason, Signals, Why};
 
 /// Stored with each transfer found. Raise it with any change to what is found:
 /// everybody's transfers are then worked out again.
-pub const MATCHER_VERSION: i32 = 2;
+pub const MATCHER_VERSION: i32 = 3;
 
 /// Confidence is in percent. From this on, a pair that has no rival counts
 /// without asking.
@@ -45,6 +47,9 @@ pub const MARGIN_PCT: u32 = 10;
 pub const DAYS_BEFORE: i64 = 1;
 /// How many days after its debit a credit may be booked.
 pub const DAYS_AFTER: i64 = 5;
+/// How many days after its debit a card may book its payment for the two to be
+/// asked about. Past the window they are never paired on their own.
+pub const CARD_LATE_DAYS: i64 = 30;
 /// How far from the expected amount one in another currency may be, in percent.
 pub const TOLERANCE_PCT: i128 = 3;
 /// Money on its way to an account that is synced.
@@ -67,6 +72,51 @@ pub struct Account {
     /// Whether it counts in the month. What moves on an untracked account can
     /// still be the other side of a transfer; nothing is asked about it alone.
     pub tracked: bool,
+    /// Only for a credit card.
+    pub card: Option<Card>,
+}
+
+/// What helps to know the payment of a credit card (spec 07, "Paying the
+/// statement"): it has no IBAN to go by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Card {
+    /// The account that usually pays it.
+    pub pays_from: Option<Uuid>,
+    /// What each signal is worth, in percent: the user may change them.
+    pub payer_pct: u32,
+    pub total_pct: u32,
+    /// The closed statements, oldest first.
+    pub closed: Vec<Total>,
+    /// The first day anything is known of it. What was paid before is an expense:
+    /// the purchases behind it were never seen.
+    pub since: NaiveDate,
+}
+
+/// What a statement asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Total {
+    /// The month it is named after.
+    pub month: NaiveDate,
+    pub closes_on: NaiveDate,
+    pub total_minor: i64,
+}
+
+impl Card {
+    /// The statement that money coming in on `day` pays: the last closed one.
+    pub fn paid_on(&self, day: NaiveDate) -> Option<&Total> {
+        self.closed.iter().rev().find(|one| one.closes_on < day)
+    }
+}
+
+impl Account {
+    /// Whether what was paid to it on `day` may be paid to a card that nobody
+    /// knew of yet.
+    fn is_card_unknown_on(&self, day: NaiveDate) -> bool {
+        let unseen = self.seen_from.is_none();
+        self.card
+            .as_ref()
+            .is_some_and(|card| unseen && day < card.since)
+    }
 }
 
 /// A booked transaction that may be one side of a transfer ([`takes_part`]).

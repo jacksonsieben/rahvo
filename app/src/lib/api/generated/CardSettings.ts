@@ -18,4 +18,13 @@ closing_day: number | null, due_day: number | null,
 /**
  * The account that usually pays it.
  */
-pays_from: string | null, entry: CardEntry, };
+pays_from: string | null, entry: CardEntry, 
+/**
+ * What it is worth, in percent, that money left the account that usually pays
+ * the card, when Rahvo looks for the payment of a statement.
+ */
+payer_signal_pct?: number, 
+/**
+ * The same, that the amount is a statement's total.
+ */
+total_signal_pct?: number, };

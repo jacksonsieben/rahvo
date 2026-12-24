@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::instalment::{InstalmentOf, InstalmentPlan};
+
 /// What a credit card account has besides what every account does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
@@ -16,7 +18,7 @@ pub struct CardAccount {
 
 /// What the user says about a card: the body of `PUT /api/cards/{id}`. Changing
 /// it changes nothing in the record.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct CardSettings {
     /// Only shown, never counted.
@@ -30,6 +32,20 @@ pub struct CardSettings {
     pub pays_from: Option<Uuid>,
     #[serde(default)]
     pub entry: CardEntry,
+    /// What it is worth, in percent, that money left the account that usually pays
+    /// the card, when Rahvo looks for the payment of a statement.
+    #[serde(default = "signal_pct")]
+    #[ts(optional, as = "Option<u32>")]
+    pub payer_signal_pct: u32,
+    /// The same, that the amount is a statement's total.
+    #[serde(default = "signal_pct")]
+    #[ts(optional, as = "Option<u32>")]
+    pub total_signal_pct: u32,
+}
+
+/// What each card signal is worth until the user changes it.
+fn signal_pct() -> u32 {
+    20
 }
 
 /// How a card kept by hand is written.
@@ -80,6 +96,10 @@ pub struct Statement {
     pub purchases: u32,
     #[ts(type = "number")]
     pub purchases_minor: i64,
+    /// What it bills of purchases paid in instalments.
+    pub instalments: u32,
+    #[ts(type = "number")]
+    pub instalments_minor: i64,
     #[ts(type = "number")]
     pub refunds_minor: i64,
     /// Left unpaid from the statement before. Below zero: that one was paid too
@@ -118,6 +138,8 @@ pub struct CardView {
     pub shown: Option<StatementDetail>,
     /// All of them, newest first.
     pub statements: Vec<Statement>,
+    /// Its purchases paid in instalments, the newest first.
+    pub instalments: Vec<InstalmentPlan>,
 }
 
 /// A statement and what is behind it.
@@ -128,7 +150,7 @@ pub struct StatementDetail {
     /// What the bank says it is, when it does.
     #[ts(type = "number | null")]
     pub bank_total_minor: Option<i64>,
-    /// Its purchases and refunds, newest first.
+    /// Its purchases, instalments and refunds, newest first.
     pub lines: Vec<StatementLine>,
     /// What paid it, newest first.
     pub payments: Vec<StatementLine>,
@@ -140,7 +162,7 @@ pub struct StatementLine {
     /// The transaction: of the card, or the payment of the account that paid it.
     pub id: Uuid,
     pub name: String,
-    /// The day of the purchase.
+    /// The day of the purchase, or the one an instalment is billed on.
     #[ts(type = "string")]
     pub on: NaiveDate,
     #[ts(type = "string")]
@@ -150,6 +172,9 @@ pub struct StatementLine {
     pub amount_minor: i64,
     /// The plan item it counts against in the month.
     pub plan_item_id: Option<Uuid>,
+    /// Set when the line is one instalment; `id` is then the whole purchase, or
+    /// the bank's line of it.
+    pub instalment: Option<InstalmentOf>,
 }
 
 /// Body of `PUT /api/cards/{id}/closings/{month}` and of its preview.

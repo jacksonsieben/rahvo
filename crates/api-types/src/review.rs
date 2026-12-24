@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::month::NewAccount;
+use crate::{instalment::Instalment, month::NewAccount};
 
 /// A transaction as a question shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -33,11 +33,14 @@ pub struct TransferPair {
 }
 
 /// What speaks for two transactions being one movement, or against it
-/// (`other_iban`), besides the amount and the days between them.
+/// (`other_iban`). A question leaves out the same amount and the days between
+/// them, which it always shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub enum TransferSignal {
+    SameAmount,
+    DaysApart,
     /// The amounts are in two currencies, and one is worth the other.
     Converted,
     /// The debit has the IBAN of the credit's account.
@@ -49,6 +52,10 @@ pub enum TransferSignal {
     Reference,
     OwnName,
     Wording,
+    /// The debit left the account that usually pays the card.
+    PaysCard,
+    /// The amount is what the card's last closed statement asks for.
+    StatementTotal,
 }
 
 /// What a pair question can be answered with.
@@ -96,6 +103,29 @@ pub enum ReviewQuestion {
         /// The newest first.
         debits: Vec<ReviewTransaction>,
     },
+    /// Money out that reads like the payment of a credit card kept by hand, where
+    /// it never shows.
+    CardPayment {
+        /// The newest first, all to the same payee.
+        debits: Vec<ReviewTransaction>,
+        /// The cards it may have paid, the likeliest first.
+        account_ids: Vec<Uuid>,
+        /// The rule that saves asking again, to the first of the cards; null when
+        /// nothing tells the next one apart.
+        rule: Option<NewRule>,
+    },
+    /// A line of a card reads like one of several instalments.
+    Instalments {
+        /// The newest one seen.
+        transaction: ReviewTransaction,
+        /// Without the "02/04".
+        name: String,
+        number: u32,
+        /// All of them, the ones to come at the same amount.
+        instalments: Vec<Instalment>,
+        #[ts(type = "number")]
+        total_minor: i64,
+    },
 }
 
 /// Body of `POST /api/review/answers`.
@@ -129,6 +159,24 @@ pub enum ReviewAnswer {
     NotOwnAccount {
         iban: String,
     },
+    /// These paid this credit card.
+    CardPayment {
+        transaction_ids: Vec<Uuid>,
+        account_id: Uuid,
+        rule: Option<NewRule>,
+    },
+    /// These paid no credit card of the user's: they are expenses.
+    NotCardPayment {
+        transaction_ids: Vec<Uuid>,
+        rule: Option<NewRule>,
+    },
+    /// The line is an instalment, and so are the others of its purchase.
+    Instalments {
+        transaction_id: Uuid,
+    },
+    NotInstalments {
+        transaction_id: Uuid,
+    },
 }
 
 /// Answer of `POST /api/review/answers`: what it wrote. It is also the body of
@@ -142,6 +190,11 @@ pub struct Answered {
     pub rule_id: Option<Uuid>,
     pub account_id: Option<Uuid>,
     pub waiting_transaction_id: Option<Uuid>,
+    #[serde(default)]
+    pub instalment_plan_id: Option<Uuid>,
+    /// The line said to be no instalment.
+    #[serde(default)]
+    pub declined_instalment_id: Option<Uuid>,
 }
 
 /// Body of `POST /api/rules` and `PUT /api/rules/{id}`: about money out of an

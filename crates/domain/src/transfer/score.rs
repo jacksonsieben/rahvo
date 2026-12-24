@@ -7,7 +7,7 @@ use chrono::NaiveDate;
 use uuid::Uuid;
 
 use super::{
-    Account, DAYS_AFTER, DAYS_BEFORE, Pool, Rejection, Tx,
+    Account, CARD_LATE_DAYS, DAYS_AFTER, DAYS_BEFORE, Pool, Rejection, Tx,
     rates::{Money, UNIT, converts, near},
     words::{iban, same_name, says_transfer},
 };
@@ -68,6 +68,85 @@ pub struct Signals {
     pub reference: bool,
     pub own_name: bool,
     pub wording: bool,
+    /// The debit left the account that usually pays the credit's card.
+    pub pays_card: bool,
+    /// The credit is what the last closed statement of its card, of this month,
+    /// asks for.
+    pub statement: Option<NaiveDate>,
+}
+
+/// One thing a score is made of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reason {
+    pub why: Why,
+    /// What it adds, in percent; below zero, it takes away.
+    pub pct: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    SameAmount,
+    Converted,
+    /// This many days between the two.
+    DaysApart(i64),
+    DebitIban,
+    CreditIban,
+    OtherIban,
+    Reference,
+    OwnName,
+    Wording,
+    PaysCard,
+    /// The total of the statement of this month.
+    StatementTotal(NaiveDate),
+}
+
+impl Signals {
+    /// What each is worth; the card's two are the user's to change.
+    fn reasons(&self, to: &Account) -> Vec<Reason> {
+        let (payer, total) = to
+            .card
+            .as_ref()
+            .map_or((0, 0), |card| (card.payer_pct, card.total_pct));
+        let own = |pct: u32| i32::try_from(pct).unwrap_or(0);
+        let amount = if self.converted {
+            (Why::Converted, CONVERTED_AMOUNT)
+        } else {
+            (Why::SameAmount, SAME_AMOUNT)
+        };
+        let mut all = vec![amount];
+        all.extend(
+            [
+                (self.debit_points, Why::DebitIban, POINTS_AT),
+                (self.points_elsewhere, Why::OtherIban, POINTS_ELSEWHERE),
+                (self.credit_points, Why::CreditIban, POINTS_AT),
+                (self.reference, Why::Reference, SHARED_REFERENCE),
+                (self.own_name, Why::OwnName, OWN_NAME),
+                (self.wording, Why::Wording, WORDING),
+                (self.pays_card, Why::PaysCard, own(payer)),
+            ]
+            .into_iter()
+            .filter_map(|(there, why, pct)| there.then_some((why, pct))),
+        );
+        all.extend(
+            self.statement
+                .map(|month| (Why::StatementTotal(month), own(total))),
+        );
+        all.into_iter()
+            .map(|(why, pct)| Reason { why, pct })
+            .collect()
+    }
+}
+
+/// What the days between the two are worth; `None` when they are too many.
+fn date_pct(days: i64) -> Option<i32> {
+    Some(match days {
+        0 => 20,
+        1 => 15,
+        2..=3 => 10,
+        4..=DAYS_AFTER => 5,
+        _ if (-DAYS_BEFORE..0).contains(&days) => 5,
+        _ => return None,
+    })
 }
 
 pub(super) struct Scorer<'a> {
@@ -188,26 +267,36 @@ impl<'a> Scorer<'a> {
         let (from, to) = (&self.sides[debit], &self.sides[credit]);
         // The date first: it rules out the most, for the least work.
         let days = days_between(from.tx, to.tx);
-        let date = match days {
-            0 => 20,
-            1 => 15,
-            2..=3 => 10,
-            4..=DAYS_AFTER => 5,
-            _ if (-DAYS_BEFORE..0).contains(&days) => 5,
-            _ => return None,
-        };
+        self.compare(debit, credit, days, date_pct(days)?)
+    }
+
+    /// A payment that a card booked after the window: worth asking about, never
+    /// sure.
+    pub fn late(&self, debit: usize, credit: usize) -> Option<Candidate> {
+        let (from, to) = (&self.sides[debit], &self.sides[credit]);
+        let days = days_between(from.tx, to.tx);
+        let late = to.account.card.is_some() && (DAYS_AFTER + 1..=CARD_LATE_DAYS).contains(&days);
+        late.then(|| self.compare(debit, credit, days, 0)).flatten()
+    }
+
+    fn compare(&self, debit: usize, credit: usize, days: i64, date: i32) -> Option<Candidate> {
+        let (from, to) = (&self.sides[debit], &self.sides[credit]);
         if from.account.id == to.account.id || self.is_rejected(from.tx, to.tx) {
             return None;
         }
-        let amount = if from.account.currency == to.account.currency {
-            (from.tx.amount_minor == -to.tx.amount_minor).then_some(SAME_AMOUNT)?
+        let converted = from.account.currency != to.account.currency;
+        let fits = if converted {
+            self.converted(from, to)
         } else {
-            self.converted(from, to).then_some(CONVERTED_AMOUNT)?
+            from.tx.amount_minor == -to.tx.amount_minor
         };
+        if !fits {
+            return None;
+        }
 
         let pointed = from.counterparty_iban.as_ref();
         let signals = Signals {
-            converted: from.account.currency != to.account.currency,
+            converted,
             debit_points: pointed.is_some() && pointed == to.account_iban.as_ref(),
             credit_points: to.counterparty_iban.is_some()
                 && to.counterparty_iban == from.account_iban,
@@ -219,20 +308,21 @@ impl<'a> Scorer<'a> {
                 .any(|reference| to.tx.references.contains(reference)),
             own_name: from.own_name || to.own_name,
             wording: from.wording || to.wording,
+            pays_card: to
+                .account
+                .card
+                .as_ref()
+                .is_some_and(|card| card.pays_from == Some(from.account.id)),
+            statement: to
+                .account
+                .card
+                .as_ref()
+                .and_then(|card| card.paid_on(to.tx.booked_on))
+                .filter(|paid| paid.total_minor == to.tx.amount_minor)
+                .map(|paid| paid.month),
         };
-        let score = amount
-            + date
-            + [
-                (signals.debit_points, POINTS_AT),
-                (signals.points_elsewhere, POINTS_ELSEWHERE),
-                (signals.credit_points, POINTS_AT),
-                (signals.reference, SHARED_REFERENCE),
-                (signals.own_name, OWN_NAME),
-                (signals.wording, WORDING),
-            ]
-            .into_iter()
-            .filter_map(|(there, worth)| there.then_some(worth))
-            .sum::<i32>();
+        let reasons = signals.reasons(to.account);
+        let score = date + reasons.iter().map(|reason| reason.pct).sum::<i32>();
         Some(Candidate {
             debit,
             credit,
@@ -277,6 +367,24 @@ impl<'a> Scorer<'a> {
             .rates
             .fits(from.tx.booked_on, debit, credit)
             .unwrap_or(false)
+    }
+}
+
+impl Pool {
+    /// Why a debit and a credit are one movement, and how sure that is.
+    pub fn reasons(&self, debit: Uuid, credit: Uuid) -> Option<(u32, Vec<Reason>)> {
+        let scorer = Scorer::new(self);
+        let at = |id| scorer.sides.iter().position(|side| side.tx.id == id);
+        let (debit, credit) = (at(debit)?, at(credit)?);
+        let found = scorer.score(debit, credit)?;
+        let mut reasons = found.signals.reasons(scorer.sides[credit].account);
+        let days = days_between(scorer.sides[debit].tx, scorer.sides[credit].tx);
+        let date = Reason {
+            why: Why::DaysApart(found.apart),
+            pct: date_pct(days)?,
+        };
+        reasons.insert(1, date);
+        Some((found.confidence_pct, reasons))
     }
 }
 

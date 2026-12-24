@@ -14,9 +14,9 @@
 //! A statement is known by the 1st day of the month it usually closes in. All but
 //! `PUT /api/cards/{id}` and `DELETE` take `?today=`, as the month does.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use api_types::{card as api, month::Account};
+use api_types::{card as api, instalment::InstalmentOf, month::Account};
 use axum::{
     Json, Router,
     extract::State,
@@ -25,8 +25,10 @@ use axum::{
 };
 use chrono::NaiveDate;
 use rahvo_domain::{
-    card::{self, Line, LineKind, Moves, Statement, Status, Terms, statements},
-    record,
+    card::{self, Calendar, Line, LineKind, Moves, Statement, Status, Terms, statements},
+    flow::Flow,
+    instalment::{Instalments, Plan, Purchase},
+    record, transfer,
 };
 use serde::Deserialize;
 use sqlx::PgConnection;
@@ -35,12 +37,14 @@ use uuid::Uuid;
 use crate::{
     ApiError, AppState,
     auth::CurrentUser,
+    instalments::{self, Said},
     json::{JsonBody, PathParam, QueryParams},
     month::{
         Today,
         load::{flow_of, load, unexpected},
     },
     record::list_accounts,
+    transfers,
 };
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -64,26 +68,44 @@ pub(crate) struct SettingsRow {
     due_day: Option<i32>,
     pays_from: Option<Uuid>,
     card_entry: String,
+    payer_signal_pct: i32,
+    total_signal_pct: i32,
 }
 
 impl SettingsRow {
     pub(crate) fn into_api(self) -> Result<api::CardSettings, ApiError> {
         Ok(api::CardSettings {
             credit_limit_minor: self.credit_limit_minor,
-            closing_day: self.closing_day.map(day).transpose()?,
-            due_day: self.due_day.map(day).transpose()?,
+            closing_day: self.closing_day.map(number).transpose()?,
+            due_day: self.due_day.map(number).transpose()?,
             pays_from: self.pays_from,
             entry: match self.card_entry.as_str() {
                 "purchases" => api::CardEntry::Purchases,
                 "statements" => api::CardEntry::Statements,
                 other => return Err(unexpected("card entry", other)),
             },
+            payer_signal_pct: number(self.payer_signal_pct)?,
+            total_signal_pct: number(self.total_signal_pct)?,
         })
     }
 }
 
-fn day(value: i32) -> Result<u32, ApiError> {
-    u32::try_from(value).map_err(|_| unexpected("day", &value.to_string()))
+fn number(value: i32) -> Result<u32, ApiError> {
+    u32::try_from(value).map_err(|_| unexpected("card setting", &value.to_string()))
+}
+
+/// What a signal of a card's payment is worth.
+fn signal(pct: u32) -> Result<i32, ApiError> {
+    i32::try_from(pct)
+        .ok()
+        .filter(|pct| (0..=100).contains(pct))
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "signal_invalid",
+                "A signal is worth between 0 and 100 percent",
+            )
+        })
 }
 
 /// Keeps what the user says of a card.
@@ -97,6 +119,8 @@ pub(crate) async fn set(
         .credit_limit_minor
         .map(record::planned)
         .transpose()?;
+    let payer_signal = signal(settings.payer_signal_pct)?;
+    let total_signal = signal(settings.total_signal_pct)?;
     let stored = |day: Option<u32>| day.and_then(|day| i32::try_from(day).ok());
     let closing_day = stored(record::closing_day(settings.closing_day)?);
     let due_day = stored(record::due_day(settings.due_day)?);
@@ -117,7 +141,8 @@ pub(crate) async fn set(
     }
     let changed = sqlx::query(
         "UPDATE accounts SET credit_limit_minor = $3, closing_day = $4, due_day = $5,
-                             pays_from = $6, card_entry = $7
+                             pays_from = $6, card_entry = $7, payer_signal_pct = $8,
+                             total_signal_pct = $9
          WHERE user_id = $1 AND id = $2 AND kind = 'credit_card'",
     )
     .bind(user_id)
@@ -130,6 +155,8 @@ pub(crate) async fn set(
         api::CardEntry::Purchases => "purchases",
         api::CardEntry::Statements => "statements",
     })
+    .bind(payer_signal)
+    .bind(total_signal)
     .execute(db)
     .await?;
     if changed.rows_affected() == 0 {
@@ -176,13 +203,18 @@ fn no_card() -> ApiError {
 /* -------------------------------------------------------------- reading */
 
 #[derive(sqlx::FromRow)]
-struct CardRow {
-    id: Uuid,
-    name: String,
-    currency: String,
-    tracked: bool,
+pub(crate) struct CardRow {
+    pub id: Uuid,
+    pub name: String,
+    pub currency: String,
+    pub tracked: bool,
     closing_day: Option<i32>,
     due_day: Option<i32>,
+    pays_from: Option<Uuid>,
+    payer_signal_pct: i32,
+    total_signal_pct: i32,
+    /// The first day a balance of it is of, or the one it was added.
+    since: NaiveDate,
 }
 
 #[derive(sqlx::FromRow)]
@@ -200,14 +232,21 @@ struct LineRow {
 }
 
 /// A card and all that its statements are worked out from.
-struct Card {
-    row: CardRow,
-    /// Both days are known, so it has statements.
-    terms: Option<Terms>,
-    moves: Moves,
+pub(crate) struct Card {
+    pub row: CardRow,
+    /// Without its two days it has no statements.
+    pub calendar: Calendar,
+    /// Its transactions, and its payments that are only seen leaving another
+    /// account.
     lines: Vec<Line>,
     /// How to show the transaction of each line.
     labels: HashMap<Uuid, Label>,
+    /// The expenses, which may be paid in instalments.
+    pub purchases: Vec<Purchase>,
+    /// What the user said of them.
+    pub said: Said,
+    /// The money in that the user called something other than a payment.
+    refunds: HashSet<Uuid>,
 }
 
 struct Label {
@@ -216,24 +255,75 @@ struct Label {
 }
 
 impl Card {
-    fn statements(&self, moves: &Moves, today: NaiveDate) -> Vec<Statement> {
-        self.terms
-            .map(|terms| statements(terms, moves, &self.lines, today))
-            .unwrap_or_default()
+    pub fn instalments(&self, calendar: &Calendar, today: NaiveDate) -> Instalments {
+        let plans: Vec<Plan> = self.said.plans.iter().map(|(plan, _)| *plan).collect();
+        Instalments::of(
+            &plans,
+            &self.said.declined,
+            &self.purchases,
+            calendar,
+            today,
+        )
+    }
+
+    /// Its statements, if it closed when `calendar` says.
+    fn statements(&self, calendar: &Calendar, today: NaiveDate) -> Vec<Statement> {
+        let Some(terms) = calendar.terms else {
+            return Vec::new();
+        };
+        let lines = self.instalments(calendar, today).billed(&self.lines);
+        statements(terms, &calendar.moves, &lines, today)
+    }
+
+    /// What tells that money paid it.
+    pub fn signals(&self, today: NaiveDate) -> Result<transfer::Card, ApiError> {
+        // All money in is taken as a payment, matched already or not: what is
+        // found must not depend on what was found before. A refund then lowers
+        // what the statement after it asks for all the same.
+        let mut lines = self.instalments(&self.calendar, today).billed(&self.lines);
+        for line in &mut lines {
+            if line.kind == LineKind::Refund && !self.refunds.contains(&line.id) {
+                line.kind = LineKind::Payment;
+            }
+        }
+        let closed = self.calendar.terms.map_or_else(Vec::new, |terms| {
+            statements(terms, &self.calendar.moves, &lines, today)
+                .iter()
+                .filter(|statement| statement.status != Status::Open)
+                .map(|statement| transfer::Total {
+                    month: statement.month,
+                    closes_on: statement.closes_on,
+                    total_minor: statement.total_minor,
+                })
+                .collect()
+        });
+        let first = self.lines.iter().map(|line| line.on).min();
+        Ok(transfer::Card {
+            pays_from: self.row.pays_from,
+            payer_pct: number(self.row.payer_signal_pct)?,
+            total_pct: number(self.row.total_signal_pct)?,
+            closed,
+            since: first.map_or(self.row.since, |first| first.min(self.row.since)),
+        })
     }
 }
 
 /// The user's cards, oldest first, or only the one `only`, as of `today`.
-async fn cards(
+pub(crate) async fn cards(
     db: &mut PgConnection,
     user_id: Uuid,
     only: Option<Uuid>,
     today: NaiveDate,
 ) -> Result<Vec<Card>, ApiError> {
     let rows: Vec<CardRow> = sqlx::query_as(
-        "SELECT id, name, currency, tracked, closing_day, due_day FROM accounts
-         WHERE user_id = $1 AND kind = 'credit_card' AND ($2::uuid IS NULL OR id = $2)
-         ORDER BY created_at, id",
+        "SELECT a.id, a.name, a.currency, a.tracked, a.closing_day, a.due_day, a.pays_from,
+                a.payer_signal_pct, a.total_signal_pct,
+                LEAST(a.created_at::date,
+                      (SELECT min(b.reference_date) FROM balance_snapshots b
+                       WHERE b.user_id = a.user_id AND b.account_id = a.id)) AS since
+         FROM accounts a
+         WHERE a.user_id = $1 AND a.kind = 'credit_card' AND ($2::uuid IS NULL OR a.id = $2)
+         ORDER BY a.created_at, a.id",
     )
     .bind(user_id)
     .bind(only)
@@ -255,6 +345,7 @@ async fn cards(
     for (account, month, closes_on) in moved {
         moves.entry(account).or_default().insert(month, closes_on);
     }
+    let mut said = instalments::said(db, user_id, &ids).await?;
     let found: Vec<LineRow> = sqlx::query_as(
         "SELECT t.id, t.account_id, d.counts_on, t.booked_on, t.amount_minor, t.description,
                 t.counterparty_name, f.flow, x.kind AS transfer_into,
@@ -281,36 +372,13 @@ async fn cards(
     .bind(today)
     .fetch_all(db)
     .await?;
-    let mut lines: HashMap<Uuid, (Vec<Line>, HashMap<Uuid, Label>)> = HashMap::new();
-    for row in found {
-        let flow = flow_of(
-            "credit_card",
-            row.flow.as_deref(),
-            row.transfer_into.as_deref().zip(row.transfer_into_tracked),
-            false,
-            row.amount_minor,
-        )?;
-        let (lines, labels) = lines.entry(row.account_id).or_default();
-        lines.push(Line {
-            id: row.id,
-            on: row.counts_on,
-            amount_minor: row.amount_minor,
-            kind: LineKind::of(flow, row.amount_minor),
-        });
-        labels.insert(
-            row.id,
-            Label {
-                name: row.counterparty_name.unwrap_or(row.description),
-                booked_on: row.booked_on,
-            },
-        );
-    }
-    rows.into_iter()
-        .map(|row| {
-            let closing_day = row.closing_day.map(day).transpose()?;
-            let due_day = row.due_day.map(day).transpose()?;
-            let (lines, labels) = lines.remove(&row.id).unwrap_or_default();
-            Ok(Card {
+
+    let mut cards = Vec::with_capacity(rows.len());
+    for row in rows {
+        let closing_day = row.closing_day.map(number).transpose()?;
+        let due_day = row.due_day.map(number).transpose()?;
+        cards.push(Card {
+            calendar: Calendar {
                 terms: closing_day
                     .zip(due_day)
                     .map(|(closing_day, due_day)| Terms {
@@ -318,12 +386,57 @@ async fn cards(
                         due_day,
                     }),
                 moves: moves.remove(&row.id).unwrap_or_default(),
-                lines,
-                labels,
-                row,
-            })
-        })
-        .collect()
+            },
+            lines: Vec::new(),
+            labels: HashMap::new(),
+            purchases: Vec::new(),
+            said: said.remove(&row.id).unwrap_or_default(),
+            refunds: HashSet::new(),
+            row,
+        });
+    }
+    for row in found {
+        let Some(card) = cards.iter_mut().find(|card| card.row.id == row.account_id) else {
+            continue;
+        };
+        let flow = flow_of(
+            "credit_card",
+            row.flow.as_deref(),
+            row.transfer_into.as_deref().zip(row.transfer_into_tracked),
+            false,
+            row.amount_minor,
+        )?;
+        card.lines.push(Line {
+            id: row.id,
+            on: row.counts_on,
+            amount_minor: row.amount_minor,
+            kind: LineKind::of(flow, row.amount_minor),
+        });
+        if row.amount_minor > 0 && row.flow.is_some() && !flow.is_internal() {
+            card.refunds.insert(row.id);
+        }
+        card.labels.insert(
+            row.id,
+            Label {
+                name: row
+                    .counterparty_name
+                    .clone()
+                    .unwrap_or_else(|| row.description.clone()),
+                booked_on: row.booked_on,
+            },
+        );
+        if row.amount_minor < 0 && flow == Flow::Expense {
+            card.purchases.push(Purchase {
+                id: row.id,
+                on: row.counts_on,
+                booked_on: row.booked_on,
+                amount_minor: row.amount_minor,
+                description: row.description,
+                counterparty: row.counterparty_name,
+            });
+        }
+    }
+    Ok(cards)
 }
 
 async fn one(
@@ -379,6 +492,8 @@ fn summary(statement: &Statement, today: NaiveDate) -> api::Statement {
         },
         purchases: u32::try_from(statement.purchases).unwrap_or(u32::MAX),
         purchases_minor: statement.purchases_minor,
+        instalments: u32::try_from(statement.instalments).unwrap_or(u32::MAX),
+        instalments_minor: statement.instalments_minor,
         refunds_minor: statement.refunds_minor,
         carried_minor: statement.carried_minor,
         total_minor: statement.total_minor,
@@ -393,7 +508,13 @@ fn shown<'a>(
     card: &Card,
     lines: impl DoubleEndedIterator<Item = &'a Line>,
     items: &HashMap<Uuid, Uuid>,
+    instalments: &Instalments,
 ) -> Vec<api::StatementLine> {
+    let counts: HashMap<Uuid, u32> = instalments
+        .plans
+        .iter()
+        .filter_map(|worked| Some((worked.plan?, worked.count())))
+        .collect();
     lines
         .rev()
         .map(|line| {
@@ -405,6 +526,14 @@ fn shown<'a>(
                 booked_on: label.map_or(line.on, |label| label.booked_on),
                 amount_minor: line.amount_minor,
                 plan_item_id: items.get(&line.id).copied(),
+                instalment: match line.kind {
+                    LineKind::Instalment { plan, number } => Some(InstalmentOf {
+                        plan_id: plan,
+                        number,
+                        count: counts.get(&plan).copied().unwrap_or(number),
+                    }),
+                    _ => None,
+                },
             }
         })
         .collect()
@@ -423,7 +552,7 @@ async fn list(
             .iter()
             .map(|card| api::CardSummary {
                 account_id: card.row.id,
-                statement: card::in_focus(&card.statements(&card.moves, today))
+                statement: card::in_focus(&card.statements(&card.calendar, today))
                     .map(|statement| summary(statement, today)),
             })
             .collect(),
@@ -445,11 +574,12 @@ async fn view(
     let today = Today::at(query.today).day()?;
     let mut db = state.pool.acquire().await?;
     let card = one(&mut db, user.id, id, today).await?;
-    let all = card.statements(&card.moves, today);
+    let all = card.statements(&card.calendar, today);
     let statement = match query.statement {
         Some(month) => Some(find(&all, month)?),
         None => card::in_focus(&all),
     };
+    let plans = card.instalments(&card.calendar, today);
     let shown = match statement {
         None => None,
         Some(statement) => {
@@ -457,13 +587,14 @@ async fn view(
             let items = ledger
                 .txs
                 .iter()
+                .filter(|tx| !ledger.instalments.contains(&tx.id))
                 .filter_map(|tx| Some((tx.id, tx.plan_item?)))
                 .collect();
             Some(api::StatementDetail {
                 statement: summary(statement, today),
                 bank_total_minor: bank_total(&mut db, user.id, id, &all, statement.month).await?,
-                lines: shown(&card, statement.lines.iter(), &items),
-                payments: shown(&card, statement.payments.iter(), &items),
+                lines: shown(&card, statement.lines.iter(), &items, &plans),
+                payments: shown(&card, statement.payments.iter(), &items, &plans),
             })
         }
     };
@@ -471,6 +602,7 @@ async fn view(
         account_id: id,
         shown,
         statements: all.iter().rev().map(|one| summary(one, today)).collect(),
+        instalments: instalments::plans(&card, &plans),
     }))
 }
 
@@ -487,7 +619,10 @@ async fn change(
     JsonBody(settings): JsonBody<api::CardSettings>,
 ) -> Result<Json<Account>, ApiError> {
     let mut db = state.pool.begin().await?;
+    transfers::lock(&mut db, user.id).await?;
     set(&mut db, user.id, id, &settings).await?;
+    // Its days, what pays it and its signals say what its payments are.
+    transfers::recompute(&mut db, user.id).await?;
     let account = list_accounts(&mut db, user.id, Some(id))
         .await?
         .pop()
@@ -508,7 +643,7 @@ pub(crate) async fn signals(
         .iter()
         .filter(|card| card.row.tracked && card.row.currency == currency)
         .filter_map(|card| {
-            let all = card.statements(&card.moves, today);
+            let all = card.statements(&card.calendar, today);
             let statement = card::in_focus(&all).filter(|one| one.left_minor() > 0)?;
             Some(api::CardSignal {
                 account_id: card.row.id,
@@ -528,16 +663,16 @@ fn moved(
     all: &[Statement],
     month: NaiveDate,
     closes_on: NaiveDate,
-) -> Result<Moves, ApiError> {
+) -> Result<Calendar, ApiError> {
     let statement = find(all, month)?;
-    let mut moves = card.moves.clone();
-    moves.remove(&month);
+    let mut calendar = card.calendar.clone();
+    calendar.moves.remove(&month);
     if closes_on == statement.usually_closes_on {
-        return Ok(moves);
+        return Ok(calendar);
     }
-    let fits = card
+    let fits = calendar
         .terms
-        .is_some_and(|terms| terms.may_close(&moves, month, closes_on));
+        .is_some_and(|terms| terms.may_close(&calendar.moves, month, closes_on));
     if !fits {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -545,8 +680,8 @@ fn moved(
             "A statement closes after the one before it and before the next one",
         ));
     }
-    moves.insert(month, closes_on);
-    Ok(moves)
+    calendar.moves.insert(month, closes_on);
+    Ok(calendar)
 }
 
 async fn move_closing(
@@ -559,10 +694,11 @@ async fn move_closing(
     let today = query.day()?;
     let closes_on = record::date(body.closes_on)?;
     let mut db = state.pool.begin().await?;
+    transfers::lock(&mut db, user.id).await?;
     let card = one(&mut db, user.id, id, today).await?;
-    let all = card.statements(&card.moves, today);
-    let moves = moved(&card, &all, month, closes_on)?;
-    if moves.contains_key(&month) {
+    let all = card.statements(&card.calendar, today);
+    let then = moved(&card, &all, month, closes_on)?;
+    if then.moves.contains_key(&month) {
         sqlx::query(
             "INSERT INTO statement_closings (user_id, account_id, month, closes_on)
              VALUES ($1, $2, $3, $4)
@@ -577,6 +713,7 @@ async fn move_closing(
     } else {
         forget_move(&mut db, user.id, id, month).await?;
     }
+    transfers::recompute(&mut db, user.id).await?;
     db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -586,10 +723,13 @@ async fn usual_closing(
     user: CurrentUser,
     PathParam((id, month)): PathParam<(Uuid, NaiveDate)>,
 ) -> Result<StatusCode, ApiError> {
-    let mut db = state.pool.acquire().await?;
+    let mut db = state.pool.begin().await?;
+    transfers::lock(&mut db, user.id).await?;
     if forget_move(&mut db, user.id, id, month).await? == 0 {
         return Err(ApiError::not_found("That closing date was not moved"));
     }
+    transfers::recompute(&mut db, user.id).await?;
+    db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -620,16 +760,27 @@ async fn preview(
     let today = query.day()?;
     let mut db = state.pool.acquire().await?;
     let card = one(&mut db, user.id, id, today).await?;
-    let all = card.statements(&card.moves, today);
-    let moves = moved(&card, &all, month, record::date(body.closes_on)?)?;
-    let then = card.statements(&moves, today);
+    let all = card.statements(&card.calendar, today);
+    let calendar = moved(&card, &all, month, record::date(body.closes_on)?)?;
+    let then = card.statements(&calendar, today);
+    let plans = card.instalments(&calendar, today);
     let (before, after) = (find(&all, month)?, find(&then, month)?);
     let items = HashMap::new();
     Ok(Json(api::ClosingPreview {
         before: summary(before, today),
         after: summary(after, today),
         bank_total_minor: bank_total(&mut db, user.id, id, &all, month).await?,
-        joined: shown(&card, card::only_in(after, before).into_iter(), &items),
-        left: shown(&card, card::only_in(before, after).into_iter(), &items),
+        joined: shown(
+            &card,
+            card::only_in(after, before).into_iter(),
+            &items,
+            &plans,
+        ),
+        left: shown(
+            &card,
+            card::only_in(before, after).into_iter(),
+            &items,
+            &plans,
+        ),
     }))
 }

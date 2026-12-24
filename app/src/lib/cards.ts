@@ -65,7 +65,10 @@ export function statementMeta(statement: Statement): string {
   return [
     dayRange(statement.from, statement.closes_on),
     statement.status === 'open' && t('cards.so_far'),
-    tn('cards.purchases_count', statement.purchases),
+    // Only instalments: no need to say that nothing else was bought.
+    (statement.purchases > 0 || statement.instalments === 0) &&
+      tn('cards.purchases_count', statement.purchases),
+    statement.instalments > 0 && tn('cards.instalments_count', statement.instalments),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -96,7 +99,7 @@ export function cardMeta(card: Account, statement: Statement | null | undefined)
 export function lineMark(line: StatementLine, type: string | undefined): string {
   let shape: Shape = 'quarter';
   if (line.amount_minor > 0) shape = 'circle';
-  else if (type === 'fixed') shape = 'square';
+  else if (line.instalment || type === 'fixed') shape = 'square';
   else if (type === 'variable') shape = 'triangle';
   return mark(shape, TINT[shape]);
 }

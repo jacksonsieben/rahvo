@@ -53,6 +53,16 @@ const BANK: Account = {
   connection_id: 'connection',
 };
 
+const WHY = {
+  confidence_pct: 100,
+  reasons: [
+    { why: 'same_amount', pct: 40 },
+    { why: 'days_apart', pct: 15 },
+    { why: 'debit_iban', pct: 45 },
+  ],
+  statement: null,
+};
+
 function tx(id: string, name: string, amount_minor: number, rest: Partial<Transaction> = {}) {
   const made: Transaction = {
     id,
@@ -139,6 +149,8 @@ function server(change: Partial<State> = {}) {
       if (place === 'accounts') return Response.json(state.accounts);
       if (place === 'plan-items') return Response.json(state.items);
       if (place === 'categories' || place === 'category-rules') return Response.json([]);
+      if (place === 'instalments') return Response.json({ plans: [], declined: [] });
+      if (action === 'transfer') return Response.json(WHY);
       if (pathname === '/api/review/categories') return Response.json([]);
       if (place === 'transactions' && action === 'history') return Response.json([]);
       if (place === 'transactions') {
@@ -463,6 +475,8 @@ describe('transactions by hand', () => {
     await fireEvent.click(row);
     expect(dialog().getByText('To').nextElementSibling).toHaveTextContent(/^Cash · .*16 Dec/);
     expect(dialog().getByText('By Rahvo, on its own')).toBeInTheDocument();
+    expect(await dialog().findByText('1 day apart')).toBeInTheDocument();
+    expect(dialog().getByText('Score').nextElementSibling).toHaveTextContent('100%');
     await fireEvent.keyDown(window, { key: 'Escape' });
     await closed();
     await press(/Put aside/);

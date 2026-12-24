@@ -2,7 +2,12 @@
 
 use std::collections::HashSet;
 
-use api_types::{card::CardSignal, category::CategoryTotal, month as api};
+use api_types::{
+    card::CardSignal,
+    category::CategoryTotal,
+    instalment::{CommittedNext, InstalmentOf, MonthInstalment},
+    month as api,
+};
 use chrono::NaiveDate;
 use rahvo_domain::month::{
     Month, Tx,
@@ -49,6 +54,13 @@ fn month(loaded: &Loaded, cards: Vec<CardSignal>, months: &[Month], index: usize
     let open = !this.period.is_closed();
     let previous = index.checked_sub(1).map(|before| &months[before]);
     let transactions = |ids: &[Uuid]| transactions(loaded, &arrivals, ids);
+    let mut instalments: Vec<MonthInstalment> = this
+        .cascade
+        .instalments
+        .iter()
+        .filter_map(|id| loaded.instalments.get(id).cloned())
+        .collect();
+    instalments.sort_by_key(|one| (one.on, one.plan_id, one.number));
 
     api::Month {
         period: period(loaded, &this.period),
@@ -72,6 +84,14 @@ fn month(loaded: &Loaded, cards: Vec<CardSignal>, months: &[Month], index: usize
             .iter()
             .map(|line| item(line, transactions(&line.payments)))
             .collect(),
+        instalments,
+        committed_next: open
+            .then(|| ledger.committed_next())
+            .flatten()
+            .map(|next| CommittedNext {
+                count: count(next.count),
+                amount_minor: next.amount_minor,
+            }),
         other_saving: transactions(&this.cascade.other_saving),
         taken_from_savings: transactions(&this.cascade.taken_from_savings),
         left_invested: left_invested(loaded, &this.period),
@@ -188,6 +208,7 @@ fn cascade(cascade: &Cascade, per_day_minor: Option<i64>) -> api::Cascade {
         income_minor: cascade.income_minor,
         carried_minor: cascade.carried_minor,
         fixed_minor: cascade.fixed_minor,
+        instalments_minor: cascade.instalments_minor,
         saving_minor: cascade.saving_minor,
         taken_from_savings_minor: cascade.taken_from_savings_minor,
         variable_minor: cascade.variable_minor,
@@ -239,8 +260,9 @@ pub(crate) fn transactions(
 
 pub(crate) fn transaction(loaded: &Loaded, tx: &Tx, main_income: bool) -> api::MonthTransaction {
     let label = loaded.labels.get(&tx.id);
+    let instalment = loaded.instalments.get(&tx.id);
     api::MonthTransaction {
-        id: tx.id,
+        id: instalment.map_or(tx.id, |one| one.transaction_id),
         booked_on: tx.booked_on,
         amount_minor: tx.amount_minor,
         name: label.map(|label| label.name.clone()).unwrap_or_default(),
@@ -257,6 +279,11 @@ pub(crate) fn transaction(loaded: &Loaded, tx: &Tx, main_income: bool) -> api::M
                 amount_minor: side.amount_minor,
                 currency: side.currency,
             }),
+        instalment: instalment.map(|one| InstalmentOf {
+            plan_id: one.plan_id,
+            number: one.number,
+            count: count(one.states.len()),
+        }),
     }
 }
 

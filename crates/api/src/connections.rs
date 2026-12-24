@@ -1279,6 +1279,12 @@ async fn merge(
                                OR EXISTS (SELECT 1 FROM transaction_categories c
                                           WHERE c.user_id = t.user_id AND c.source = 'user'
                                             AND c.transaction_id = t.id)
+                               OR EXISTS (SELECT 1 FROM instalment_plans p
+                                          WHERE p.user_id = t.user_id
+                                            AND p.transaction_id = t.id)
+                               OR EXISTS (SELECT 1 FROM declined_instalments n
+                                          WHERE n.user_id = t.user_id
+                                            AND n.transaction_id = t.id)
                                OR EXISTS (SELECT 1 FROM transfers x
                                           WHERE x.user_id = t.user_id AND x.source = 'user'
                                             AND t.id IN (x.debit_tx_id, x.credit_tx_id))

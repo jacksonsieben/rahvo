@@ -225,6 +225,8 @@ function reservedMeta(key: 'fixed' | 'saving', month: Month, currency: string): 
       parts.push(t('month.meta_to_come', { amount: left }));
     }
   }
+  if (key === 'fixed' && month.instalments.length > 0)
+    parts.push(tn('month.meta_instalments', month.instalments.length));
   if (moved > 0) parts.push(t('month.meta_moved', { count: moved }));
   if (key === 'saving' && month.taken_from_savings.length > 0) {
     const taken = amount(0 - month.cascade.taken_from_savings_minor, currency);

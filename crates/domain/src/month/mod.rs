@@ -13,7 +13,7 @@ pub mod salary;
 pub mod signals;
 pub mod spending;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{Days, NaiveDate};
 use uuid::Uuid;
@@ -77,6 +77,19 @@ pub struct Ledger {
     /// Counted in the open month's Free now as an estimate (spec 02, "Pending
     /// transactions").
     pub pending: Vec<i64>,
+    /// The ones in `txs` that are an instalment of a card purchase: committed, so
+    /// they count on the Fixed line and against no plan item (spec 07).
+    pub instalments: HashSet<Uuid>,
+    /// The instalments that haven't been billed yet, each on the day it will.
+    /// One whose day passed is late, and still expected.
+    pub to_come: Vec<Tx>,
+}
+
+/// Instalments of the period after the open one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Committed {
+    pub count: usize,
+    pub amount_minor: i64,
 }
 
 /// One period with its figures.
@@ -103,6 +116,8 @@ impl Ledger {
             start_overrides: Vec::new(),
             carry_choices: Vec::new(),
             pending: Vec::new(),
+            instalments: HashSet::new(),
+            to_come: Vec::new(),
         }
     }
 
@@ -113,7 +128,10 @@ impl Ledger {
         for period in self.periods() {
             let coverage = self.categories.coverage(&self.plan, &period);
             for tx in &self.txs {
-                if tx.plan_item.is_some() || !period.contains(tx.booked_on) {
+                if tx.plan_item.is_some()
+                    || self.instalments.contains(&tx.id)
+                    || !period.contains(tx.booked_on)
+                {
                     continue;
                 }
                 if let Some(item) = tx
@@ -171,6 +189,28 @@ impl Ledger {
                 }
             })
             .collect()
+    }
+
+    /// The instalments still to come from one day to another, both included.
+    fn to_come_in(&self, from: NaiveDate, to: NaiveDate) -> impl Iterator<Item = &Tx> {
+        self.to_come
+            .iter()
+            .filter(move |tx| (from..=to).contains(&tx.booked_on))
+    }
+
+    /// What the period after the open one has committed already. `None` when it
+    /// is nothing.
+    pub fn committed_next(&self) -> Option<Committed> {
+        let open = self.periods().pop()?;
+        let next = self.periods_from(&open).next()?;
+        let amounts: Vec<i64> = self
+            .to_come_in(next.start, next.end)
+            .map(|tx| -tx.amount_minor)
+            .collect();
+        (!amounts.is_empty()).then(|| Committed {
+            count: amounts.len(),
+            amount_minor: amounts.iter().sum(),
+        })
     }
 
     /// The transactions that have happened by `until`.

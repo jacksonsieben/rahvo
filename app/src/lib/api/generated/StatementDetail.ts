@@ -11,7 +11,7 @@ export type StatementDetail = { statement: Statement,
  */
 bank_total_minor: number | null, 
 /**
- * Its purchases and refunds, newest first.
+ * Its purchases, instalments and refunds, newest first.
  */
 lines: Array<StatementLine>, 
 /**

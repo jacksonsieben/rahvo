@@ -2,6 +2,7 @@
 
 /**
  * What speaks for two transactions being one movement, or against it
- * (`other_iban`), besides the amount and the days between them.
+ * (`other_iban`). A question leaves out the same amount and the days between
+ * them, which it always shows.
  */
-export type TransferSignal = "converted" | "debit_iban" | "credit_iban" | "other_iban" | "reference" | "own_name" | "wording";
+export type TransferSignal = "same_amount" | "days_apart" | "converted" | "debit_iban" | "credit_iban" | "other_iban" | "reference" | "own_name" | "wording" | "pays_card" | "statement_total";

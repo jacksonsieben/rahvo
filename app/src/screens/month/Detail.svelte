@@ -9,6 +9,7 @@
   import { dayOfMonth, daysBetween, listOf, monthName, ordinal, shortDay } from '../../lib/dates';
   import { TINT } from '../../lib/dm';
   import { t, tn } from '../../lib/i18n/index.svelte';
+  import { keyOf, planCells } from '../../lib/instalments';
   import { money } from '../../lib/money';
   import { dayStrip, lineValue, mark, type LineKey } from '../../lib/month/cascade';
   import {
@@ -243,8 +244,33 @@
     {#if items.length > 0}
       <ItemList {items} {month} {currency} {busy} {onUnskip} />
     {/if}
+    {#if line === 'fixed' && month.instalments.length > 0}
+      <ul class="list">
+        {#each month.instalments as one (keyOf(one))}
+          <li class="lrow">
+            <span class="lrow__lead mo-lead"><Svg svg={mark('square', TINT.square)} /></span>
+            <span class="lrow__body">
+              <span class="lrow__title d-block">{one.name || '—'}</span>
+              <span class="lrow__meta d-block cd-wrap">
+                {t('month.instalment_meta', {
+                  number: one.number,
+                  count: one.states.length,
+                  month: monthName(one.month),
+                })}
+              </span>
+              <Svg svg={planCells(one.states)} />
+            </span>
+            <span class="lrow__trail amount">
+              <Amount value={figures(0 - one.amount_minor)} />
+            </span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
     {#if line === 'saving' && month.other_saving.length > 0}
       <TransactionList transactions={month.other_saving} {currency} />
+    {:else if line === 'fixed' && month.instalments.length > 0}
+      <!-- The instalments are on it. -->
     {:else if items.length === 0 && month.taken_from_savings.length === 0}
       <p class="mo-detail__foot">{t('month.meta_not_planned')}.</p>
     {/if}
@@ -309,6 +335,12 @@
         <Svg svg={strip} />
         <p class="cz__key">{t('month.strip_key')}</p>
       </div>
+    {/if}
+    {#if line === 'fixed' && month.committed_next}
+      {@const { count, amount_minor } = month.committed_next}
+      <p class="mo-detail__foot">
+        {tn('month.committed', count, { amount: amount(amount_minor, currency) })}
+      </p>
     {/if}
     {#if !closed && line !== 'saving'}
       <div class="mo-detail__acts">

@@ -206,6 +206,7 @@ const NOTHING: Cascade = {
   income_minor: 0,
   carried_minor: null,
   fixed_minor: 0,
+  instalments_minor: 0,
   saving_minor: 0,
   taken_from_savings_minor: 0,
   variable_minor: 0,
@@ -249,6 +250,9 @@ export function effects(
     rows.push(row(t('month.line_income'), a.income_minor, b.income_minor));
   if (plan)
     rows.push(row(t('month.line_free_to_spend'), a.free_to_spend_minor, b.free_to_spend_minor));
+  // The plan's own changes show on what it leaves.
+  if (a.instalments_minor !== b.instalments_minor)
+    rows.push(row(t('month.line_fixed'), a.fixed_minor, b.fixed_minor));
   if (a.saving_minor !== b.saving_minor)
     rows.push(row(t('month.line_saving'), a.saving_minor, b.saving_minor));
   if (a.unplanned_minor !== b.unplanned_minor)
@@ -256,6 +260,8 @@ export function effects(
   if (a.overrun_minor !== b.overrun_minor)
     rows.push(row(t('month.line_overrun'), a.overrun_minor, b.overrun_minor));
   rows.push(row(t('month.free_now'), a.free_now_minor, b.free_now_minor));
+  const [now, then] = [before, after].map((view) => view.month?.committed_next?.amount_minor ?? 0);
+  if (now !== then) rows.push(row(t('entry.fx_committed'), now ?? 0, then ?? 0));
   return rows;
 }
 

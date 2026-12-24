@@ -38,6 +38,20 @@
   </Field>
 {/snippet}
 
+{#snippet weight(id: string, label: string, key: 'payerSignal' | 'totalSignal')}
+  <Field {id} {label} error={desk.errors[key]}>
+    {#snippet control(props)}
+      <input
+        {...props}
+        inputmode="numeric"
+        autocomplete="off"
+        maxlength="3"
+        bind:value={desk.card[key]}
+      />
+    {/snippet}
+  </Field>
+{/snippet}
+
 {#snippet limit()}
   <Field id="entry-limit" label={t('cards.limit_optional')} error={desk.errors.limit}>
     {#snippet control(props)}
@@ -133,6 +147,16 @@
           </label>
         {/each}
       </div>
+    </fieldset>
+  {/if}
+  {#if old}
+    <fieldset class="en-set">
+      <legend class="field__label">{t('cards.weights')}</legend>
+      <div class="cd-two cd-weights">
+        {@render weight('entry-weight-payer', t('cards.weight_payer'), 'payerSignal')}
+        {@render weight('entry-weight-total', t('cards.weight_total'), 'totalSignal')}
+      </div>
+      <p class="field__hint">{t('cards.weights_hint')}</p>
     </fieldset>
   {/if}
   <Actions {desk}>

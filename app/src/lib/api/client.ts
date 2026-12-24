@@ -116,6 +116,17 @@ import type { ReviewTransaction } from './generated/ReviewTransaction';
 import type { Rule } from './generated/Rule';
 import type { TransferSignal } from './generated/TransferSignal';
 import type { TransferUndone } from './generated/TransferUndone';
+import type { CommittedNext } from './generated/CommittedNext';
+import type { DeclinedInstalment } from './generated/DeclinedInstalment';
+import type { Instalment } from './generated/Instalment';
+import type { InstalmentPlan } from './generated/InstalmentPlan';
+import type { InstalmentPlans } from './generated/InstalmentPlans';
+import type { InstalmentState } from './generated/InstalmentState';
+import type { InstalmentsEnd } from './generated/InstalmentsEnd';
+import type { InstalmentsPreview } from './generated/InstalmentsPreview';
+import type { MonthInstalment } from './generated/MonthInstalment';
+import type { NewInstalments } from './generated/NewInstalments';
+import type { TransferWhy } from './generated/TransferWhy';
 import type { TokenStore } from '../server';
 
 export type {
@@ -180,6 +191,7 @@ export type {
   ReviewTransaction,
   Rule,
   TransferSignal,
+  TransferWhy,
 };
 export type {
   Categorised,
@@ -213,6 +225,18 @@ export type {
   StatementDetail,
   StatementLine,
   StatementStatus,
+};
+export type {
+  CommittedNext,
+  DeclinedInstalment,
+  Instalment,
+  InstalmentPlan,
+  InstalmentPlans,
+  InstalmentState,
+  InstalmentsEnd,
+  InstalmentsPreview,
+  MonthInstalment,
+  NewInstalments,
 };
 export type { Bank, Connection, ConnectionStatus, SyncRun, SyncTrigger };
 export type {
@@ -500,6 +524,39 @@ export class Api {
     return this.json('POST', `/api/cards/${id}/closings/${statement}/preview?today=${today}`, body);
   }
 
+  /*
+   * Card purchases paid in instalments (spec 07).
+   */
+
+  instalments(today: string): Promise<InstalmentPlans> {
+    return this.json('GET', `/api/instalments?today=${today}`);
+  }
+
+  /** A purchase the bank booked whole is paid in several. */
+  splitPurchase(today: string, body: NewInstalments): Promise<InstalmentPlan> {
+    return this.json('POST', `/api/instalments?today=${today}`, body);
+  }
+
+  /** What splitting it would give; nothing is saved. */
+  previewSplit(today: string, body: NewInstalments): Promise<InstalmentsPreview> {
+    return this.json('POST', `/api/instalments/preview?today=${today}`, body);
+  }
+
+  /** The purchase counts as it was booked again. */
+  async undoInstalments(id: string): Promise<void> {
+    await this.send('DELETE', `/api/instalments/${id}`);
+  }
+
+  /** What was left is all on one statement. */
+  async endInstalments(today: string, id: string, body: InstalmentsEnd): Promise<void> {
+    await this.send('PUT', `/api/instalments/${id}/end?today=${today}`, body);
+  }
+
+  /** The instalments go on as before they were ended. */
+  async resumeInstalments(id: string): Promise<void> {
+    await this.send('DELETE', `/api/instalments/${id}/end`);
+  }
+
   /** The newest transactions of every account, the deleted ones too. */
   async transactions(): Promise<Transaction[]> {
     // The API answers either the ones that count or the deleted ones.
@@ -708,6 +765,11 @@ export class Api {
   /** "Not a transfer", of the one this transaction is in. */
   undoTransfer(transactionId: string): Promise<TransferUndone> {
     return this.json('DELETE', `/api/transactions/${transactionId}/transfer`);
+  }
+
+  /** Why Rahvo took this transaction and another for one movement. */
+  transferWhy(transactionId: string): Promise<TransferWhy> {
+    return this.json('GET', `/api/transactions/${transactionId}/transfer`);
   }
 
   /** What the person said is no transfer, or no account of theirs. */

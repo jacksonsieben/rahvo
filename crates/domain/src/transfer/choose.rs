@@ -105,7 +105,9 @@ impl Pool {
                 .into_iter()
                 .filter(|&at| {
                     let tx = sides[at].tx;
-                    tx.account != to && !scorer.is_apart_from(tx.id, to)
+                    tx.account != to
+                        && !scorer.is_apart_from(tx.id, to)
+                        && !account.is_card_unknown_on(tx.booked_on)
                 })
                 .collect();
             let credits: Vec<usize> = (0..sides.len())

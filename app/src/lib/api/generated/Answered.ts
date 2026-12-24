@@ -8,4 +8,8 @@ export type Answered = { transfer_ids: Array<string>,
 /**
  * Also listed by `GET /api/transfers/rejected`.
  */
-rejection_ids: Array<string>, rule_id: string | null, account_id: string | null, waiting_transaction_id: string | null, };
+rejection_ids: Array<string>, rule_id: string | null, account_id: string | null, waiting_transaction_id: string | null, instalment_plan_id: string | null, 
+/**
+ * The line said to be no instalment.
+ */
+declined_instalment_id: string | null, };

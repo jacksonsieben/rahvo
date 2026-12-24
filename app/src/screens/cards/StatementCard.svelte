@@ -7,6 +7,7 @@
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { versionOf } from '../../lib/entry/draft';
   import { t, tn } from '../../lib/i18n/index.svelte';
+  import { isSplit } from '../../lib/instalments';
   import { money } from '../../lib/money';
   import { mark } from '../../lib/month/cascade';
   import { amount } from '../../lib/month/text';
@@ -20,6 +21,7 @@
     currency,
     paidBy,
     onMove,
+    onSplit,
   }: {
     desk: Desk;
     detail: StatementDetail;
@@ -28,6 +30,8 @@
     paidBy: string | null;
     /** Moves its closing date. */
     onMove: () => void;
+    /** Picks one of its purchases to split in instalments. */
+    onSplit: () => void;
   } = $props();
 
   const statement = $derived(detail.statement);
@@ -40,6 +44,11 @@
     const list: { label: string; value: string; total?: boolean }[] = [
       { label: tn('cards.purchases', purchases), value: figure(statement.purchases_minor) },
     ];
+    if (statement.instalments > 0)
+      list.push({
+        label: tn('cards.inst_billed', statement.instalments),
+        value: figure(statement.instalments_minor),
+      });
     // `0 - 0` and not `-0`, which would print as a minus.
     if (refunds_minor !== 0)
       list.push({ label: t('cards.refunds'), value: figure(0 - refunds_minor) });
@@ -72,7 +81,21 @@
   });
 
   const itemOf = (line: StatementLine) => desk.items.find(({ id }) => id === line.plan_item_id);
+  /** Of a purchase booked whole: it is billed when the statement closes. */
+  const splitOf = (line: StatementLine) =>
+    desk.plans.find((plan) => plan.id === line.instalment?.plan_id && isSplit(plan));
   function about(line: StatementLine): string {
+    if (line.instalment) {
+      const { number, count } = line.instalment;
+      const bought = splitOf(line)?.bought_on;
+      return [
+        t('cards.inst_line', { number, count }),
+        bought && t('cards.inst_bought', { day: shortDay(bought) }),
+        t('month.line_fixed'),
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    }
     const item = itemOf(line);
     const name = item && versionOf(item, desk.start)?.name;
     const parts = [line.amount_minor > 0 ? t('cards.refund') : (name ?? t('entry.not_planned'))];
@@ -83,7 +106,19 @@
     return parts.join(' · ');
   }
   /** The newest transactions are at hand; an older one can't be opened here. */
-  const known = (line: StatementLine) => desk.transactions.some(({ id }) => id === line.id);
+  const known = (line: StatementLine) =>
+    line.instalment
+      ? planOf(line) !== undefined
+      : desk.transactions.some(({ id }) => id === line.id);
+  const planOf = (line: StatementLine) =>
+    desk.plans.find(({ id }) => id === line.instalment?.plan_id);
+  /** The panel a line opens is about this. */
+  const idOf = (line: StatementLine) => line.instalment?.plan_id ?? line.id;
+  /** A purchase can bill several at once when it was paid off early. */
+  const keyOf = (line: StatementLine) => `${line.id} ${line.instalment?.number ?? ''}`;
+  /** Only what is billed because the statement closes. */
+  const atClosing = (day: string, lines: readonly StatementLine[]) =>
+    day === statement.closes_on && lines.every((line) => splitOf(line) !== undefined);
 </script>
 
 {#snippet inside(line: StatementLine, svg: string, title: string, meta: string)}
@@ -105,9 +140,9 @@
       <button
         class="lrow"
         type="button"
-        data-row={line.id}
-        aria-current={desk.id === line.id ? 'true' : undefined}
-        onclick={() => desk.show('tx', line.id)}
+        data-row={idOf(line)}
+        aria-current={desk.id === idOf(line) ? 'true' : undefined}
+        onclick={() => desk.show(line.instalment ? 'plan' : 'tx', idOf(line))}
       >
         {@render inside(line, svg, title, meta)}
       </button>
@@ -158,18 +193,25 @@
     </ul>
   {/if}
   {#each byDay(detail.lines) as { day, lines } (day)}
-    <p class="cd-day">{weekDay(day)}</p>
+    <p class="cd-day">
+      {atClosing(day, lines) ? t('cards.closing_heading', { day: shortDay(day) }) : weekDay(day)}
+    </p>
     <ul class="list">
-      {#each lines as line (line.id)}
+      {#each lines as line (keyOf(line))}
         {@render row(line, lineMark(line, itemOf(line)?.type), line.name || '—', about(line))}
       {/each}
     </ul>
   {:else}
     <p class="cd-empty small muted">{t('cards.no_lines')}</p>
   {/each}
-  {#if !open}
+  {#if !open || detail.lines.length > 0}
     <div class="cd-stmt__foot">
-      <button class="mo-act" type="button" onclick={onMove}>{t('cards.move_title')}</button>
+      {#if !open}
+        <button class="mo-act" type="button" onclick={onMove}>{t('cards.move_title')}</button>
+      {/if}
+      {#if detail.lines.length > 0}
+        <button class="mo-act" type="button" onclick={onSplit}>{t('cards.split_pick')}</button>
+      {/if}
     </div>
   {/if}
 </section>

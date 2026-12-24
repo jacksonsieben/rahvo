@@ -6,16 +6,20 @@
     type Transaction,
     type TransactionEvent,
   } from '../../lib/api/client';
+  import { hasDays } from '../../lib/cards';
   import { weekDay } from '../../lib/dates';
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { countsIn, nameOf } from '../../lib/entry/draft';
   import { historyLines, isInside, isRefund, otherSide, whatFor } from '../../lib/entry/text';
   import { t } from '../../lib/i18n/index.svelte';
+  import { declinedOf, planCells, planMeta, planWith, statesOf } from '../../lib/instalments';
   import Icon from '../../lib/ui/Icon.svelte';
+  import Svg from '../../lib/ui/Svg.svelte';
   import CategoryBlock from '../categories/Block.svelte';
   import Actions from './Actions.svelte';
   import Figure from './Figure.svelte';
   import Head from './Head.svelte';
+  import Why from './Why.svelte';
 
   let { api, desk, tx }: { api: Api; desk: Desk; tx: Transaction } = $props();
 
@@ -66,6 +70,30 @@
   const onCard = $derived(desk.accountOf(tx.account_id)?.kind === 'credit_card');
   const paysCard = $derived(onCard && tx.amount_minor > 0 && tx.flow === 'transfer');
   const other = $derived(otherSide(tx, desk.accounts));
+  /** It moved to a credit card, or arrived there from another account. */
+  const cardPayment = $derived(
+    tx.transfer !== null &&
+      (onCard || desk.accountOf(tx.transfer.account_id)?.kind === 'credit_card'),
+  );
+  const plan = $derived(tx.deleted ? undefined : planWith(desk.plans, tx.id));
+  /** It reads like an instalment and the person said it is none. */
+  const declined = $derived(tx.deleted ? undefined : declinedOf(desk.declined, tx.id));
+  const account = $derived(desk.accountOf(tx.account_id));
+  const splits = $derived(
+    onCard &&
+      !tx.deleted &&
+      !plan &&
+      tx.amount_minor < 0 &&
+      tx.flow === 'expense' &&
+      account !== undefined &&
+      hasDays(account),
+  );
+
+  function split() {
+    const { id, booked_on: on, currency } = tx;
+    const of = { account: tx.account_id, name: nameOf(tx), minor: 0 - tx.amount_minor };
+    desk.startSplit({ id, on, currency, ...of });
+  }
   const matchedBy = ({ auto, rule_id }: NonNullable<Transaction['transfer']>) =>
     rule_id ? 'entry.matched_rule' : auto ? 'entry.matched_auto' : 'entry.matched_you';
   const fields = $derived([
@@ -89,8 +117,12 @@
     type="button"
     onclick={() => desk.show('undo-transfer', tx.id)}
   >
-    {t('review.undo')}
+    {t(cardPayment ? 'entry.not_card_payment' : 'review.undo')}
   </button>
+{/snippet}
+
+{#snippet instalments()}
+  <button class="btn btn--secondary" type="button" onclick={split}>{t('cards.split')}</button>
 {/snippet}
 
 {#snippet ignore()}
@@ -116,6 +148,33 @@
       </div>
     {/each}
   </dl>
+  {#if plan}
+    <section class="cd-in">
+      <p class="overline">{t('cards.instalments')}</p>
+      <p>{planMeta(plan, tx.currency)}</p>
+      <Svg svg={planCells(statesOf(plan))} />
+      <button class="mo-act" type="button" onclick={() => desk.show('plan', plan.id)}>
+        {t('cards.see_plan')}
+      </button>
+    </section>
+  {:else if declined}
+    <section class="cd-in">
+      <p class="overline">{t('cards.instalments')}</p>
+      <p class="small muted">
+        {t('cards.reads_like', { number: declined.number, count: declined.count })}
+      </p>
+      <button
+        class="mo-act"
+        type="button"
+        disabled={desk.busy}
+        onclick={() => desk.acceptInstalment(tx.id)}
+      >
+        {t('cards.is_instalment')}
+      </button>
+    </section>
+  {/if}
+  {#if cardPayment}<p class="small muted">{t('entry.card_payment_text')}</p>{/if}
+  {#if tx.transfer?.auto}<Why {api} {tx} />{/if}
   {#if tx.manual}
     <section>
       <p class="overline">{t('entry.history')}</p>
@@ -141,6 +200,7 @@
       {:else}
         {#if tx.transfer}{@render apart()}{/if}
         {#if credit && !refund && !onCard}{@render salary()}{/if}
+        {#if splits}{@render instalments()}{/if}
         <div class="en-acts__row">
           <button
             class="btn btn--secondary"
@@ -219,6 +279,7 @@
             {@render ignore()}
           </div>
         {:else}
+          {#if splits}{@render instalments()}{/if}
           {@render ignore()}
         {/if}
       </Actions>

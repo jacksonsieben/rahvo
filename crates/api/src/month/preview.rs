@@ -12,7 +12,7 @@ use super::{Today, load::load, view};
 use crate::{
     ApiError, AppState,
     auth::CurrentUser,
-    cards, categorise,
+    cards, categorise, instalments,
     json::{JsonBody, QueryParams},
     plan, record, review, transfers,
 };
@@ -64,6 +64,12 @@ pub(super) async fn preview(
         }
         api::Change::UndoTransfer { id } => {
             transfers::undo_in(&mut db, user.id, id).await?;
+        }
+        api::Change::SplitPurchase { split } => {
+            instalments::split_in(&mut db, user.id, &split, today).await?;
+        }
+        api::Change::EndInstalments { id, end } => {
+            instalments::end_in(&mut db, user.id, id, &end, today).await?;
         }
     }
     let after = open_month(&mut db, user.id, today).await?;

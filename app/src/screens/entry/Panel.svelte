@@ -28,6 +28,9 @@
   import PickForSeveral from '../categories/PickForSeveral.svelte';
   import GroupForm from '../review/GroupForm.svelte';
   import CardForm from '../cards/CardForm.svelte';
+  import PlanDetail from '../cards/PlanDetail.svelte';
+  import PlanEnd from '../cards/PlanEnd.svelte';
+  import SplitForm from '../cards/SplitForm.svelte';
   import RuleForm from '../review/RuleForm.svelte';
 
   let {
@@ -96,6 +99,12 @@
     <TransactionRefund {desk} tx={desk.transaction} />
   {:else if mode === 'undo-transfer' && desk.transaction}
     <TransferUndo {api} {desk} tx={desk.transaction} />
+  {:else if mode === 'split-tx'}
+    <SplitForm {api} {desk} />
+  {:else if mode === 'plan' && desk.plan}
+    <PlanDetail {desk} plan={desk.plan} />
+  {:else if mode === 'end-plan' && desk.plan}
+    <PlanEnd {api} {desk} plan={desk.plan} />
   {:else if mode === 'edit-rule' && desk.openRule}
     <RuleForm {desk} transfers={desk.openRule.transfers} />
   {:else if mode === 'new-item' || mode === 'edit-item'}

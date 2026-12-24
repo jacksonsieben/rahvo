@@ -5,10 +5,11 @@ use std::{cmp::Reverse, collections::HashSet};
 use uuid::Uuid;
 
 use super::{
-    DAYS_BEFORE, Pool, Review, Sides, Transfer,
+    DAYS_BEFORE, Pool, Review, SUGGEST_PCT, Sides, Transfer,
     choose::are_twins,
+    rule::Payee,
     score::{Candidate, Scorer, Signals},
-    words::iban,
+    words::{iban, says_card_payment},
 };
 use crate::record;
 
@@ -40,6 +41,14 @@ pub enum Question {
         iban: String,
         /// The newest first.
         debits: Vec<Uuid>,
+    },
+    /// Money out that reads like the payment of a credit card, when there is one
+    /// that shows no payments of its own.
+    CardPayment {
+        /// The newest first, all to the same payee.
+        debits: Vec<Uuid>,
+        /// The ones it may have paid, the likeliest first.
+        cards: Vec<Uuid>,
     },
 }
 
@@ -134,6 +143,9 @@ impl Pool {
         }
 
         asked.extend(self.unknown_accounts(scorer, taken));
+        let mut waiting: Vec<bool> = taken.to_vec();
+        asked.extend(late_card_payments(scorer, &mut waiting));
+        asked.extend(self.card_payments(scorer, &waiting));
         asked.sort_by_key(|(day, question)| (Reverse(*day), first_of(question)));
         asked.into_iter().map(|(_, question)| question).collect()
     }
@@ -174,6 +186,137 @@ impl Pool {
             })
             .collect()
     }
+
+    /// Money that seems to have paid a card where the payment never shows (spec
+    /// 07, "When the card is not synced"). Without such a card there is nothing to
+    /// ask: the payment is an expense (decision 5).
+    fn card_payments(
+        &self,
+        scorer: &Scorer<'_>,
+        taken: &[bool],
+    ) -> Vec<(chrono::NaiveDate, Question)> {
+        let cards: Vec<_> = self
+            .accounts
+            .iter()
+            .filter_map(|account| Some((account, account.card.as_ref()?)))
+            .filter(|(account, _)| account.seen_from.is_none())
+            .collect();
+        if cards.is_empty() {
+            return Vec::new();
+        }
+        let mut paid: Vec<_> = scorer
+            .sides
+            .iter()
+            .zip(taken)
+            .filter(|(side, taken)| {
+                !**taken
+                    && side.account.tracked
+                    && side.account.card.is_none()
+                    && side.tx.amount_minor < 0
+                    && says_card_payment(&side.tx.description)
+            })
+            .filter_map(|(side, _)| {
+                let mut may: Vec<_> = cards
+                    .iter()
+                    .filter(|(account, card)| {
+                        account.currency == side.account.currency
+                            && card.since <= side.tx.booked_on
+                            && !scorer.is_apart_from(side.tx.id, account.id)
+                    })
+                    .map(|(account, card)| (card.pays_from != Some(side.account.id), account.id))
+                    .collect();
+                may.sort_unstable();
+                let may: Vec<Uuid> = may.into_iter().map(|(_, id)| id).collect();
+                (!may.is_empty()).then_some((side.tx, Payee::of(side.tx), may))
+            })
+            .collect();
+        paid.sort_by_key(|(tx, ..)| Reverse((tx.booked_on, tx.seen_at, tx.id)));
+        let mut asked = Vec::new();
+        while !paid.is_empty() {
+            let (tx, payee, may) = paid.remove(0);
+            let mut debits = vec![tx.id];
+            paid.retain(|(other, to, others)| {
+                let same = other.account == tx.account
+                    && *others == may
+                    && payee
+                        .as_ref()
+                        .zip(to.as_ref())
+                        .is_some_and(|(one, other)| one.is_same(other));
+                if same {
+                    debits.push(other.id);
+                }
+                !same
+            });
+            asked.push((tx.booked_on, Question::CardPayment { debits, cards: may }));
+        }
+        asked
+    }
+}
+
+/// Payments that a card booked after the window (spec 07, decision 6): both
+/// sides are there, and one answer pairs them. They are then `taken`.
+fn late_card_payments(
+    scorer: &Scorer<'_>,
+    taken: &mut [bool],
+) -> Vec<(chrono::NaiveDate, Question)> {
+    let sides = &scorer.sides;
+    let free = |taken: &[bool], paid: bool| -> Vec<usize> {
+        (0..sides.len())
+            .filter(|&at| {
+                let side = &sides[at];
+                let fits = if paid {
+                    side.tx.amount_minor < 0
+                } else {
+                    side.tx.amount_minor > 0 && side.account.card.is_some()
+                };
+                fits && !taken[at]
+            })
+            .collect()
+    };
+    let credits = free(taken, false);
+    if credits.is_empty() {
+        return Vec::new();
+    }
+    let mut asked = Vec::new();
+    for debit in free(taken, true) {
+        let mut found: Vec<Candidate> = credits
+            .iter()
+            .filter(|credit| !taken[**credit])
+            .filter_map(|&credit| scorer.late(debit, credit))
+            .filter(|pair| pair.confidence_pct >= SUGGEST_PCT)
+            .filter(|pair| sides[debit].account.tracked || sides[pair.credit].account.tracked)
+            .collect();
+        found.sort_by_key(|pair| {
+            let id = sides[pair.credit].tx.id;
+            (Reverse(pair.confidence_pct), pair.apart, id)
+        });
+        found.truncate(CHOICES_MAX);
+        if found.is_empty() {
+            continue;
+        }
+        taken[debit] = true;
+        for pair in &found {
+            taken[pair.credit] = true;
+        }
+        let ids = |pair: &Candidate| (sides[pair.debit].tx.id, sides[pair.credit].tx.id);
+        asked.push((
+            sides[debit].tx.booked_on,
+            Question::Pair {
+                ambiguous: found.len() > 1,
+                none: found.iter().map(ids).collect(),
+                choices: found
+                    .iter()
+                    .map(|pair| Choice {
+                        pairs: vec![ids(pair)],
+                        confidence_pct: pair.confidence_pct,
+                        apart: pair.apart,
+                        signals: pair.signals,
+                    })
+                    .collect(),
+            },
+        ));
+    }
+    asked
 }
 
 fn pair_question(
@@ -222,6 +365,8 @@ fn first_of(question: &Question) -> Option<Uuid> {
     match question {
         Question::Pair { choices, .. } => choices.first()?.pairs.first().map(|(debit, _)| *debit),
         Question::NotArrived { debit, .. } => Some(*debit),
-        Question::OwnAccount { debits, .. } => debits.first().copied(),
+        Question::OwnAccount { debits, .. } | Question::CardPayment { debits, .. } => {
+            debits.first().copied()
+        }
     }
 }

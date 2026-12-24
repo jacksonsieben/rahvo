@@ -164,6 +164,7 @@ function server(change: Partial<State> = {}) {
       if (place === 'month') return Response.json(view);
       if (place === 'accounts') return Response.json([CASH]);
       if (place === 'plan-items') return Response.json(state.items);
+      if (place === 'instalments') return Response.json({ plans: [], declined: [] });
       if (place === 'categories') return Response.json(state.categories);
       if (place === 'transactions' && !action) {
         const wanted = searchParams.get('category');

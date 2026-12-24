@@ -109,7 +109,8 @@ impl Analysis<'_> {
         // More money back than spent is nothing to count on.
         let unplanned_to_come_minor = unplanned.max(0);
         let spent_so_far_minor = self.lines_of(self.periods.len() - 1).spent_minor;
-        let fixed_to_come_minor = to_come(PlanItemType::Fixed);
+        let instalments = ledger.instalments_minor(open);
+        let fixed_to_come_minor = to_come(PlanItemType::Fixed) + instalments;
         let variable_to_come_minor = to_come(PlanItemType::Variable);
         Some(Close {
             method,
@@ -196,6 +197,7 @@ impl Analysis<'_> {
                     Lines {
                         came_in_minor: income + planned(PlanItemType::ExpectedIncome),
                         spent_minor: planned(PlanItemType::Fixed)
+                            + self.ledger.instalments_minor(period)
                             + planned(PlanItemType::Variable)
                             + unplanned,
                         kept_minor: planned(PlanItemType::Saving),
@@ -217,31 +219,42 @@ fn still_to_come(item: &ItemLine) -> i64 {
 }
 
 impl Ledger {
+    /// The instalments still to come in a period.
+    fn instalments_minor(&self, period: &Period) -> i64 {
+        self.to_come_in(period.start, period.end)
+            .map(|tx| -tx.amount_minor)
+            .sum()
+    }
+
     /// The periods of the open one's year that have not started, as expected.
     fn periods_after(&self, open: &Period) -> Vec<Period> {
+        let left = 12 - open.month.month();
+        self.periods_from(open).take(left as usize).collect()
+    }
+
+    /// The periods after the open one, as expected.
+    pub(super) fn periods_from(&self, open: &Period) -> impl Iterator<Item = Period> + use<> {
         let rhythm = self
             .main_income
             .as_ref()
             .map(|source| source.rhythm(&self.arrival_dates()));
-        let next_start = |start: NaiveDate| match &rhythm {
+        let next_start = move |start: NaiveDate| match &rhythm {
             Some(rhythm) => rhythm.next_after(start),
             None => start + Months::new(1),
         };
         let mut start = open.end + Days::new(1);
-        (open.month.month()..12)
-            .zip(1..)
-            .map(|(_, ahead)| {
-                let next = next_start(start);
-                let period = Period {
-                    start,
-                    end: day_before(next),
-                    ending: Ending::CalendarMonth,
-                    month: open.month + Months::new(ahead),
-                };
-                start = next;
-                period
-            })
-            .collect()
+        let month = open.month;
+        (1..).map(move |ahead| {
+            let next = next_start(start);
+            let period = Period {
+                start,
+                end: day_before(next),
+                ending: Ending::CalendarMonth,
+                month: month + Months::new(ahead),
+            };
+            start = next;
+            period
+        })
     }
 
     /// What the main income usually brings: the median of its last arrivals.

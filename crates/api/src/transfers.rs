@@ -4,6 +4,7 @@
 //!
 //! | Route | What |
 //! |---|---|
+//! | `GET /api/transactions/{id}/transfer` | why Rahvo took this transaction and another for one movement |
 //! | `DELETE /api/transactions/{id}/transfer` | "not a transfer": undoes the one this transaction is in |
 //! | `GET /api/transfers/rejected` | what the user said is no transfer, or no account of theirs, newest first |
 //! | `DELETE /api/transfers/rejected/{id}` | takes that back: it can be found again |
@@ -18,7 +19,10 @@ use std::{
     time::Duration,
 };
 
-use api_types::{month as api, review::ReviewTransaction};
+use api_types::{
+    month as api,
+    review::{ReviewTransaction, TransferSignal},
+};
 use axum::{
     Json, Router,
     extract::State,
@@ -33,7 +37,7 @@ use rahvo_domain::{
     month::plan::PlanItemType,
     sync::minor_units,
     transfer::{
-        Account, Conversion, MATCHER_VERSION, Pool, Rejection, Review, Sides, Tx,
+        Account, Card, Conversion, MATCHER_VERSION, Pool, Rejection, Review, Sides, Tx, Why,
         rates::{Rate, Rates},
         takes_part,
     },
@@ -43,8 +47,8 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    ApiError, AppState, auth::CurrentUser, categorise, json::PathParam, month::load::unexpected,
-    rules,
+    ApiError, AppState, auth::CurrentUser, cards, categorise, json::PathParam,
+    month::load::unexpected, rules,
 };
 
 /// How often the server looks for users whose transfers are out of date.
@@ -52,7 +56,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(30);
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/transactions/{id}/transfer", delete(undo))
+        .route("/api/transactions/{id}/transfer", get(why).delete(undo))
         .route("/api/transfers/rejected", get(rejected))
         .route("/api/transfers/rejected/{id}", delete(accept_again))
 }
@@ -68,6 +72,65 @@ async fn undo(
     let undone = undo_in(&mut db, user.id, id).await?;
     db.commit().await?;
     Ok(Json(undone))
+}
+
+/// Why the two sides were matched. The weights are the ones of now, as when it was
+/// found: it is found again whenever they change.
+async fn why(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    PathParam(id): PathParam<Uuid>,
+) -> Result<Json<api::TransferWhy>, ApiError> {
+    let mut db = state.pool.acquire().await?;
+    let sides: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT debit_tx_id, credit_tx_id FROM transfers
+         WHERE user_id = $1 AND source = 'suggestion' AND $2 IN (debit_tx_id, credit_tx_id)
+           AND debit_tx_id IS NOT NULL AND credit_tx_id IS NOT NULL",
+    )
+    .bind(user.id)
+    .bind(id)
+    .fetch_optional(&mut *db)
+    .await?;
+    let nothing = || ApiError::not_found("Rahvo matched this transaction with no other");
+    let (debit, credit) = sides.ok_or_else(nothing)?;
+    let pool = load(&mut db, user.id, Utc::now().date_naive()).await?;
+    let (confidence_pct, reasons) = pool.reasons(debit, credit).ok_or_else(nothing)?;
+    let paid = pool.txs.iter().find(|tx| tx.id == credit).and_then(|tx| {
+        let account = pool.accounts.iter().find(|one| one.id == tx.account)?;
+        let statement = account.card.as_ref()?.paid_on(tx.booked_on)?;
+        Some(api::PaidStatement {
+            account_id: account.id,
+            month: statement.month,
+            total_minor: statement.total_minor,
+        })
+    });
+    Ok(Json(api::TransferWhy {
+        confidence_pct,
+        reasons: reasons
+            .into_iter()
+            .map(|reason| api::TransferReason {
+                why: signal(reason.why),
+                pct: reason.pct,
+            })
+            .collect(),
+        statement: paid,
+    }))
+}
+
+fn signal(why: Why) -> TransferSignal {
+    match why {
+        Why::SameAmount => TransferSignal::SameAmount,
+        Why::Converted => TransferSignal::Converted,
+        Why::DaysApart(_) => TransferSignal::DaysApart,
+        Why::DebitIban => TransferSignal::DebitIban,
+        Why::CreditIban => TransferSignal::CreditIban,
+        Why::OtherIban => TransferSignal::OtherIban,
+        Why::Reference => TransferSignal::Reference,
+        Why::OwnName => TransferSignal::OwnName,
+        Why::Wording => TransferSignal::Wording,
+        Why::PaysCard => TransferSignal::PaysCard,
+        Why::StatementTotal(_) => TransferSignal::StatementTotal,
+    }
 }
 
 /// "Not a transfer": `DELETE /api/transactions/{id}/transfer` and its preview.
@@ -457,9 +520,14 @@ pub(crate) async fn load(
     .bind(user_id)
     .fetch_all(&mut *db)
     .await?;
+    let mut signals: HashMap<Uuid, Card> = HashMap::new();
+    for card in cards::cards(db, user_id, None, today).await? {
+        signals.insert(card.row.id, card.signals(today)?);
+    }
     let accounts: Vec<Account> = accounts
         .into_iter()
         .map(|row| Account {
+            card: signals.remove(&row.id),
             id: row.id,
             currency: row.currency,
             iban: row.iban,

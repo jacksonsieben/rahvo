@@ -31,7 +31,8 @@
   }: {
     api: Api;
     desk: Desk;
-    question: ReviewQuestion;
+    /** The others have a card of their own. */
+    question: Exclude<ReviewQuestion, { question: 'instalments' | 'card_payment' }>;
     /** "1 of 3" */
     at: string;
     onAnswered: () => void;

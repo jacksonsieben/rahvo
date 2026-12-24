@@ -19,6 +19,7 @@ pub mod enable_banking;
 pub mod error;
 mod health;
 pub mod https;
+mod instalments;
 mod investments;
 mod json;
 mod month;
@@ -158,6 +159,7 @@ fn money(state: AppState) -> Router<AppState> {
         .merge(record::routes())
         .merge(plan::routes())
         .merge(cards::routes())
+        .merge(instalments::routes())
         .merge(categories::routes())
         .merge(categorise::routes())
         .merge(category_rules::routes())

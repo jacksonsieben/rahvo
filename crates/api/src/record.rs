@@ -47,6 +47,7 @@ use crate::{
     auth::CurrentUser,
     cards, categories,
     categorise::{self, Given, given_columns},
+    instalments,
     json::{JsonBody, PathParam, QueryParams},
     month::{
         Today,
@@ -140,7 +141,7 @@ pub(crate) async fn list_accounts(
                  ORDER BY r.finished_at DESC LIMIT 1) AS balance_off_minor,
                 a.shared, v.read_at, v.cash_minor, v.invested_minor, v.holdings,
                 a.card_end, a.credit_limit_minor, a.closing_day, a.due_day, a.pays_from,
-                a.card_entry
+                a.card_entry, a.payer_signal_pct, a.total_signal_pct
          FROM accounts a
          LEFT JOIN LATERAL (
              SELECT s.amount_minor, s.reference_date, s.created_at, s.balance_type
@@ -611,6 +612,7 @@ pub(crate) async fn replace(
         copy_category(db, user_id, old, id).await?;
     }
     transfers::carry_over(db, user_id, old, id).await?;
+    instalments::carry_over(db, user_id, old, id).await?;
     transfers::recompute(db, user_id).await?;
     Ok(id)
 }
@@ -792,6 +794,7 @@ async fn restore(
     }
     copy_category(&mut tx, user.id, id, again).await?;
     transfers::carry_over(&mut tx, user.id, id, again).await?;
+    instalments::carry_over(&mut tx, user.id, id, again).await?;
     transfers::recompute(&mut tx, user.id).await?;
     let transaction = find_one(&mut tx, user.id, again).await?;
     tx.commit().await?;
