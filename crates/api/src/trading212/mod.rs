@@ -461,20 +461,25 @@ async fn remove(
     user: CurrentUser,
     PathParam(id): PathParam<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    let mut tx = state.pool.begin().await?;
+    crate::transfers::lock(&mut tx, user.id).await?;
     let changed = sqlx::query(
         "UPDATE connections
          SET credentials_sealed = NULL, status = 'revoked', consent_expires_at = NULL,
-             failing_since = NULL, last_error = NULL
+             failing_since = NULL, last_error = NULL, removed_at = now()
          WHERE user_id = $1 AND id = $2 AND provider = 'trading212'
            AND credentials_sealed IS NOT NULL",
     )
     .bind(user.id)
     .bind(id)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
     if changed.rows_affected() == 0 {
         return Err(no_connection());
     }
+    // Nothing will arrive in its account any more.
+    crate::transfers::recompute(&mut tx, user.id).await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

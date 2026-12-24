@@ -129,6 +129,7 @@ export function december(change: Partial<Month> = {}): Month {
       arrived_on: ['2026-10-27', '2026-11-27'],
     },
     other_currencies: 0,
+    gaps: [],
     ...change,
   };
 }

@@ -474,9 +474,29 @@ async fn an_account_is_connected_once_and_comes_back_after_its_key_was_erased(po
     assert!(world.broker.lock().unwrap().asked("demo account/summary") > 0);
     assert_eq!(world.count("accounts").await, 2);
 
+    // What is for a bank's access does nothing to a key.
+    let bank = format!("/api/connections/{id}");
+    for (method, path) in [
+        (Method::POST, format!("{bank}/renew")),
+        (Method::POST, format!("{bank}/snooze")),
+        (Method::DELETE, bank.clone()),
+        (Method::DELETE, format!("{bank}/data")),
+    ] {
+        let answer = world.call(method, &path, None).await;
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{path}");
+    }
+
     let path = format!("/api/trading212/connections/{id}");
     let gone = world.call(Method::DELETE, &path, None).await;
     assert_eq!(gone.status, StatusCode::NO_CONTENT);
+    // No money is on its way to its account any more, and its data stays.
+    let removed: bool = world
+        .one("SELECT removed_at IS NOT NULL FROM connections WHERE environment = 'live'")
+        .await;
+    assert!(removed);
+    let data = format!("{bank}/data");
+    let kept = world.call(Method::DELETE, &data, None).await;
+    assert_eq!(kept.status, StatusCode::NOT_FOUND);
     let erased: bool = world
         .one("SELECT bool_or(credentials_sealed IS NULL) FROM connections WHERE environment = 'live'")
         .await;
@@ -668,6 +688,11 @@ async fn a_refused_key_stops_the_syncs_until_there_is_a_new_one(pool: PgPool) {
     let connections = world.get("/api/connections").await;
     assert_eq!(connections[0]["status"], "revoked");
     assert_eq!(connections[0]["last_error"], "key_refused");
+    assert_eq!(
+        connections[0]["warning"], false,
+        "nothing to renew at a bank"
+    );
+    assert_eq!(connections[0]["stopped_at"], Value::Null);
     assert_eq!(world.count("transactions").await, 3);
     world
         .execute("UPDATE connections SET scheduled_at = NULL")

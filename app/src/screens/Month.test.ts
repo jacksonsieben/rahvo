@@ -130,6 +130,12 @@ describe('the cascade', () => {
     expect(screen.getByText('Over by €113.50')).toBeInTheDocument();
   });
 
+  it('says which days a bank never gave, so that they are not taken for quiet ones', async () => {
+    const gap = { account: 'Everyday', from: '2026-11-20', to: '2026-12-02' };
+    await show({ open: december({ gaps: [gap] }) });
+    expect(screen.getByText(/^No data in Everyday: 20 Nov.*2 Dec\.$/)).toBeVisible();
+  });
+
   it('says when transactions in other currencies are left out', async () => {
     await show({ open: december({ other_currencies: 2 }) });
     expect(

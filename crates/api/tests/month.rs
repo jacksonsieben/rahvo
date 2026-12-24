@@ -1050,6 +1050,18 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     assert_eq!(own("Pets")["in_use"], false);
     assert_eq!(own("Hobbies")["transactions"], 1);
     assert_eq!(own("Snacks")["merged_into"], "eating_out");
+    // Each state of a bank connection.
+    let connection = async |who: &str| {
+        let user = sign_in(&app, &format!("{who}@example.com"), "rahvo preview only").await;
+        user.get("/api/connections").await[0].clone()
+    };
+    assert_eq!(connection("alex").await["warning"], false);
+    let ending = connection("over").await;
+    assert_eq!(ending["status"], "expiring");
+    assert_eq!(ending["warning"], true);
+    let ended = connection("late").await;
+    assert_eq!(ended["status"], "expired");
+    assert!(ended["stopped_at"].is_string());
 
     let over = view("over").await;
     assert_eq!(over["cascade"]["free_now_minor"], -11_350);
@@ -1074,6 +1086,7 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     let calendar = view("calendar").await;
     assert_eq!(calendar["period"]["ending"], "calendar_month");
     assert_eq!(calendar["signals"]["suggestion"]["payer"], "Northwind Ltd");
+    assert_eq!(calendar["gaps"][0]["account"], "Savings account");
 
     // Nobody asked: the server does it on its own.
     assert_eq!(

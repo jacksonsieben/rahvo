@@ -415,6 +415,56 @@ async fn money_on_its_way_counts_until_it_is_late(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn nothing_is_on_its_way_to_an_account_no_longer_read(pool: PgPool) {
+    let app = server(&pool);
+    let (alex, _) = two_users(&app, &pool).await;
+    let main = alex.synced("Main", "checking", "EUR", Some(MAIN)).await;
+    let everyday = alex
+        .synced("Everyday", "checking", "EUR", Some(EVERYDAY))
+        .await;
+    let sent = alex.sent(main, 6, -50_000, Some(EVERYDAY)).await;
+    alex.matched().await;
+    assert_eq!(alex.flow(sent).await, "expense", "late: it asks");
+    let asked = alex.get("/api/review").await;
+    assert_eq!(asked[0]["debit"]["id"], json!(sent), "{asked}");
+
+    // A renewal left the account out.
+    let share = "UPDATE accounts SET shared = $2 WHERE id = $1";
+    let set = async |shared: bool| {
+        sqlx::query(share)
+            .bind(everyday)
+            .bind(shared)
+            .execute(&pool)
+            .await
+            .unwrap();
+        alex.matched().await;
+    };
+    set(false).await;
+    let shown = alex.transaction(sent).await;
+    assert_eq!(shown["flow"], "transfer");
+    assert_eq!(shown["transfer"]["in_transit"], false);
+    set(true).await;
+    assert_eq!(alex.flow(sent).await, "expense");
+
+    // Its connection removed, and then its data: both match again by themselves.
+    let connection: Uuid = sqlx::query_scalar("SELECT connection_id FROM accounts WHERE id = $1")
+        .bind(everyday)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let path = format!("/api/connections/{connection}");
+    alex.does(Method::DELETE, &path, None).await;
+    assert_eq!(alex.get("/api/review").await, json!([]));
+    let shown = alex.transaction(sent).await;
+    assert_eq!(shown["flow"], "transfer");
+    assert_eq!(shown["transfer"]["account_id"], json!(everyday));
+    assert_eq!(shown["transfer"]["in_transit"], false);
+    alex.does(Method::DELETE, &format!("{path}/data"), None)
+        .await;
+    assert_eq!(alex.flow(sent).await, "expense");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn an_account_without_a_bank_is_declared_by_its_iban(pool: PgPool) {
     let app = server(&pool);
     let (alex, _) = two_users(&app, &pool).await;
