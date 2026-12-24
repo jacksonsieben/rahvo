@@ -28,6 +28,7 @@ use axum::{
 use chrono::{DateTime, NaiveDate, Utc};
 use rahvo_domain::{
     annotation::AnnotationSource,
+    categorise::SUGGESTER_VERSION,
     flow::Flow,
     month::plan::PlanItemType,
     sync::minor_units,
@@ -42,7 +43,8 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    ApiError, AppState, auth::CurrentUser, json::PathParam, month::load::unexpected, rules,
+    ApiError, AppState, auth::CurrentUser, categorise, json::PathParam, month::load::unexpected,
+    rules,
 };
 
 /// How often the server looks for users whose transfers are out of date.
@@ -248,7 +250,7 @@ pub(crate) async fn lock(db: &mut PgConnection, user_id: Uuid) -> Result<(), sql
     Ok(())
 }
 
-/// Works out a user's transfers again. `db` must be in a database transaction,
+/// Works out a user's transfers again, and then their categories. `db` must be in a database transaction,
 /// so nobody sees them half done.
 pub(crate) async fn recompute(db: &mut PgConnection, user_id: Uuid) -> Result<(), ApiError> {
     lock(db, user_id).await?;
@@ -297,16 +299,20 @@ pub(crate) async fn recompute(db: &mut PgConnection, user_id: Uuid) -> Result<()
     .execute(&mut *db)
     .await?;
     sqlx::query(
-        "INSERT INTO transfer_passes (user_id, matcher_version, ran_on) VALUES ($1, $2, $3)
+        "INSERT INTO transfer_passes (user_id, matcher_version, ran_on, suggester_version)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (user_id) DO UPDATE
-         SET matcher_version = excluded.matcher_version, ran_on = excluded.ran_on",
+         SET matcher_version = excluded.matcher_version, ran_on = excluded.ran_on,
+             suggester_version = excluded.suggester_version",
     )
     .bind(user_id)
     .bind(MATCHER_VERSION)
     .bind(today)
+    .bind(SUGGESTER_VERSION)
     .execute(&mut *db)
     .await?;
-    Ok(())
+    // What is no expense or income has no category.
+    categorise::recompute(db, user_id).await
 }
 
 /// [`recompute`], in a database transaction of its own.
@@ -317,14 +323,15 @@ pub(crate) async fn recompute_user(pool: &PgPool, user_id: Uuid) -> Result<(), A
     Ok(())
 }
 
-/// Works out the transfers of every user whose last pass was by another matcher
-/// or never ran, and once a day of the ones with money on its way: it may be
+/// Works out the transfers, and the categories, of every user whose last pass was
+/// by another matcher or suggester, or never ran, and once a day of the ones with money on its way: it may be
 /// late by now. Says how many users it did.
 pub async fn recompute_stale(pool: &PgPool) -> Result<usize, sqlx::Error> {
     let users: Vec<Uuid> = sqlx::query_scalar(
         "SELECT u.id FROM users u
          LEFT JOIN transfer_passes p ON p.user_id = u.id
          WHERE p.user_id IS NULL OR p.matcher_version <> $1
+            OR p.suggester_version IS DISTINCT FROM $3
             OR (p.ran_on < $2 AND EXISTS (
                     SELECT 1 FROM transfer_sides s
                     WHERE s.user_id = u.id AND s.in_transit AND s.review IS NULL))
@@ -332,6 +339,7 @@ pub async fn recompute_stale(pool: &PgPool) -> Result<usize, sqlx::Error> {
     )
     .bind(MATCHER_VERSION)
     .bind(Utc::now().date_naive())
+    .bind(SUGGESTER_VERSION)
     .fetch_all(pool)
     .await?;
     for &user_id in &users {

@@ -17,7 +17,7 @@
 
 pub(crate) mod load;
 mod preview;
-mod view;
+pub(crate) mod view;
 
 use api_types::month as api;
 use axum::{

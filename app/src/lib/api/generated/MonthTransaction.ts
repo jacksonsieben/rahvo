@@ -19,4 +19,8 @@ account: string,
 /**
  * An arrival of the main income.
  */
-main_income: boolean, };
+main_income: boolean, 
+/**
+ * The category it counts in.
+ */
+category: string | null, };

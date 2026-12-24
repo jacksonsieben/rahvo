@@ -8,7 +8,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::{
-    category::{CategoryTotal, given},
+    category::{CategorySuggestion, CategoryTotal, given},
     review::{ReviewAnswer, ReviewTransaction},
 };
 
@@ -201,6 +201,8 @@ pub struct MonthTransaction {
     pub account: String,
     /// An arrival of the main income.
     pub main_income: bool,
+    /// The category it counts in.
+    pub category: Option<String>,
 }
 
 /// A plan item in one period.
@@ -456,6 +458,11 @@ pub struct Transaction {
     /// A category it was given that doesn't count, because of what the
     /// transaction is now.
     pub idle_category: Option<String>,
+    /// The rule that gave it its category, when the user chose none.
+    pub category_rule_id: Option<Uuid>,
+    /// The category Rahvo found: `category` too when it is accepted, else only a
+    /// question.
+    pub suggestion: Option<CategorySuggestion>,
     /// The other side, when it is one of a transfer between the user's accounts.
     pub transfer: Option<TransactionTransfer>,
 }

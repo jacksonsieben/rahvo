@@ -133,7 +133,8 @@ pub(crate) async fn load(
              ON s.transaction_id = t.id AND s.user_id = t.user_id AND s.review IS NULL
          LEFT JOIN accounts x ON x.id = s.to_account_id AND x.user_id = s.user_id
          LEFT JOIN transaction_categories c
-             ON c.transaction_id = t.id AND c.user_id = t.user_id AND c.source <> 'suggestion'
+             ON c.transaction_id = t.id AND c.user_id = t.user_id
+                 AND (c.source <> 'suggestion' OR c.accepted)
          -- What moves inside a Trading 212 account is not the month's: a deposit
          -- counts where it left. Its dividends come with the month's part of the
          -- investments (spec 08).

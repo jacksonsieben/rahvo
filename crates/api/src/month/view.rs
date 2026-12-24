@@ -18,7 +18,7 @@ use super::load::Loaded;
 use crate::{ApiError, plan::kind_to_api};
 
 /// The period holding `wanted`, or the open one.
-pub(super) fn view(loaded: &Loaded, wanted: Option<NaiveDate>) -> Result<api::MonthView, ApiError> {
+pub(crate) fn view(loaded: &Loaded, wanted: Option<NaiveDate>) -> Result<api::MonthView, ApiError> {
     let months = loaded.ledger.months();
     let index = match wanted {
         _ if months.is_empty() => None,
@@ -223,6 +223,7 @@ fn transactions(
                 name: label.map(|label| label.name.clone()).unwrap_or_default(),
                 account: label.map(|label| label.account.clone()).unwrap_or_default(),
                 main_income: arrivals.contains(&tx.id),
+                category: tx.category.map(|id| id.to_string()),
             }
         })
         .collect()

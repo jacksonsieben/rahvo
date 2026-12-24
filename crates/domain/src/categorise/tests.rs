@@ -441,23 +441,17 @@ fn the_offer_knows_the_next_one_by_the_surest_thing() {
     let tx = paid(5, "Market")
         .to(MARKET_IBAN)
         .says("CARD 05 DEC Market 0012");
-    let offer = Conditions::of(&tx).unwrap();
-    assert_eq!(offer.iban.as_deref(), Some("PT50000000000000000000001"));
-    assert_eq!(offer.payee, None);
-    let named = Tx {
-        counterparty_iban: None,
-        ..tx
+    let offers = Conditions::offers(&tx);
+    let iban = Conditions {
+        iban: Some("PT50000000000000000000001".to_owned()),
+        ..Conditions::default()
     };
-    assert_eq!(Conditions::of(&named), Some(payee("Market")));
-    let described = Tx {
-        counterparty_name: None,
-        ..named
+    let says = Conditions {
+        description: Some("CARD Market".to_owned()),
+        ..Conditions::default()
     };
-    assert_eq!(
-        Conditions::of(&described).unwrap().description.as_deref(),
-        Some("CARD Market")
-    );
-    assert_eq!(Conditions::of(&paid(5, "").says("0012")), None);
+    assert_eq!(offers, [iban, payee("Market"), says]);
+    assert_eq!(Conditions::offers(&paid(5, "").says("0012")), []);
 }
 
 #[test]
@@ -549,9 +543,9 @@ fn payments_are_grouped_by_payee() {
         .map(|group| group.txs.iter().map(|tx| tx.id.as_u128()).collect())
         .collect();
     assert_eq!(days, [vec![3, 1], vec![5], vec![4], vec![2]]);
-    assert_eq!(found[0].rule, Some(payee("KIOSK")));
+    assert_eq!(found[0].rules, [payee("KIOSK")]);
     assert_eq!(found[1].kind, CategoryKind::Income);
-    assert_eq!(found[3].rule, None);
+    assert_eq!(found[3].rules, []);
 }
 
 #[test]

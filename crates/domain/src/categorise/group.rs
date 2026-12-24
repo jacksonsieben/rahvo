@@ -12,8 +12,8 @@ pub struct Group<'a> {
     pub kind: CategoryKind,
     /// The newest first; never empty.
     pub txs: Vec<&'a Tx>,
-    /// How a rule would know the next one.
-    pub rule: Option<Conditions>,
+    /// The ways a rule could know the next one, the surest first.
+    pub rules: Vec<Conditions>,
 }
 
 /// Groups the ones that can have a category, the largest group first, then the
@@ -34,8 +34,8 @@ pub fn groups<'a>(txs: impl IntoIterator<Item = &'a Tx>) -> Vec<Group<'a>> {
         .chain(alone)
         .map(|(kind, mut txs)| {
             txs.sort_by_key(|tx| Reverse((tx.booked_on, tx.id)));
-            let rule = Conditions::of(txs[0]);
-            Group { kind, txs, rule }
+            let rules = Conditions::offers(txs[0]);
+            Group { kind, txs, rules }
         })
         .collect();
     groups.sort_by_key(|group| {

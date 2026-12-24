@@ -26,7 +26,7 @@ use axum::{
 };
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use rahvo_domain::{
-    category::{Categories, CategoryId, CategoryKind},
+    category::{Categories, CategoryId, CategoryKind, Refused},
     flow::Flow,
     history::{EventKind, Written, events},
     record::{self, AccountKind},
@@ -40,6 +40,7 @@ use crate::{
     ApiError, AppState,
     auth::CurrentUser,
     categories,
+    categorise::{self, Given, given_columns},
     json::{JsonBody, PathParam, QueryParams},
     month::{
         Today,
@@ -278,8 +279,8 @@ struct Row {
     rule_id: Option<Uuid>,
     confidence_pct: Option<i32>,
     outside_plan: bool,
-    category_id: Option<Uuid>,
-    category_key: Option<String>,
+    #[sqlx(flatten)]
+    given: Given,
 }
 
 impl Row {
@@ -291,7 +292,12 @@ impl Row {
             row.saves,
             row.amount_minor,
         )?;
-        let given = categories::maybe_id(row.category_id, row.category_key.as_deref())?;
+        let given = row.given.category()?;
+        // What takes no category is asked none.
+        let suggestion = match CategoryKind::of(flow) {
+            Some(_) => row.given.suggestion(categories)?,
+            None => None,
+        };
         let category = given.and_then(|given| categories.counted(given, flow));
         // Called something else since, it is no transfer to show.
         let transfer = row
@@ -331,6 +337,8 @@ impl Row {
             idle_category: given
                 .filter(|_| category.is_none())
                 .map(|given| categories.resolve(given).to_string()),
+            category_rule_id: row.given.rule(),
+            suggestion,
             transfer,
         })
     }
@@ -346,9 +354,9 @@ macro_rules! select_rows {
                     x.kind AS transfer_into, s.other_account_id, s.other_transaction_id,
                     s.other_booked_on, s.in_transit, s.source AS transfer_source,
                     s.rule_id, s.confidence_pct,
-                    (l.transaction_id IS NOT NULL AND l.plan_item_id IS NULL) AS outside_plan,
-                    c.category_id, c.category_key
-             FROM ",
+                    (l.transaction_id IS NOT NULL AND l.plan_item_id IS NULL) AS outside_plan, ",
+            given_columns!(),
+            " FROM ",
             $from,
             " t
              LEFT JOIN transaction_flows f
@@ -361,8 +369,7 @@ macro_rules! select_rows {
                  ON s.transaction_id = t.id AND s.user_id = t.user_id AND s.review IS NULL
              LEFT JOIN accounts x ON x.id = s.to_account_id AND x.user_id = s.user_id
              LEFT JOIN transaction_categories c
-                 ON c.transaction_id = t.id AND c.user_id = t.user_id
-                     AND c.source <> 'suggestion' ",
+                 ON c.transaction_id = t.id AND c.user_id = t.user_id ",
             $rest
         )
     };
@@ -463,21 +470,6 @@ impl Wanted {
             (Self::In(_), None) => false,
         }
     }
-}
-
-/// What a transaction that counts is.
-pub(crate) async fn flow_now(
-    db: &mut PgConnection,
-    user_id: Uuid,
-    id: Uuid,
-) -> Result<Flow, ApiError> {
-    Ok(match find_one(db, user_id, id).await?.flow {
-        api::Flow::Income => Flow::Income,
-        api::Flow::Expense => Flow::Expense,
-        api::Flow::Transfer => Flow::Transfer,
-        api::Flow::Saving => Flow::Saving,
-        api::Flow::Ignored => Flow::Ignored,
-    })
 }
 
 async fn find_one(
@@ -611,13 +603,19 @@ async fn write(
         // says both at once.
         let flow = flow.unwrap_or(Flow::by_default(amount_minor));
         if CategoryKind::of(flow).is_some() {
-            categories::give(db, user_id, id, category, flow).await?;
+            let categories = categories::load(db, user_id).await?;
+            let category = categories::known(&categories, category)?;
+            if categories.counted(category, flow).is_none() {
+                return Err(Refused::WrongKind.into());
+            }
+            categorise::write(db, user_id, &[(id, Some(category))]).await?;
         }
     }
     Ok(id)
 }
 
-/// The category of a transaction goes to the one that takes its place.
+/// The category the user chose for a transaction goes to the one that takes its
+/// place.
 async fn copy_category(
     db: &mut PgConnection,
     user_id: Uuid,
@@ -628,7 +626,7 @@ async fn copy_category(
         "INSERT INTO transaction_categories
              (transaction_id, user_id, category_id, category_key, source)
          SELECT $3, user_id, category_id, category_key, source FROM transaction_categories
-         WHERE transaction_id = $1 AND user_id = $2",
+         WHERE transaction_id = $1 AND user_id = $2 AND source = 'user'",
     )
     .bind(from)
     .bind(user_id)
@@ -769,6 +767,7 @@ async fn history(
             Row {
                 transfer_into: None,
                 other_account_id: None,
+                given: row.given.by_user(),
                 ..row
             }
             .into_api(&categories)

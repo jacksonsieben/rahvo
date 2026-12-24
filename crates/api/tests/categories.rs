@@ -190,7 +190,8 @@ async fn everyone_starts_with_the_same_categories_in_their_language(pool: PgPool
         json!({
             "id": "rent", "built_in": true, "name": "Rent", "kind": "expense",
             "parent": "housing", "mark": "square", "hidden": false, "archived_at": null,
-            "merged_into": null, "transactions": 0, "in_use": true, "plan_item_id": null,
+            "merged_into": null, "transactions": 0, "rules": 0, "in_use": true,
+            "plan_item_id": null,
         })
     );
     let portuguese = alex.get("/api/categories?language=pt-BR").await;
@@ -559,7 +560,10 @@ async fn a_merge_moves_everything_and_can_be_undone(pool: PgPool) {
     }
     let body = json!({ "into": "leisure", "children": "under_target" });
     let moved = alex.does(Method::POST, &path, Some(body)).await;
-    assert_eq!(moved, json!({ "transactions": 1, "plan_items": 1 }));
+    assert_eq!(
+        moved,
+        json!({ "transactions": 1, "rules": 0, "plan_items": 1 })
+    );
     assert_eq!(alex.transaction(&food).await["category"], "leisure");
     assert_eq!(alex.transaction(&visit).await["category"], vet.as_str());
     assert_eq!(alex.the(&vet).await["parent"], "leisure");

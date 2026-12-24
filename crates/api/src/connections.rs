@@ -805,7 +805,7 @@ async fn merge(
                                           WHERE p.user_id = t.user_id
                                             AND p.transaction_id = t.id)
                                OR EXISTS (SELECT 1 FROM transaction_categories c
-                                          WHERE c.user_id = t.user_id
+                                          WHERE c.user_id = t.user_id AND c.source = 'user'
                                             AND c.transaction_id = t.id)
                                OR EXISTS (SELECT 1 FROM transfers x
                                           WHERE x.user_id = t.user_id AND x.source = 'user'
@@ -878,6 +878,7 @@ async fn merge(
         None => None,
     };
     crate::rules::move_account(&mut tx, user.id, synced.id, manual.id).await?;
+    crate::category_rules::move_account(&mut tx, user.id, synced.id, manual.id).await?;
     sqlx::query("DELETE FROM accounts WHERE user_id = $1 AND id = $2")
         .bind(user.id)
         .bind(synced.id)

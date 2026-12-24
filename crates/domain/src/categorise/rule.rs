@@ -161,27 +161,28 @@ impl Conditions {
         }
     }
 
-    /// What to know the next payment like this one by: its IBAN, else its
-    /// payee, else what its description says each time. `None` when none of
+    /// The ways to know the next payment like this one, the surest first: its
+    /// IBAN, its payee, what its description says each time. Empty when none of
     /// them says enough.
-    pub fn of(tx: &Tx) -> Option<Self> {
-        let by = |when: Self| when.check().ok();
-        by(Self {
-            iban: tx.counterparty_iban.clone(),
-            ..Self::default()
-        })
-        .or_else(|| {
-            by(Self {
+    pub fn offers(tx: &Tx) -> Vec<Self> {
+        let none = Self::default;
+        [
+            Self {
+                iban: tx.counterparty_iban.clone(),
+                ..none()
+            },
+            Self {
                 payee: tx.counterparty_name.clone(),
-                ..Self::default()
-            })
-        })
-        .or_else(|| {
-            by(Self {
+                ..none()
+            },
+            Self {
                 description: Some(steady(&tx.description)),
-                ..Self::default()
-            })
-        })
+                ..none()
+            },
+        ]
+        .into_iter()
+        .filter_map(|when| when.check().ok())
+        .collect()
     }
 
     pub fn fits(&self, tx: &Tx) -> bool {
