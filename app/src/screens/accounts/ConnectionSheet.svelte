@@ -4,12 +4,22 @@
   its kind, or merged with the account that was kept by hand for it until now.
   It opens by itself when the bank sends the person back. It says when the bank
   was last read and why that failed, if it did, syncs it now on request (at
-  most every 15 minutes), and lists the last syncs.
+  most every 15 minutes), and lists the last syncs. The access is renewed and
+  removed here too ("Consent and renewal").
 -->
 <script lang="ts">
   import type { Account, AccountKind, Api, Connection, SyncRun } from '../../lib/api/client';
-  import { ago, canSync, runText, syncState } from '../../lib/banks';
-  import { shortDay } from '../../lib/dates';
+  import {
+    ago,
+    canSync,
+    endsOn,
+    isOver,
+    openBank,
+    runText,
+    stoppedOn,
+    syncState,
+  } from '../../lib/banks';
+  import { dayRange, shortDay } from '../../lib/dates';
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { errorText } from '../../lib/errors';
   import { locale, t, tn, type MessageKey } from '../../lib/i18n/index.svelte';
@@ -17,23 +27,27 @@
   import ErrorBanner from '../../lib/ui/ErrorBanner.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Sheet from '../../lib/ui/Sheet.svelte';
+  import Remove from './Remove.svelte';
 
   let {
     open = $bindable(false),
     api,
     desk,
     connection,
-    fresh = false,
-    onSynced,
+    fresh = null,
+    added = [],
+    onChanged,
   }: {
     open?: boolean;
     api: Api;
     desk: Desk;
     connection: Connection | null;
-    /** Just connected: the sheet says so. */
-    fresh?: boolean;
-    /** After a sync: the connection's state changed. */
-    onSynced?: () => Promise<void>;
+    /** Just back from the bank: the sheet says so. */
+    fresh?: 'connected' | 'renewed' | null;
+    /** The accounts a renewal brought that weren't there before. */
+    added?: readonly string[];
+    /** The connection's state changed, or it is gone. */
+    onChanged?: () => Promise<void>;
   } = $props();
 
   const KINDS: { value: AccountKind; label: MessageKey }[] = [
@@ -42,6 +56,8 @@
     { value: 'investment', label: 'accounts.type_investment' },
     { value: 'credit_card', label: 'cards.card' },
   ];
+
+  const TITLES = { connected: 'banks.connected', renewed: 'consent.renewed' } as const;
 
   const accounts = $derived(
     connection ? desk.accounts.filter((account) => account.connection_id === connection.id) : [],
@@ -80,7 +96,8 @@
     return () => clearInterval(tick);
   });
 
-  const ended = $derived(connection?.status === 'expired' || connection?.status === 'revoked');
+  const ended = $derived(connection !== null && isOver(connection));
+  const stopped = $derived(connection && stoppedOn(connection));
   const ready = $derived(connection ? canSync(connection, now) : false);
   const nameOf = (id: string | null) =>
     accounts.find((account) => account.id === id)?.name ?? connection?.institution ?? '';
@@ -93,7 +110,7 @@
     error = '';
     try {
       runs = await api.sync(connection.id);
-      await Promise.all([desk.load(), onSynced?.()]);
+      await Promise.all([desk.load(), onChanged?.()]);
     } catch (e) {
       error = errorText(e);
     } finally {
@@ -130,6 +147,30 @@
     }
   }
 
+  let working = $state(false);
+
+  /** Something about the connection as a whole; false when it failed. */
+  async function change(work: () => Promise<unknown>): Promise<boolean> {
+    working = true;
+    error = '';
+    try {
+      await work();
+      await Promise.all([desk.load(), onChanged?.()]);
+      return true;
+    } catch (e) {
+      error = errorText(e);
+      return false;
+    } finally {
+      working = false;
+    }
+  }
+
+  const renew = (id: string) => change(() => openBank(() => api.renewConnection(id)));
+  const remove = (id: string) => change(() => api.removeConnection(id));
+  async function deleteData(id: string) {
+    if (await change(() => api.deleteConnectionData(id))) open = false;
+  }
+
   const update = (account: Account, change: { kind?: AccountKind; tracked?: boolean }) =>
     act(account, () => api.updateAccount(account.id, change));
 
@@ -143,13 +184,23 @@
   bind:open
   id="connection"
   title={connection
-    ? t(fresh ? 'banks.connected' : 'banks.accounts_at', { bank: connection.institution })
+    ? t(fresh ? TITLES[fresh] : 'banks.accounts_at', { bank: connection.institution })
     : ''}
 >
-  {#if fresh}<p class="small muted">{t('banks.connected_text')}</p>{/if}
+  {#if fresh === 'connected'}
+    <p class="small muted">{t('banks.connected_text')}</p>
+  {:else if fresh === 'renewed'}
+    <p class="small muted">
+      {t(added.length > 0 ? 'consent.renewed_new' : 'consent.renewed_text')}
+    </p>
+  {/if}
   {#if connection}
     <div class="row row--between">
-      <span class="small muted" role="status">{syncState(connection, now)}</span>
+      <span class="small muted" role="status">
+        {stopped
+          ? t('consent.not_syncing', { day: shortDay(stopped) })
+          : syncState(connection, now)}
+      </span>
       {#if !ended}
         <button
           class="btn btn--secondary"
@@ -165,21 +216,56 @@
     {#if ended}
       <div class="banner banner--bad" role="note">
         <Icon name="info" />
-        <div>{t('sync.ended')}</div>
+        <div>{t(connection.removed ? 'consent.removed_text' : 'sync.ended')}</div>
       </div>
     {:else if !ready && connection.sync_again_at}
       <p class="small muted" id="sync-again">
         {t('sync.again_at', { time: time(connection.sync_again_at) })}
       </p>
     {/if}
+    {@const { id, status, removed } = connection}
+    <div class="row row--between">
+      <span class="small muted">
+        {ended ? '' : t('consent.until', { day: shortDay(endsOn(connection)) })}
+      </span>
+      <button
+        class="btn"
+        class:btn--secondary={status === 'active'}
+        type="button"
+        disabled={working}
+        onclick={() => renew(id)}
+      >
+        {t(removed ? 'consent.connect_again' : 'consent.renew')}
+      </button>
+    </div>
   {/if}
   {#if error}<ErrorBanner message={error} />{/if}
   {#each accounts as account (account.id)}
     <div class="card stack" aria-busy={busy === account.id ? 'true' : undefined}>
       <div>
-        <b class="d-block">{account.name}</b>
+        <b>{account.name}</b>
+        {#if added.includes(account.id)}<span class="chip">{t('consent.new')}</span>{/if}
+        {#if !account.shared}
+          <span class="chip chip--warn">{t('consent.not_shared')}</span>
+        {/if}
         <span class="small muted d-block num">{facts(account)}</span>
+        {#if !account.shared}
+          <span class="small muted d-block">{t('consent.not_shared_text')}</span>
+        {/if}
       </div>
+      {#if account.gaps.length > 0}
+        <div class="banner banner--warn" role="note">
+          <Icon name="info" />
+          <div>
+            {#each account.gaps as gap (gap.from + gap.to)}
+              <div>
+                {t('consent.gap', { days: dayRange(gap.from, gap.to) })}
+                {t(`consent.gap_${gap.reason}`)}
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
       {#if account.balance_off_minor}
         <div class="banner banner--bad" role="note">
           <Icon name="info" />
@@ -275,6 +361,15 @@
       </ul>
       <p class="small muted">{t('sync.auto')}</p>
     </section>
+    {@const { id, removed } = connection}
+    {#key `${id}/${removed}`}
+      <Remove
+        {connection}
+        busy={working}
+        onRemove={() => remove(id)}
+        onDelete={() => deleteData(id)}
+      />
+    {/key}
   {/if}
   <button class="btn btn--block" type="button" onclick={() => (open = false)}>
     {t('sheet.done')}

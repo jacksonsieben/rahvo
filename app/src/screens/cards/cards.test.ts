@@ -53,6 +53,8 @@ const MAIN: Account = {
   pending: 0,
   history_start: null,
   balance_off_minor: null,
+  shared: true,
+  gaps: [],
   investment: null,
   card: null,
 };
@@ -271,6 +273,17 @@ describe('the cards among the accounts', () => {
     expect(current()).toBe('card');
     expect(query('id')).toBe('gold');
     await screen.findByRole('heading', { name: 'December statement' });
+  });
+
+  it('says when a card is no longer read, and the days it misses', async () => {
+    const gaps = [{ from: '2026-11-20', to: '2026-11-25', reason: 'consent_lapsed' as const }];
+    await show('/accounts', { accounts: [MAIN, { ...GOLD, shared: false, gaps }] });
+    const link = await screen.findByRole('link', { name: /Gold card/ });
+    expect(link).toHaveTextContent('No longer shared');
+    expect(link).toHaveTextContent('No data: 20–25 Nov.');
+    await fireEvent.click(link);
+    expect(await screen.findByText('No data: 20–25 Nov.')).toBeInTheDocument();
+    expect(screen.getByText(/NO LONGER SHARED/)).toBeInTheDocument();
   });
 
   it('adds one by hand, once it has its days', async () => {

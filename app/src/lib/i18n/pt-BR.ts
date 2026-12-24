@@ -435,7 +435,7 @@ export const ptBR: Messages = {
   'sync.again_at': 'De novo a partir das {time}: um banco é lido no máximo a cada 15 minutos.',
   'sync.auto': 'O Rahvo também lê suas contas sozinho, quatro vezes por dia.',
   'sync.ended':
-    'Este acesso terminou no banco. Conecte o banco de novo para continuar lendo; nada do que já foi lido se perde.',
+    'Este acesso terminou no banco. Renove para continuar lendo; nada do que já foi lido se perde.',
   'sync.history_from': 'histórico desde {day}',
   'sync.balance_off':
     'O saldo do banco e o do Rahvo diferem em {amount}: pode faltar uma transação.',
@@ -456,13 +456,13 @@ export const ptBR: Messages = {
     'O banco está fora do ar agora. O Rahvo tenta de novo na próxima sincronização.',
   'sync.error_rate_limited':
     'O banco limita quantas vezes é lido: o Rahvo espera a próxima sincronização.',
-  'sync.error_session_ended': 'O acesso terminou no banco: conecte de novo.',
+  'sync.error_session_ended': 'O acesso terminou no banco: renove.',
   'sync.error_bank_refused': 'O banco se recusou a enviar as transações.',
   'sync.error_paused': 'Esperando: o banco pediu para ser lido menos vezes.',
   'month.pending_one': '{count} pendente no banco, {amount}: contado como estimativa.',
   'month.pending_other': '{count} pendentes no banco, {amount}: contados como estimativa.',
   'error.sync_too_soon': 'Este banco foi lido agora há pouco. Tente de novo em alguns minutos.',
-  'error.connection_ended': 'Este acesso terminou no banco. Conecte o banco de novo.',
+  'error.connection_ended': 'Este acesso terminou no banco. Renove para sincronizar.',
   'banks.accounts_one': '{count} conta',
   'banks.accounts_other': '{count} contas',
   'banks.until': 'acesso até {day}',
@@ -492,6 +492,45 @@ export const ptBR: Messages = {
   'error.currency_differs': 'As duas contas precisam ter a mesma moeda.',
   'error.account_has_history':
     'O banco já trouxe transações para esta conta, então ela não pode ser juntada.',
+
+  'consent.ends_one': 'O acesso a {bank} termina em {count} dia.',
+  'consent.ends_other': 'O acesso a {bank} termina em {count} dias.',
+  'consent.ends_today': 'O acesso a {bank} termina hoje.',
+  'consent.ends_text': 'Renove no seu banco para não perder nada.',
+  'consent.stopped': '{bank} não sincroniza desde {day}.',
+  'consent.stopped_text': 'O acesso terminou. O que já foi lido fica.',
+  'consent.renew': 'Renovar',
+  'consent.snooze': 'Lembrar amanhã',
+  'consent.notify_text': 'Abra o Rahvo para renovar no seu banco.',
+  'consent.until': 'Acesso até {day}',
+  'consent.not_syncing': 'sem sincronizar desde {day}',
+  'consent.renewed': '{bank} está renovado',
+  'consent.renewed_text':
+    'Suas contas são as mesmas, com tudo o que você disse sobre elas. O Rahvo está lendo o que veio desde a última sincronização.',
+  'consent.renewed_new':
+    'Seu banco também compartilha contas que o Rahvo não tinha. Diga o que cada uma é, ou desligue “Conta no mês”.',
+  'consent.renew_failed': '{bank} continua como estava, com tudo o que já foi lido.',
+  'consent.new': 'Nova',
+  'consent.not_shared': 'Não é mais compartilhada',
+  'consent.not_shared_text':
+    'Você não autorizou esta conta na última renovação. O que ela tem fica; nada novo chega.',
+  'consent.gap': 'Sem dados: {days}.',
+  'consent.gap_consent_lapsed': 'O acesso tinha terminado, e o banco não dá mais esses dias.',
+  'consent.gap_not_synced': 'O Rahvo não leu o banco nessa época, e ele não dá mais esses dias.',
+  'consent.remove': 'Remover conexão',
+  'consent.remove_ask':
+    'Remover {bank}? O Rahvo encerra o acesso no banco e para de sincronizar. As contas e as transações ficam.',
+  'consent.remove_do': 'Remover',
+  'consent.removed': 'Removida',
+  'consent.removed_text': 'Você removeu esta conexão. As contas e as transações continuam aqui.',
+  'consent.connect_again': 'Conectar de novo',
+  'consent.delete': 'Apagar também os dados',
+  'consent.delete_ask':
+    'Apagar tudo o que {bank} trouxe, e tudo o que você disse sobre isso? Os meses passados mudam, e não dá para desfazer. O que você escreveu à mão fica.',
+  'consent.delete_do': 'Apagar de vez',
+  'error.connection_in_use': 'Remova a conexão primeiro. Depois dá para apagar os dados dela.',
+  'month.gap': 'Sem dados em {account}: {days}.',
+  'month.gap_text': 'O banco não deu esses dias, então podem faltar transações neste mês.',
 
   'open_banking.why':
     'Para ler contas de banco, o Rahvo precisa de uma aplicação sua no Enable Banking. As credenciais ficam no servidor: nunca as digite no app.',

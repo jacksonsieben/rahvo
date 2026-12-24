@@ -38,6 +38,15 @@ pub(crate) struct Loaded {
     pub declined: Vec<String>,
     /// The plan item of each transaction that has one because of its category.
     pub category_items: HashMap<Uuid, Uuid>,
+    /// The days missing from the accounts in the ledger, oldest first.
+    pub gaps: Vec<MissingDays>,
+}
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct MissingDays {
+    pub account: String,
+    pub from_on: NaiveDate,
+    pub to_on: NaiveDate,
 }
 
 pub(crate) struct Label {
@@ -247,12 +256,24 @@ pub(crate) async fn load(
             .fetch_all(&mut *db)
             .await?;
 
+    let gaps = sqlx::query_as(
+        "SELECT a.name AS account, g.from_on, g.to_on FROM account_gaps g
+         JOIN accounts a ON a.id = g.account_id AND a.user_id = g.user_id
+         WHERE g.user_id = $1 AND a.tracked AND a.currency = $2
+         ORDER BY g.from_on, a.name",
+    )
+    .bind(user_id)
+    .bind(&currency)
+    .fetch_all(&mut *db)
+    .await?;
+
     Ok(Loaded {
         ledger,
         currency,
         labels,
         other_currencies,
         declined,
+        gaps,
         category_items,
     })
 }

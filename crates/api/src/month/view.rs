@@ -96,6 +96,16 @@ fn month(loaded: &Loaded, cards: Vec<CardSignal>, months: &[Month], index: usize
                 .filter(|day| this.period.contains(**day))
                 .count(),
         ),
+        gaps: loaded
+            .gaps
+            .iter()
+            .filter(|gap| gap.from_on <= this.period.end && gap.to_on >= this.period.start)
+            .map(|gap| api::MonthGap {
+                account: gap.account.clone(),
+                from: gap.from_on,
+                to: gap.to_on,
+            })
+            .collect(),
     }
 }
 

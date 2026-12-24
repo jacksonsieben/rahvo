@@ -21,6 +21,9 @@ pub const ON_DEMAND_EVERY_MINUTES: i64 = 15;
 pub const FAILING_HOURS: i64 = 24;
 /// How long a sync's run is kept.
 pub const RUNS_KEPT_DAYS: i64 = 90;
+/// How many days back banks give without a fresh sign-in, and so the least
+/// expected of one.
+pub const PROMISED_DAYS: u64 = 90;
 /// The waits before each try again after a network error or a 5xx.
 pub const RETRY_SECONDS: [u64; 3] = [2, 10, 60];
 
@@ -64,6 +67,52 @@ pub fn window(
 /// booked date that came, or the end of the window when nothing did.
 pub fn history_start(booked: impl IntoIterator<Item = NaiveDate>, window: &Window) -> NaiveDate {
     booked.into_iter().min().unwrap_or(window.to)
+}
+
+/* ----------------------------------------------------------------- gap */
+
+/// Days nothing is known about, both included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gap {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+}
+
+/// The days the bank did not give in a sync on `today`, after a while without
+/// one: from the day of the last good sync, seen only in part, to the day
+/// before the bank's answer reaches back to.
+///
+/// `last_booked` is the latest booked date stored before this sync, and
+/// `earliest` the earliest booked date the bank answered with. An answer that
+/// begins late may only mean quiet days, so without other evidence the bank is
+/// taken to reach [`PROMISED_DAYS`] back. A transaction Rahvo has, was within
+/// those days and did not come again shows that it reaches less.
+pub fn gap(
+    last_synced: NaiveDate,
+    last_booked: Option<NaiveDate>,
+    earliest: Option<NaiveDate>,
+    window: &Window,
+) -> Option<Gap> {
+    let today = window.to;
+    if window.first
+        || last_synced + Days::new(OVERLAP_DAYS) >= today
+        || earliest.is_some_and(|day| day <= last_synced)
+    {
+        return None;
+    }
+    let promised = today - Days::new(PROMISED_DAYS);
+    let falls_short = last_booked.is_some_and(|last| {
+        last >= promised && last >= window.from && earliest.is_none_or(|day| day > last)
+    });
+    let reached = if falls_short {
+        earliest.unwrap_or(today)
+    } else {
+        earliest.map_or(promised, |day| day.min(promised))
+    };
+    (reached > last_synced).then(|| Gap {
+        from: last_synced,
+        to: reached - Days::new(1),
+    })
 }
 
 /* --------------------------------------------------------------- amount */
@@ -506,6 +555,50 @@ mod tests {
         dearer.amount_minor = -190;
         assert_ne!(tx_ids("acc", &[coffee()]), tx_ids("acc", &[dearer]));
         assert_ne!(tx_ids("acc", &[coffee()]), tx_ids("other", &[coffee()]));
+    }
+
+    #[test]
+    fn days_the_bank_no_longer_gives_are_a_gap() {
+        let today = day("2027-06-30");
+        let gap = |synced: &str, booked: &str, earliest: Option<&str>| {
+            let window = window(Some(day("2026-01-01")), Some(day(booked)), today);
+            super::gap(day(synced), Some(day(booked)), earliest.map(day), &window)
+        };
+        let days = |from, to| {
+            Some(Gap {
+                from: day(from),
+                to: day(to),
+            })
+        };
+        // 90 days back is 1 April. The last sync was before that.
+        assert_eq!(
+            gap("2027-03-03", "2027-03-01", Some("2027-04-05")),
+            days("2027-03-03", "2027-03-31"),
+            "the days from 1 to 4 April were quiet"
+        );
+        assert_eq!(
+            gap("2027-03-03", "2027-03-01", Some("2027-03-21")),
+            days("2027-03-03", "2027-03-20"),
+            "the bank reaches further back"
+        );
+        assert_eq!(
+            gap("2027-03-03", "2027-03-01", None),
+            days("2027-03-03", "2027-03-31")
+        );
+        // What was known came again: nothing is missing.
+        assert_eq!(gap("2027-03-03", "2027-03-01", Some("2027-03-01")), None);
+        // Within the 90 days, a quiet account is only quiet.
+        assert_eq!(gap("2027-05-10", "2027-01-15", None), None);
+        assert_eq!(gap("2027-05-10", "2027-01-15", Some("2027-06-20")), None);
+        // Unless a transaction that should have come again did not.
+        assert_eq!(
+            gap("2027-05-10", "2027-05-08", Some("2027-06-01")),
+            days("2027-05-10", "2027-05-31")
+        );
+        // A few days without a sync are never one.
+        assert_eq!(gap("2027-06-20", "2027-06-19", None), None);
+        let first = window(None, None, today);
+        assert_eq!(super::gap(day("2027-01-01"), None, None, &first), None);
     }
 
     #[test]

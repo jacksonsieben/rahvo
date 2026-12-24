@@ -35,6 +35,10 @@ const UID_DAILY: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 const UID_SAVINGS: &str = "aaaaaaaa-0000-4000-8000-000000000002";
 const UID_WALLET: &str = "aaaaaaaa-0000-4000-8000-000000000003";
 const SESSION: &str = "bbbbbbbb-0000-4000-8000-000000000001";
+/// Another session has other ids for the same accounts.
+const NEXT_SESSION: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+const NEXT_UID_DAILY: &str = "aaaaaaaa-0000-4000-8000-000000000011";
+const NEXT_UID_JOINT: &str = "aaaaaaaa-0000-4000-8000-000000000014";
 
 /// What the pretend Enable Banking was asked, and what it answers.
 #[derive(Default)]
@@ -49,6 +53,8 @@ struct Bank {
     transactions: HashMap<String, Vec<Value>>,
     /// An error that route answers instead: its status and Enable Banking's code.
     refuse: Option<(StatusCode, &'static str)>,
+    /// `DELETE /sessions/{id}` fails.
+    keeps_sessions: bool,
     /// The server's, to wait for the syncs it starts in the background.
     open: Option<Arc<OpenBanking>>,
 }
@@ -203,7 +209,10 @@ async fn pretend_bank() -> (String, Shared) {
                 let shared = shared.clone();
                 move |Path(id): Path<String>| async move {
                     seen(&shared, format!("DELETE /sessions/{id}"));
-                    Json(json!({ "message": "OK" }))
+                    if shared.lock().unwrap().keeps_sessions {
+                        return (StatusCode::BAD_GATEWAY, Json(json!({ "error": "ASPSP_ERROR" })));
+                    }
+                    (StatusCode::OK, Json(json!({ "message": "OK" })))
                 }
             }),
         )
@@ -686,6 +695,11 @@ async fn the_same_bank_account_comes_back_to_the_same_row(pool: PgPool) {
         assert_eq!(before["id"], after["id"]);
         assert_eq!(after["connection_id"], second.as_str());
     }
+    // The first connection is left without accounts: it is gone, and asks for
+    // no renewal.
+    let connections = alex.get("/api/connections").await;
+    assert_eq!(connections.as_array().unwrap().len(), 1);
+    assert_eq!(connections[0]["id"], second.as_str());
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -1286,4 +1300,366 @@ async fn a_sync_that_fails_says_why_and_keeps_what_it_had(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(still, imported);
+}
+
+/// The bank's next session: Daily under another id and an account Rahvo hasn't
+/// seen; Savings and the wallet were not allowed this time.
+fn next_session() -> Value {
+    let mut daily = accounts()[0].clone();
+    daily["uid"] = json!(NEXT_UID_DAILY);
+    let joint = json!({
+        "uid": NEXT_UID_JOINT,
+        "identification_hash": "aW52ZW50ZWQtam9pbnQ",
+        "details": "Joint",
+        "currency": "EUR",
+        "cash_account_type": "CACC",
+    });
+    let mut next = session(json!([daily, joint]));
+    next["session_id"] = json!(NEXT_SESSION);
+    next["access"]["valid_until"] = json!("2027-12-01T10:00:00+00:00");
+    next
+}
+
+fn named<'a>(accounts: &'a [Value], name: &str) -> &'a Value {
+    accounts
+        .iter()
+        .find(|a| a["name"] == name)
+        .unwrap_or_else(|| panic!("no {name}: {accounts:?}"))
+}
+
+impl User<'_> {
+    /// Starts renewing `connection` and returns the `state` the bank was given.
+    async fn renew(&self, shared: &Shared, connection: &str) -> String {
+        let path = format!("/api/connections/{connection}/renew");
+        let (status, answer) = self.try_to(Method::POST, &path, None).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert!(answer["url"].is_string());
+        let auth = shared.lock().unwrap().auth.clone();
+        assert_eq!(
+            auth["aspsp"],
+            json!({ "name": "Example Bank", "country": "PT" })
+        );
+        auth["state"].as_str().unwrap().to_owned()
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn renewing_keeps_the_accounts_and_catches_up(pool: PgPool) {
+    let (app, shared) = server(pool.clone()).await;
+    let (alex, rui) = two_users(&app).await;
+    let (connection, daily) = connect(&alex, &shared).await;
+    sqlx::query(
+        "UPDATE connections SET consent_expires_at = now() + interval '9 days',
+                                snoozed_until = now() + interval '1 hour'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    // One that failed in the meantime doesn't stop the catch-up.
+    sqlx::query("UPDATE accounts SET paused_until = now() + interval '1 hour'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let path = format!("/api/connections/{connection}/renew");
+    let status = rui.refused(Method::POST, &path, None, "not_found").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Cancelled at the bank: all as it was, and the app knows what to try again.
+    let state = alex.renew(&shared, &connection).await;
+    let location = alex
+        .back(&format!("error=access_denied&state={state}"))
+        .await;
+    assert_eq!(
+        location,
+        format!("/accounts?bank_error=cancelled&renewing={connection}")
+    );
+    assert_eq!(alex.get("/api/connections").await[0]["status"], "expiring");
+
+    shared.lock().unwrap().session = Some(next_session());
+    let state = alex.renew(&shared, &connection).await;
+    let location = alex.back(&format!("code=c&state={state}")).await;
+    settle(&shared).await;
+    let accounts = alex.accounts().await;
+    let joint = named(&accounts, "Joint");
+    assert_eq!(
+        location,
+        format!(
+            "/accounts?renewed={connection}&new={}",
+            joint["id"].as_str().unwrap()
+        )
+    );
+
+    let connections = alex.get("/api/connections").await;
+    assert_eq!(connections.as_array().unwrap().len(), 1);
+    let renewed = &connections[0];
+    assert_eq!(renewed["id"], connection.as_str());
+    assert_eq!(renewed["status"], "active");
+    assert_eq!(renewed["consent_expires_at"], "2027-12-01T10:00:00Z");
+    assert_eq!(renewed["warning"], false);
+
+    // The same rows, with what they had; none twice.
+    assert_eq!(accounts.len(), 5);
+    let same = named(&accounts, "Daily");
+    assert_eq!(same["id"], daily.as_str());
+    assert_eq!(same["transactions"], 4);
+    assert_eq!(same["shared"], true);
+    assert_eq!(same["gaps"], json!([]));
+    // What the bank no longer shares stays, and says so.
+    for name in ["Savings account", "Example Bank ··0154 USD"] {
+        let kept = named(&accounts, name);
+        assert_eq!(kept["shared"], false, "{name}");
+        assert_eq!(kept["connection_id"], connection.as_str());
+    }
+
+    let calls = shared.lock().unwrap().calls.clone();
+    let ended = calls
+        .iter()
+        .position(|call| *call == format!("DELETE /sessions/{SESSION}"))
+        .expect("the old session is ended");
+    let asked: Vec<&String> = calls[ended..]
+        .iter()
+        .filter(|call| call.contains("transactions") && call.ends_with("page 0"))
+        .collect();
+    // Daily from its last booked day, and only what the new session shares.
+    assert_eq!(
+        asked,
+        [
+            &format!(
+                "GET transactions {NEXT_UID_DAILY} from {} page 0",
+                days_ago(11)
+            ),
+            &format!(
+                "GET transactions {NEXT_UID_JOINT} from {} page 0",
+                days_ago(730)
+            ),
+        ]
+    );
+    let runs = alex
+        .get(&format!("/api/connections/{connection}/runs"))
+        .await;
+    assert_eq!(run_of(&runs, &daily)["trigger"], "renewal");
+    assert_eq!(
+        run_of(&runs, joint["id"].as_str().unwrap())["trigger"],
+        "first"
+    );
+    assert!(!calls.contains(&format!("DELETE /sessions/{NEXT_SESSION}")));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_access_that_lapsed_says_so_and_leaves_a_gap(pool: PgPool) {
+    let (app, shared) = server(pool.clone()).await;
+    let (alex, rui) = two_users(&app).await;
+    shared.lock().unwrap().transactions = HashMap::from([(
+        UID_DAILY.to_owned(),
+        vec![sent(Some("E-1"), "BOOK", 130, "-12.30", "Groceries")],
+    )]);
+    let (connection, daily) = connect(&alex, &shared).await;
+    let now = async || alex.get("/api/connections").await[0].clone();
+    assert_eq!(now().await["warning"], false);
+    assert_eq!(now().await["stopped_at"], Value::Null);
+
+    // It ended 100 days ago, 20 days after the last sync.
+    sqlx::query("UPDATE connections SET consent_expires_at = now() - interval '100 days'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE accounts SET synced_at = now() - interval '120 days'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let lapsed = now().await;
+    assert_eq!(lapsed["status"], "expired");
+    assert_eq!(lapsed["warning"], true);
+    assert_eq!(lapsed["stopped_at"], lapsed["consent_expires_at"]);
+    // The bank isn't asked.
+    let calls = shared.lock().unwrap().calls.len();
+    let sync = format!("/api/connections/{connection}/sync");
+    alex.refused(Method::POST, &sync, None, "connection_ended")
+        .await;
+    assert_eq!(shared.lock().unwrap().calls.len(), calls);
+
+    // Put off for a day, by its owner only.
+    let snooze = format!("/api/connections/{connection}/snooze");
+    rui.refused(Method::POST, &snooze, None, "not_found").await;
+    assert_eq!(now().await["warning"], true);
+    let (status, _) = alex.try_to(Method::POST, &snooze, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(now().await["warning"], false);
+    sqlx::query("UPDATE connections SET snoozed_until = snoozed_until - interval '1 day'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(now().await["warning"], true);
+
+    // Renewed: the bank goes 90 days back, and says nothing of before.
+    {
+        let mut bank = shared.lock().unwrap();
+        bank.session = Some(next_session());
+        bank.transactions = HashMap::from([(
+            NEXT_UID_DAILY.to_owned(),
+            vec![sent(Some("E-2"), "BOOK", 60, "-5.00", "Bakery")],
+        )]);
+    }
+    let state = alex.renew(&shared, &connection).await;
+    alex.back(&format!("code=c&state={state}")).await;
+    settle(&shared).await;
+    let gap = json!({
+        "from": days_ago(120),
+        "to": days_ago(91),
+        "reason": "consent_lapsed",
+    });
+    let accounts = alex.accounts().await;
+    assert_eq!(named(&accounts, "Daily")["gaps"], json!([gap]));
+    assert_eq!(named(&accounts, "Joint")["gaps"], json!([]));
+    let month = async |day: u64| {
+        let path = format!("/api/month?period={}", days_ago(day));
+        alex.get(&path).await["month"]["gaps"].clone()
+    };
+    let missing = json!([{ "account": "Daily", "from": days_ago(120), "to": days_ago(91) }]);
+    assert_eq!(month(100).await, missing);
+    assert_eq!(month(0).await, json!([]));
+    // An account left out of the month says nothing there.
+    let path = format!("/api/accounts/{daily}");
+    alex.try_to(Method::PATCH, &path, Some(json!({ "tracked": false })))
+        .await;
+    let day = days_ago(0);
+    let view = alex.get(&format!("/api/month?period={day}")).await;
+    assert!(
+        !view.to_string().contains("\"account\":\"Daily\""),
+        "{view}"
+    );
+
+    // The next sync adds no other.
+    forget_last_syncs(&pool).await;
+    let (status, runs) = alex.try_to(Method::POST, &sync, None).await;
+    assert_eq!(status, StatusCode::OK, "{runs}");
+    let accounts = alex.accounts().await;
+    assert_eq!(named(&accounts, "Daily")["gaps"], json!([gap]));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn removing_a_connection_keeps_its_data_until_that_is_deleted_too(pool: PgPool) {
+    let (app, shared) = server(pool.clone()).await;
+    let (alex, rui) = two_users(&app).await;
+    // Cash was kept by hand, with a transaction, and became Daily.
+    let body = json!({ "name": "By hand", "kind": "checking", "currency": "EUR" });
+    let (_, hand) = alex.try_to(Method::POST, "/api/accounts", Some(body)).await;
+    let body = json!({
+        "account_id": hand["id"],
+        "booked_on": "2026-12-01",
+        "amount_minor": -4_500,
+        "description": "Written by hand",
+        "counterparty_name": null,
+        "plan_item_id": null,
+    });
+    let (status, answer) = alex
+        .try_to(Method::POST, "/api/transactions", Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let (connection, daily) = connect(&alex, &shared).await;
+    let merge = format!("/api/accounts/{daily}/merge");
+    let body = json!({ "manual_account_id": hand["id"] });
+    let (status, answer) = alex.try_to(Method::POST, &merge, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let transactions = alex.get("/api/transactions").await;
+    assert_eq!(transactions.as_array().unwrap().len(), 5);
+
+    let path = format!("/api/connections/{connection}");
+    let data = format!("{path}/data");
+    rui.refused(Method::DELETE, &path, None, "not_found").await;
+    rui.refused(Method::DELETE, &data, None, "not_found").await;
+    alex.refused(Method::DELETE, &data, None, "connection_in_use")
+        .await;
+
+    // The bank doesn't answer: still connected, to try again.
+    shared.lock().unwrap().keeps_sessions = true;
+    let status = alex
+        .refused(Method::DELETE, &path, None, "bank_unavailable")
+        .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(alex.get("/api/connections").await[0]["status"], "active");
+    shared.lock().unwrap().keeps_sessions = false;
+
+    let (status, _) = alex.try_to(Method::DELETE, &path, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        shared.lock().unwrap().calls.last().unwrap(),
+        &format!("DELETE /sessions/{SESSION}")
+    );
+    let removed = alex.get("/api/connections").await[0].clone();
+    assert_eq!(removed["status"], "revoked");
+    assert_eq!(removed["removed"], true);
+    assert_eq!(removed["warning"], false, "it was the user's choice");
+    assert!(removed["stopped_at"].is_string());
+    // The record stays; the secrets don't, nor what was pending.
+    assert_eq!(alex.get("/api/transactions").await, transactions);
+    let accounts = alex.accounts().await;
+    assert_eq!(accounts.len(), 4);
+    assert!(accounts.iter().all(|a| a["pending"] == 0));
+    let secrets: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(session_sealed) FROM connections)
+              + (SELECT count(uid_sealed) FROM accounts)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(secrets, 0);
+    let (status, _) = alex.try_to(Method::DELETE, &path, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "again changes nothing");
+    let open = shared.lock().unwrap().open.clone().unwrap();
+    forget_last_syncs(&pool).await;
+    assert_eq!(rahvo_api::sync::scheduled(&pool, &open).await.unwrap(), 0);
+
+    // Then its data, with what was said about it. What was written by hand
+    // stays, on an account kept by hand again.
+    let imported = transactions
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["manual"] == false)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap();
+    let flow = format!("/api/transactions/{imported}/flow");
+    alex.try_to(Method::PUT, &flow, Some(json!({ "flow": "ignored" })))
+        .await;
+    let (status, _) = alex.try_to(Method::DELETE, &data, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(alex.get("/api/connections").await, json!([]));
+    let accounts = alex.accounts().await;
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0]["id"], hand["id"]);
+    assert_eq!(accounts[0]["by_hand"], true);
+    let left = alex.get("/api/transactions").await;
+    assert_eq!(left.as_array().unwrap().len(), 1);
+    assert_eq!(left[0]["description"], "Written by hand");
+    let said: i64 = sqlx::query_scalar("SELECT count(*) FROM transaction_flows")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(said, 0);
+
+    // The bank can be connected anew.
+    let (_, daily) = connect(&alex, &shared).await;
+    assert_ne!(daily, hand["id"].as_str().unwrap());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_removed_connection_can_be_renewed(pool: PgPool) {
+    let (app, shared) = server(pool).await;
+    let (alex, _) = two_users(&app).await;
+    let (connection, daily) = connect(&alex, &shared).await;
+    let path = format!("/api/connections/{connection}");
+    alex.try_to(Method::DELETE, &path, None).await;
+
+    shared.lock().unwrap().session = Some(next_session());
+    let state = alex.renew(&shared, &connection).await;
+    alex.back(&format!("code=c&state={state}")).await;
+    settle(&shared).await;
+    let back = alex.get("/api/connections").await[0].clone();
+    assert_eq!(back["status"], "active");
+    assert_eq!(back["removed"], false);
+    assert_eq!(back["stopped_at"], Value::Null);
+    let accounts = alex.accounts().await;
+    assert_eq!(named(&accounts, "Daily")["id"], daily.as_str());
 }

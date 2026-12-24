@@ -5,8 +5,8 @@
 -->
 <script lang="ts">
   import { cardQuery } from '../lib/address';
-  import type { Api, CardView, Connection, Statement } from '../lib/api/client';
-  import { syncState } from '../lib/banks';
+  import type { Api, CardView, Statement } from '../lib/api/client';
+  import { stoppedText, syncState } from '../lib/banks';
   import {
     hasDays,
     limitCells,
@@ -15,7 +15,8 @@
     statementTitle,
     statusChip,
   } from '../lib/cards';
-  import { monthName, ordinal, shortDay } from '../lib/dates';
+  import type { Connections } from '../lib/connections.svelte';
+  import { dayRange, monthName, ordinal, shortDay } from '../lib/dates';
   import type { Shape } from '../lib/dm';
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
   import { errorText } from '../lib/errors';
@@ -35,7 +36,12 @@
   import Failed from './entry/Failed.svelte';
   import Panel from './entry/Panel.svelte';
 
-  let { api, desk, onRetry }: { api: Api; desk: Desk; onRetry: () => void } = $props();
+  let {
+    api,
+    desk,
+    banks,
+    onRetry,
+  }: { api: Api; desk: Desk; banks: Connections; onRetry: () => void } = $props();
 
   const MODES: Mode[] = [
     'edit-card',
@@ -59,7 +65,6 @@
 
   let view = $state.raw<CardView | null>(null);
   let error = $state<unknown>(null);
-  let connections = $state.raw<Connection[]>([]);
   let every = $state(false);
   let sheet = $state<'closing' | 'payment' | null>(null);
   /** The statement the sheet is about. */
@@ -82,16 +87,6 @@
     }
   }
 
-  $effect(() => {
-    if (!account?.connection_id) return;
-    api.connections().then(
-      (found) => (connections = found),
-      () => {
-        // Only how long ago it synced is missing.
-      },
-    );
-  });
-
   const currency = $derived(account?.currency ?? 'EUR');
   const settings = $derived(account?.card?.settings);
   const owed = $derived(account ? owedOn(account) : null);
@@ -112,12 +107,13 @@
 
   const subtitle = $derived.by(() => {
     if (!account) return '';
-    const connection = connections.find((one) => one.id === account.connection_id);
+    const connection = banks.list.find((one) => one.id === account.connection_id);
+    const synced = connection && syncState(connection, new Date());
     return [
       t('cards.card'),
       connection?.institution,
       account.card?.number_end && `•••• ${account.card.number_end}`,
-      account.by_hand ? t('cards.by_hand') : connection && syncState(connection, new Date()),
+      account.by_hand ? t('cards.by_hand') : stoppedText(account, banks.list) || synced,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -252,6 +248,11 @@
           {#if owed !== null}{t(account.by_hand ? 'cards.owe_hand' : 'cards.owe_bank')}{/if}
           {#if limit}{t('cards.limit_note')}{/if}
         </p>
+        {#each account.gaps as gap (gap.from + gap.to)}
+          <p class="mo-detail__foot">
+            {t('consent.gap', { days: dayRange(gap.from, gap.to) })}
+          </p>
+        {/each}
         <div class="mo-signal__acts">
           <button class="mo-act" type="button" onclick={() => desk.show('edit-card', id)}>
             {t('cards.settings')}

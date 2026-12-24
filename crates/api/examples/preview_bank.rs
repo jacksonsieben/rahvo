@@ -41,6 +41,10 @@ pub const APP_ID: &str = "00000000-0000-4000-8000-0000000000eb";
 /// What `bank.html` sends back as the code.
 const ALLOW: &str = "preview-allow";
 const ALLOW_NONE: &str = "preview-allow-none";
+/// The one account of the seeded users' bank (`deploy/preview/seed.sql`).
+const ALLOW_MAIN: &str = "preview-allow-main";
+/// At a renewal: only the current account of before, and a new one.
+const ALLOW_OTHERS: &str = "preview-allow-others";
 
 /// Not a secret: 32 bytes of text, for a preview of fake data.
 pub const MASTER_KEY: &[u8; 32] = b"rahvo preview only, not a key!!!";
@@ -109,7 +113,8 @@ struct Country {
     country: Option<String>,
 }
 
-/// Two banks in Portugal, one of them in beta; one bank anywhere else.
+/// Three banks in Portugal, one of them in beta; one bank anywhere else. Banco
+/// Exemplo is where the seeded users are connected.
 async fn banks(Query(Country { country }): Query<Country>) -> Json<Value> {
     let country = country.unwrap_or_else(|| "PT".to_owned());
     let bank = |name: &str, days: u64, beta: bool| {
@@ -123,6 +128,7 @@ async fn banks(Query(Country { country }): Query<Country>) -> Json<Value> {
     };
     let banks = if country == "PT" {
         vec![
+            bank("Banco Exemplo", 180, false),
             bank("Banco Imaginário", 180, false),
             bank("Caixa Inventada", 90, true),
         ]
@@ -164,6 +170,8 @@ async fn session(Json(Code { code }): Json<Code>) -> Response {
     let accounts = match code.as_str() {
         ALLOW => accounts(),
         ALLOW_NONE => json!([]),
+        ALLOW_MAIN => json!([main_account()]),
+        ALLOW_OTHERS => json!([accounts()[0], joint_account()]),
         _ => return refuse(StatusCode::BAD_REQUEST, "WRONG_AUTH_CODE"),
     };
     let n = SESSIONS.fetch_add(1, Ordering::Relaxed);
@@ -218,6 +226,28 @@ fn accounts() -> Value {
     ])
 }
 
+fn main_account() -> Value {
+    json!({
+        "uid": "preview-main",
+        "identification_hash": "preview-main",
+        "account_id": { "iban": "PT50000000000000000000099" },
+        "details": "Main account",
+        "currency": "EUR",
+        "cash_account_type": "CACC",
+    })
+}
+
+fn joint_account() -> Value {
+    json!({
+        "uid": "preview-joint",
+        "identification_hash": "cHJldmlldy1qb2ludA",
+        "account_id": { "iban": "PT50000000000000000000370" },
+        "details": "Conta conjunta",
+        "currency": "EUR",
+        "cash_account_type": "CACC",
+    })
+}
+
 fn day(days_ago: i64) -> String {
     (chrono::Utc::now().date_naive() - chrono::Duration::days(days_ago)).to_string()
 }
@@ -242,6 +272,8 @@ async fn balances(Path(uid): Path<String>) -> Json<Value> {
             balance("EUR", "-131.30", "CLBD"),
             balance("EUR", "1368.70", "ITAV"),
         ],
+        "preview-main" => vec![balance("EUR", "1130.00", "CLBD")],
+        "preview-joint" => vec![balance("EUR", "640.00", "CLBD")],
         _ => vec![
             balance("EUR", "120.00", "CLBD"),
             balance("USD", "45.50", "CLBD"),
@@ -357,6 +389,18 @@ fn movements(uid: &str) -> Vec<Tx> {
             with_id(tx(24, "-64.90", "Sapataria Lima", "Shoes"), "pv-c-001"),
             with_id(tx(11, "-52.40", "Restaurante Mar", "Dinner"), "pv-c-002"),
             with_id(tx(1, "-14.00", "Cinema Central", "Cinema"), "pv-c-003"),
+        ],
+        // What came while the access was over.
+        "preview-main" => vec![
+            with_id(tx(1, "-23.40", "Corner Market", "Groceries"), "pv-m-001"),
+            with_id(tx(0, "-3.20", "Blue Cafe", "Coffee"), "pv-m-002"),
+        ],
+        "preview-joint" => vec![
+            with_id(
+                tx(11, "700.00", "Alex Doe", "To the joint account"),
+                "pv-j-001",
+            ),
+            with_id(tx(4, "-60.00", "Jardim Verde", "Plants"), "pv-j-002"),
         ],
         _ => vec![
             tx(25, "-15.00", "Feira da Ladra", "Market"),

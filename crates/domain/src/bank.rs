@@ -12,6 +12,8 @@ pub const MAX_CONSENT_DAYS: i64 = 180;
 pub const AUTHORIZATION_MINUTES: i64 = 15;
 /// From how many days before its end a consent is `expiring`.
 pub const WARNING_DAYS: i64 = 14;
+/// How long "remind me tomorrow" hides the warning.
+pub const SNOOZE_HOURS: i64 = 24;
 
 /// Until when to ask for a consent at a bank that allows `maximum_seconds`:
 /// always the most it allows, never more than 180 days.
@@ -72,6 +74,17 @@ impl Status {
             (_, Some(end)) if end - now <= Duration::days(WARNING_DAYS) => Self::Expiring,
             _ => Self::Active,
         }
+    }
+
+    /// Whether the access is over: nothing syncs until it is renewed.
+    pub fn is_over(self) -> bool {
+        matches!(self, Self::Expired | Self::Revoked)
+    }
+
+    /// Whether to ask for a renewal at `now`: from `expiring` on, unless the
+    /// user put it off, which lasts a day and never for good.
+    pub fn warns(self, snoozed_until: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+        (self == Self::Expiring || self.is_over()) && snoozed_until.is_none_or(|until| until <= now)
     }
 }
 
@@ -280,6 +293,23 @@ mod tests {
         }
         for status in Status::ALL {
             assert_eq!(Status::parse(status.as_str()), Some(status));
+        }
+    }
+
+    #[test]
+    fn a_renewal_is_asked_for_from_expiring_on_unless_put_off_for_a_day() {
+        let now = at("2027-01-20T10:00:00Z");
+        for (status, warns) in [
+            (Status::Active, false),
+            (Status::Error, false),
+            (Status::Expiring, true),
+            (Status::Expired, true),
+            (Status::Revoked, true),
+        ] {
+            assert_eq!(status.warns(None, now), warns, "{status:?}");
+            let later = now + Duration::hours(SNOOZE_HOURS);
+            assert!(!status.warns(Some(later), now), "{status:?} put off");
+            assert_eq!(status.warns(Some(later), later), warns, "{status:?} after");
         }
     }
 
