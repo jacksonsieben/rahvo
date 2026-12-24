@@ -42,6 +42,9 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 --   close@    payday: the month before has just closed at -€80.00
 --   new@      nothing yet
 --   transfers@ money between six accounts of one person: see fake_transfers
+--   cards@    a statement that just closed, and a card kept by hand: see fake_card
+--   revolving@ a statement paid in part, past its due day
+--   overdue@  two statements nobody paid
 INSERT INTO users (id, name, email)
 VALUES
     ('00000000-0000-4000-8000-000000000002', 'Olive Over', 'over@example.com'),
@@ -49,14 +52,17 @@ VALUES
     ('00000000-0000-4000-8000-000000000004', 'Cora Calendar', 'calendar@example.com'),
     ('00000000-0000-4000-8000-000000000005', 'Cleo Close', 'close@example.com'),
     ('00000000-0000-4000-8000-000000000006', 'Nico New', 'new@example.com'),
-    ('00000000-0000-4000-8000-000000000007', 'Tess Transfer', 'transfers@example.com')
+    ('00000000-0000-4000-8000-000000000007', 'Tess Transfer', 'transfers@example.com'),
+    ('00000000-0000-4000-8000-000000000008', 'Carla Card', 'cards@example.com'),
+    ('00000000-0000-4000-8000-000000000009', 'Rita Revolving', 'revolving@example.com'),
+    ('00000000-0000-4000-8000-000000000010', 'Oscar Overdue', 'overdue@example.com')
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
 
 INSERT INTO identities (user_id, provider, subject, secret_hash)
 SELECT u.id, 'password', u.id::text, alex.secret_hash
 FROM users u, identities alex
 WHERE u.id BETWEEN '00000000-0000-4000-8000-000000000002'
-               AND '00000000-0000-4000-8000-000000000007'
+               AND '00000000-0000-4000-8000-000000000010'
   AND alex.provider = 'password'
   AND alex.subject = '00000000-0000-4000-8000-000000000001'
 ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
@@ -83,7 +89,8 @@ BEGIN
         (id, user_id, account_id, currency, source, provider_tx_id, booked_on, amount_minor,
          description, counterparty_name)
     SELECT tx, who, a.id, a.currency, 'import', tx::text, booked, amount, payer, payer
-    FROM accounts a WHERE a.user_id = who AND NOT a.by_hand;
+    FROM accounts a
+    WHERE a.user_id = who AND NOT a.by_hand AND a.kind <> 'credit_card';
     IF what IS NOT NULL THEN
         INSERT INTO transaction_flows (transaction_id, user_id, flow, source)
         VALUES (tx, who, what, 'rule');
@@ -433,6 +440,130 @@ BEGIN
 END;
 $$;
 
+-- A credit card whose last statement closed `closed` days ago and is due `due`
+-- days after today (before it when below zero). Kept by hand, or shared by the
+-- bank of the user's main account, which usually pays it.
+CREATE OR REPLACE FUNCTION pg_temp.fake_card(
+    who uuid, called text, hand boolean, closed integer, due integer, card_limit bigint
+) RETURNS void LANGUAGE sql AS $$
+    INSERT INTO accounts (user_id, name, kind, currency, by_hand, connection_id,
+                          provider_account_id, history_start, credit_limit_minor, closing_day,
+                          due_day, pays_from, card_end, created_at)
+    SELECT who, called, 'credit_card', 'EUR', hand,
+           CASE WHEN NOT hand THEN main.connection_id END,
+           CASE WHEN NOT hand THEN 'preview-card-' || who END,
+           CASE WHEN NOT hand THEN current_date - 90 END,
+           card_limit, extract(day FROM current_date - closed)::integer,
+           extract(day FROM current_date + due)::integer, main.id,
+           CASE WHEN NOT hand THEN '4021' END, clock_timestamp()
+    FROM accounts main WHERE main.user_id = who AND main.name = 'Main account';
+$$;
+
+-- A purchase (or money in) on a card, `ago` days ago, booked `later` days after.
+CREATE OR REPLACE FUNCTION pg_temp.fake_on_card(
+    who uuid, called text, ago integer, amount bigint, payer text, item text DEFAULT NULL,
+    what text DEFAULT NULL, later integer DEFAULT 0
+) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    tx uuid := gen_random_uuid();
+BEGIN
+    INSERT INTO transactions
+        (id, user_id, account_id, currency, source, provider_tx_id, booked_on, amount_minor,
+         description, raw)
+    SELECT tx, who, a.id, a.currency, CASE WHEN a.by_hand THEN 'manual' ELSE 'import' END,
+           CASE WHEN NOT a.by_hand THEN tx::text END, current_date - ago + later, amount, payer,
+           CASE WHEN NOT a.by_hand THEN jsonb_build_object('transaction',
+               jsonb_build_object('transaction_date', (current_date - ago)::text)) END
+    FROM accounts a WHERE a.user_id = who AND a.name = called;
+    IF what IS NOT NULL THEN
+        INSERT INTO transaction_flows (transaction_id, user_id, flow, source)
+        VALUES (tx, who, what, 'user');
+    END IF;
+    IF item IS NOT NULL THEN
+        INSERT INTO transaction_plan_items (transaction_id, user_id, plan_item_id, source)
+        SELECT tx, who, v.plan_item_id, 'rule'
+        FROM plan_item_versions v WHERE v.user_id = who AND v.name = item;
+    END IF;
+END;
+$$;
+
+-- What was owed on a card before its first transaction here: nothing.
+CREATE OR REPLACE FUNCTION pg_temp.fake_owed(who uuid, called text) RETURNS void
+LANGUAGE sql AS $$
+    INSERT INTO balance_snapshots
+        (user_id, account_id, source, amount_minor, currency, reference_date, balance_type)
+    SELECT who, a.id, CASE WHEN a.by_hand THEN 'manual' ELSE 'import' END, 0, 'EUR',
+           current_date - 90, CASE WHEN NOT a.by_hand THEN 'CLBD' END
+    FROM accounts a WHERE a.user_id = who AND a.name = called;
+$$;
+
+-- The three users with credit cards (docs/design/cards). All have the month under
+-- way, paid from the main account, and buy some things on a card.
+CREATE OR REPLACE FUNCTION pg_temp.fake_cards(carla uuid, rita uuid, oscar uuid) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    who uuid;
+    start CONSTANT date := current_date - 21;
+BEGIN
+    FOREACH who IN ARRAY ARRAY[carla, rita, oscar] LOOP
+        PERFORM pg_temp.fake_history(who, start, start, 2);
+        -- What was bought on the card last month stays there.
+        INSERT INTO period_carries (user_id, day, carry) VALUES (who, start - 7, 'nothing');
+        PERFORM pg_temp.fake_main_income(who, start);
+        PERFORM pg_temp.fake_bills(who, start);
+        PERFORM pg_temp.fake_spending(who, start + 1, 14000, 6, 'Groceries', 'Corner Market');
+    END LOOP;
+
+    -- Carla: closed 6 days ago at €114.35, and the bank says €126.75. It closed a
+    -- day later than usual: moving the date takes the bakery in, and they agree.
+    PERFORM pg_temp.fake_card(carla, 'Gold card', false, 6, 9, 200000);
+    PERFORM pg_temp.fake_owed(carla, 'Gold card');
+    PERFORM pg_temp.fake_on_card(carla, 'Gold card', 50, -24210, 'Winter coat');
+    PERFORM pg_temp.fake_on_card(carla, 'Gold card', 44, -14000, 'Theatre tickets');
+    PERFORM pg_temp.fake_on_card(carla, 'Gold card', 27, 38210, 'Payment received', NULL,
+                                 'transfer');
+    PERFORM pg_temp.fake_tx(carla, current_date - 27, -38210, 'Card payment', NULL, 'transfer');
+    PERFORM pg_temp.fake_on_card(carla, 'Gold card', 20, -3685, 'Corner Market', 'Groceries');
+    PERFORM pg_temp.fake_on_card(carla, 'Gold card', 17, 1500, 'Shoe shop, refund');
+    PERFORM pg_temp.fake_on_card(carla, 'Gold card', 12, -3850, 'Blue Cafe', 'Eating out');
+    PERFORM pg_temp.fake_on_card(carla, 'Gold card', 11, -750, 'Taxi', 'Transport');
+    PERFORM pg_temp.fake_on_card(carla, 'Gold card', 9, -2450, 'Cinema');
+    PERFORM pg_temp.fake_on_card(carla, 'Gold card', 6, -2200, 'Florist', NULL, NULL, 2);
+    PERFORM pg_temp.fake_on_card(carla, 'Gold card', 5, -1240, 'Bakery', 'Groceries');
+    PERFORM pg_temp.fake_on_card(carla, 'Gold card', 2, -4410, 'Corner Market', 'Groceries');
+    INSERT INTO balance_snapshots
+        (user_id, account_id, source, amount_minor, currency, reference_date, balance_type, anchor)
+    SELECT carla, id, 'import', -12675, 'EUR', current_date - 5, 'PRCD', false
+    FROM accounts WHERE user_id = carla AND name = 'Gold card';
+    -- And one kept by hand, with nothing but its open statement.
+    PERFORM pg_temp.fake_card(carla, 'Store card', true, 20, -10, NULL);
+    PERFORM pg_temp.fake_owed(carla, 'Store card');
+    PERFORM pg_temp.fake_on_card(carla, 'Store card', 3, -6400, 'Bed linen');
+
+    -- Rita: €400.00 closed 20 days ago, €250.00 of it paid, due 6 days ago.
+    PERFORM pg_temp.fake_card(rita, 'Gold card', false, 20, -6, 150000);
+    PERFORM pg_temp.fake_owed(rita, 'Gold card');
+    PERFORM pg_temp.fake_on_card(rita, 'Gold card', 40, -31000, 'Washing machine repair');
+    PERFORM pg_temp.fake_on_card(rita, 'Gold card', 30, -9000, 'Winter boots');
+    PERFORM pg_temp.fake_on_card(rita, 'Gold card', 8, 25000, 'Payment received', NULL,
+                                 'transfer');
+    PERFORM pg_temp.fake_tx(rita, current_date - 8, -25000, 'Card payment', NULL, 'transfer');
+    PERFORM pg_temp.fake_on_card(rita, 'Gold card', 4, -310, 'Interest');
+    PERFORM pg_temp.fake_on_card(rita, 'Gold card', 3, -2790, 'Blue Cafe', 'Eating out');
+
+    -- Oscar: €412.00 due 5 days ago, whose payment reached the card and was taken
+    -- for a refund; and €75.00 due 4 days ago on a card kept by hand.
+    PERFORM pg_temp.fake_card(oscar, 'Gold card', false, 18, -5, 100000);
+    PERFORM pg_temp.fake_owed(oscar, 'Gold card');
+    PERFORM pg_temp.fake_on_card(oscar, 'Gold card', 35, -41200, 'Bicycle');
+    PERFORM pg_temp.fake_on_card(oscar, 'Gold card', 7, 41200, 'Payment received');
+    PERFORM pg_temp.fake_tx(oscar, current_date - 8, -41200, 'Card payment', NULL, 'transfer');
+    PERFORM pg_temp.fake_card(oscar, 'Store card', true, 16, -4, 50000);
+    PERFORM pg_temp.fake_owed(oscar, 'Store card');
+    PERFORM pg_temp.fake_on_card(oscar, 'Store card', 24, -7500, 'Desk lamp');
+END;
+$$;
+
 DO $$
 DECLARE
     alex CONSTANT uuid := '00000000-0000-4000-8000-000000000001';
@@ -491,6 +622,10 @@ BEGIN
 
     PERFORM pg_temp.fake_transfers(tess);
     PERFORM pg_temp.fake_main_income(tess, current_date - 21);
+
+    PERFORM pg_temp.fake_cards(
+        '00000000-0000-4000-8000-000000000008', '00000000-0000-4000-8000-000000000009',
+        '00000000-0000-4000-8000-000000000010');
 END;
 $$;
 

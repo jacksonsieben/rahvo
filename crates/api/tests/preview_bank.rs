@@ -74,7 +74,7 @@ async fn the_preview_bank_lists_banks_and_gives_accounts() {
     );
 
     let session = client.create_session("preview-allow").await.unwrap();
-    assert_eq!(session.accounts.len(), 3);
+    assert_eq!(session.accounts.len(), 4);
     assert!(session.access.valid_until > Utc::now());
     let wallet = session.accounts[2].uid.clone().unwrap();
     let currencies: Vec<_> = client
