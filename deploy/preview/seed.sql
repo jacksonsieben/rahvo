@@ -46,6 +46,9 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 --   revolving@ a statement paid in part, past its due day
 --   overdue@  two statements nobody paid
 --   invest@   two Trading 212 accounts: see fake_investments
+--   instalments@ purchases in instalments, and payments of statements: see
+--             fake_instalments
+--   nocard@   pays a card Rahvo knows nothing about: it is an expense
 --
 -- And for each state of a bank connection (docs/spec/02-import.md, "Consent and
 -- renewal"):
@@ -66,14 +69,16 @@ VALUES
     ('00000000-0000-4000-8000-000000000008', 'Carla Card', 'cards@example.com'),
     ('00000000-0000-4000-8000-000000000009', 'Rita Revolving', 'revolving@example.com'),
     ('00000000-0000-4000-8000-000000000010', 'Oscar Overdue', 'overdue@example.com'),
-    ('00000000-0000-4000-8000-000000000011', 'Ivy Invest', 'invest@example.com')
+    ('00000000-0000-4000-8000-000000000011', 'Ivy Invest', 'invest@example.com'),
+    ('00000000-0000-4000-8000-000000000012', 'Ines Instalment', 'instalments@example.com'),
+    ('00000000-0000-4000-8000-000000000013', 'Nadia Nocard', 'nocard@example.com')
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
 
 INSERT INTO identities (user_id, provider, subject, secret_hash)
 SELECT u.id, 'password', u.id::text, alex.secret_hash
 FROM users u, identities alex
 WHERE u.id BETWEEN '00000000-0000-4000-8000-000000000002'
-               AND '00000000-0000-4000-8000-000000000011'
+               AND '00000000-0000-4000-8000-000000000013'
   AND alex.provider = 'password'
   AND alex.subject = '00000000-0000-4000-8000-000000000001'
 ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
@@ -805,6 +810,68 @@ BEGIN
 END;
 $$;
 
+-- Ines pays purchases in instalments (docs/design/cards), on a card that closed 6
+-- days ago; Nadia pays a card that is not here. Both have the month under way.
+CREATE OR REPLACE FUNCTION pg_temp.fake_instalments(ines uuid, nadia uuid) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    who uuid;
+    start CONSTANT date := current_date - 21;
+    closed CONSTANT date := current_date - 6;
+    -- The two statements before it closed then.
+    before CONSTANT date := (closed - interval '1 month')::date;
+    first CONSTANT date := (closed - interval '2 months')::date;
+BEGIN
+    FOREACH who IN ARRAY ARRAY[ines, nadia] LOOP
+        PERFORM pg_temp.fake_history(who, start, start, 2);
+        INSERT INTO period_carries (user_id, day, carry) VALUES (who, start - 7, 'nothing');
+        PERFORM pg_temp.fake_main_income(who, start);
+        PERFORM pg_temp.fake_bills(who, start);
+        PERFORM pg_temp.fake_spending(who, start + 1, 14000, 6, 'Groceries', 'Corner Market');
+    END LOOP;
+
+    PERFORM pg_temp.fake_card(ines, 'Gold card', false, 6, 9, 200000);
+    PERFORM pg_temp.fake_owed(ines, 'Gold card');
+    -- Booked whole and split in 6 by Ines: three billed, three to come.
+    PERFORM pg_temp.fake_on_card(ines, 'Gold card', current_date - first + 10, -60000, 'Laptop');
+    INSERT INTO instalment_plans
+        (user_id, transaction_id, count, total_minor, first_month, created_at)
+    SELECT ines, id, 6, 60000, date_trunc('month', first)::date, first - 9
+    FROM transactions WHERE user_id = ines AND description = 'Laptop';
+    -- A line for each instalment: Ines said yes to these...
+    PERFORM pg_temp.fake_on_card(ines, 'Gold card', current_date - before + 3, -4000,
+                                 'ONLINE COURSE 01/04');
+    PERFORM pg_temp.fake_on_card(ines, 'Gold card', current_date - closed + 3, -4000,
+                                 'ONLINE COURSE 02/04');
+    INSERT INTO instalment_plans (user_id, transaction_id, created_at)
+    SELECT ines, id, before
+    FROM transactions WHERE user_id = ines AND description = 'ONLINE COURSE 01/04';
+    -- ...and Review asks about these.
+    PERFORM pg_temp.fake_on_card(ines, 'Gold card', current_date - before + 2, -3000,
+                                 'DISHWASHER 01/05');
+    PERFORM pg_temp.fake_on_card(ines, 'Gold card', current_date - closed + 2, -3000,
+                                 'DISHWASHER 02/05');
+    -- Booked whole on the open statement: one to split.
+    PERFORM pg_temp.fake_on_card(ines, 'Gold card', 3, -24000, 'Mattress');
+    -- Both sides of the payment of each statement, as the bank brings them.
+    PERFORM pg_temp.fake_tx(ines, first + 19, -10000, 'LIQUIDACAO CARTAO CREDITO');
+    PERFORM pg_temp.fake_on_card(ines, 'Gold card', current_date - first - 20, 10000,
+                                 'Payment received');
+    PERFORM pg_temp.fake_tx(ines, before + 19, -17000, 'LIQUIDACAO CARTAO CREDITO');
+    PERFORM pg_temp.fake_on_card(ines, 'Gold card', current_date - before - 20, 17000,
+                                 'Payment received');
+
+    -- A card kept by hand has no other side: Review asks if this paid it.
+    PERFORM pg_temp.fake_card(ines, 'Store card', true, 20, 4, NULL);
+    PERFORM pg_temp.fake_owed(ines, 'Store card');
+    PERFORM pg_temp.fake_on_card(ines, 'Store card', 40, -5500, 'Garden chairs');
+    PERFORM pg_temp.fake_tx(ines, current_date - 5, -5500, 'PAG CARTAO LOJA');
+
+    -- With no card account, all Rahvo sees is this expense, and it asks nothing.
+    PERFORM pg_temp.fake_tx(nadia, current_date - 5, -21000, 'PAG CARTAO CREDITO');
+END;
+$$;
+
 DO $$
 DECLARE
     alex CONSTANT uuid := '00000000-0000-4000-8000-000000000001';
@@ -877,6 +944,8 @@ BEGIN
     PERFORM pg_temp.fake_cards(
         '00000000-0000-4000-8000-000000000008', '00000000-0000-4000-8000-000000000009',
         '00000000-0000-4000-8000-000000000010');
+    PERFORM pg_temp.fake_instalments(
+        '00000000-0000-4000-8000-000000000012', '00000000-0000-4000-8000-000000000013');
     PERFORM pg_temp.fake_investments(ivy);
     PERFORM pg_temp.fake_main_income(ivy, current_date - 21);
 

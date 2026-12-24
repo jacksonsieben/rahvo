@@ -1091,7 +1091,7 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     // Nobody asked: the server does it on its own.
     assert_eq!(
         rahvo_api::transfers::recompute_stale(&pool).await.unwrap(),
-        11
+        13
     );
     let invest = view("invest").await;
     // €150.00 put in, €230.00 taken out to spend; the €60.00 that went to the jar
@@ -1338,5 +1338,64 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
             card("Gold card", "overdue", 41_200, false),
             card("Store card", "overdue", 7_500, false),
         ]
+    );
+
+    // Purchases in instalments: this month's on Fixed, the next one's committed.
+    let ines = sign_in(&app, "instalments@example.com", "rahvo preview only").await;
+    let month = view("instalments").await;
+    assert_eq!(month["cascade"]["instalments_minor"], 14_000);
+    let mut counted: Vec<(&str, u64)> = month["instalments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| {
+            (
+                one["name"].as_str().unwrap(),
+                one["number"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    counted.sort_unstable();
+    assert_eq!(counted, [("Laptop", 3), ("ONLINE COURSE", 2)]);
+    assert_eq!(
+        month["committed_next"],
+        json!({ "count": 2, "amount_minor": 14_000 })
+    );
+    let signals = &month["signals"]["cards"];
+    assert_eq!(signals[0]["statement"]["status"], "due");
+    assert_eq!(signals[0]["statement"]["left_minor"], 17_000);
+    let asked = ines.get("/api/review").await;
+    let mut asked: Vec<&str> = asked
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["question"].as_str().unwrap())
+        .collect();
+    asked.sort_unstable();
+    assert_eq!(asked, ["card_payment", "instalments"]);
+    // The payments of the statements before were found, and say why.
+    let listed = ines.get("/api/transactions").await;
+    let paid: Vec<&Value> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tx| tx["description"] == "LIQUIDACAO CARTAO CREDITO")
+        .collect();
+    assert_eq!(paid.len(), 2);
+    for tx in paid {
+        assert_eq!(tx["transfer"]["confidence_pct"], 95);
+        let path = format!("/api/transactions/{}/transfer", tx["id"].as_str().unwrap());
+        let why = ines.get(&path).await;
+        assert_eq!(why["reasons"].as_array().unwrap().len(), 4, "{why}");
+        let total = why["statement"]["total_minor"].as_i64().unwrap();
+        assert_eq!(total, -tx["amount_minor"].as_i64().unwrap());
+    }
+
+    // With no card account, its payment is an expense and nothing is asked.
+    let nadia = sign_in(&app, "nocard@example.com", "rahvo preview only").await;
+    assert_eq!(nadia.get("/api/review").await, json!([]));
+    assert_eq!(
+        view("nocard").await["cascade"]["unplanned_minor"].as_i64(),
+        Some(21_000)
     );
 }
