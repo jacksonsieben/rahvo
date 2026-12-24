@@ -86,6 +86,10 @@
 }
 
 /* The account's screen */
+/* Clear of the circle in the corner. */
+.iv-hero .overline {
+  padding-right: 64px;
+}
 .iv-hero .mo-hero__btn {
   cursor: default;
 }

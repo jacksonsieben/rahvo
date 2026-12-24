@@ -122,7 +122,10 @@
           <Icon name="back" />
         </a>
       {/if}
-      <h1 class="topbar__title"><DmText text={title} /></h1>
+      <h1 class="topbar__title" class:topbar__title--long={title.length > 18}>
+        <DmText text={title} />
+        {#if title.length > 18}<span class="topbar__words" aria-hidden="true">{title}</span>{/if}
+      </h1>
       {@render actions?.()}
       <button
         class="topbar__account"

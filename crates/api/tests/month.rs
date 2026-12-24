@@ -1063,7 +1063,7 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     assert_eq!(invest["cascade"]["taken_from_savings_minor"], 23_000);
     assert_eq!(invest["cascade"]["saving_minor"], -8_000);
     assert_eq!(invest["cascade"]["income_minor"], 245_000);
-    assert_eq!(invest["cascade"]["unplanned_minor"], 100_430);
+    assert_eq!(invest["cascade"]["unplanned_minor"], 240_000);
     assert_eq!(invest["left_invested"][0]["account"], "Trading 212 ISA");
     let ivy = sign_in(&app, "invest@example.com", "rahvo preview only").await;
     let accounts = ivy.get("/api/accounts").await;

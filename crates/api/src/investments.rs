@@ -463,6 +463,8 @@ fn movement(row: MovementRow, account: &AccountRow) -> Result<api::InvestmentMov
         tracked: account.tracked,
     };
     let counts = match flow {
+        // Into other savings it stays saved: counted nowhere.
+        Flow::Saving if row.amount_minor < 0 => api::MovementCounts::Transfer,
         Flow::Saving => api::MovementCounts::Saving,
         Flow::Transfer => {
             if row.amount_minor < 0 && other.is_some_and(|there| takes_from_savings(here, there)) {

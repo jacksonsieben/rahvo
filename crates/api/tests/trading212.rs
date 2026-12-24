@@ -1177,7 +1177,7 @@ async fn the_month_counts_deposits_and_withdrawals_by_where_they_go(pool: PgPool
     let kept = world.write(&jar, 0, 4_000).await;
     world.pair(&world.moved("kept").await, &kept).await;
     assert_eq!(world.month().await["cascade"], month["cascade"]);
-    assert_ne!(counts("kept").await, "taken_from_savings");
+    assert_eq!(counts("kept").await, "transfer");
 
     // Untracked: the money only moves between the person's own accounts.
     let untracked = Some(json!({ "tracked": false }));
