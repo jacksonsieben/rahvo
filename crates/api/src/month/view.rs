@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use api_types::{category::CategoryTotal, month as api};
 use chrono::NaiveDate;
 use rahvo_domain::month::{
-    Month,
+    Month, Tx,
     carry::Carry,
     cascade::{Cascade, ItemLine, ItemStatus},
     period::{Ending, Period},
@@ -87,7 +87,7 @@ fn month(loaded: &Loaded, months: &[Month], index: usize) -> api::Month {
             loaded
                 .other_currencies
                 .iter()
-                .filter(|day| this.period.contains(**day))
+                .filter(|(_, tx)| this.period.contains(tx.booked_on))
                 .count(),
         ),
         gaps: loaded
@@ -129,7 +129,7 @@ fn nothing_spent(cascade: &Cascade) -> bool {
             .all(|item| item.kind == PlanItemType::ExpectedIncome || item.payments.is_empty())
 }
 
-fn period(loaded: &Loaded, period: &Period) -> api::Period {
+pub(crate) fn period(loaded: &Loaded, period: &Period) -> api::Period {
     let today = loaded.ledger.today;
     let open = !period.is_closed();
     api::Period {
@@ -214,7 +214,7 @@ fn item(line: &ItemLine, payments: Vec<api::MonthTransaction>) -> api::MonthItem
     }
 }
 
-fn transactions(
+pub(crate) fn transactions(
     loaded: &Loaded,
     arrivals: &HashSet<Uuid>,
     ids: &[Uuid],
@@ -224,19 +224,21 @@ fn transactions(
         .txs
         .iter()
         .filter(|tx| ids.contains(&tx.id))
-        .map(|tx| {
-            let label = loaded.labels.get(&tx.id);
-            api::MonthTransaction {
-                id: tx.id,
-                booked_on: tx.booked_on,
-                amount_minor: tx.amount_minor,
-                name: label.map(|label| label.name.clone()).unwrap_or_default(),
-                account: label.map(|label| label.account.clone()).unwrap_or_default(),
-                main_income: arrivals.contains(&tx.id),
-                category: tx.category.map(|id| id.to_string()),
-            }
-        })
+        .map(|tx| transaction(loaded, tx, arrivals.contains(&tx.id)))
         .collect()
+}
+
+pub(crate) fn transaction(loaded: &Loaded, tx: &Tx, main_income: bool) -> api::MonthTransaction {
+    let label = loaded.labels.get(&tx.id);
+    api::MonthTransaction {
+        id: tx.id,
+        booked_on: tx.booked_on,
+        amount_minor: tx.amount_minor,
+        name: label.map(|label| label.name.clone()).unwrap_or_default(),
+        account: label.map(|label| label.account.clone()).unwrap_or_default(),
+        main_income,
+        category: tx.category.map(|id| id.to_string()),
+    }
 }
 
 fn suggestion(loaded: &Loaded) -> Option<api::IncomeSuggestion> {
@@ -273,6 +275,6 @@ fn payer_name(payer: &Payer) -> String {
         .unwrap_or_default()
 }
 
-fn count(value: usize) -> u32 {
+pub(crate) fn count(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }

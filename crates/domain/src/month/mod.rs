@@ -10,6 +10,7 @@ pub mod period;
 pub mod plan;
 pub mod salary;
 pub mod signals;
+pub mod spending;
 
 use std::collections::HashMap;
 

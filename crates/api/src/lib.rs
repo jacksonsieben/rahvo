@@ -4,6 +4,7 @@
 //! Postgres, runs the migrations and serves it, with the compiled app when
 //! `RAHVO_WEB_DIR` is set (see [`web`]).
 
+mod analytics;
 pub mod auth;
 mod background;
 pub mod backup;
@@ -157,6 +158,7 @@ fn money(state: AppState) -> Router<AppState> {
         .merge(categories::routes())
         .merge(categorise::routes())
         .merge(category_rules::routes())
+        .merge(analytics::routes())
         .merge(open_banking::routes())
         .merge(connections::routes())
         .merge(sync::routes())

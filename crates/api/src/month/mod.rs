@@ -110,7 +110,7 @@ pub(crate) async fn period_holding(
         .ok_or_else(no_period)
 }
 
-fn no_period() -> ApiError {
+pub(crate) fn no_period() -> ApiError {
     ApiError::not_found("No month holds that day")
 }
 
