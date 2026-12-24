@@ -119,6 +119,7 @@ export function december(change: Partial<Month> = {}): Month {
     taken_from_savings: [],
     left_invested: [],
     unplanned: [transaction('shoes', 'Shoe Shop', -25030, '2026-12-12')],
+    categories: [],
     signals: { heavier: null, missing: [], suggestion: null },
     main_income: {
       payer: 'Acme Ltd',

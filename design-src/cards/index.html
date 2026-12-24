@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="b" data-force-dir="b">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Credit cards</title>
+<link rel="stylesheet" href="../shell/assets/base.css">
+<link rel="stylesheet" href="../shell/assets/b-piste.css">
+<link rel="stylesheet" href="../month/assets/month.css">
+<link rel="stylesheet" href="../entry/assets/entry.css">
+<link rel="stylesheet" href="assets/cards.css">
+<script src="../shell/assets/dotmatrix.js"></script>
+<script src="../shell/assets/mockup.js"></script>
+</head>
+<body>
+<div class="doc">
+  <header>
+    <span data-logo="lg"></span>
+    <h1 style="margin-top: 24px">Credit cards</h1>
+    <p class="lead">Mockups for issue #48, following spec 07 (draft): the card account, its statement (open, closed, paid, partly paid, overdue), instalments, card payments in Review, and the card on the month screen. Phone and desktop, in English and Brazilian Portuguese. No app code.</p>
+    <p class="small muted" style="margin-top: 12px">Every figure is worked out from the same made-up lines, so each statement, each “what this changes” and each month adds up. Where spec 07 leaves a decision open, the page shows the options side by side in a dashed box, with the one the spec assumes marked; nothing is chosen for you. Open a page on a wide window for the desktop layout. The pill on each page switches the theme, the notes and the language.</p>
+  </header>
+
+  <section>
+    <h2>Accounts</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>The accounts, with cards</b><p>Cards get their own section: what you owe, the limit, when the statement closes. A synced card and one kept by hand. Decision 9.</p><nav><a href="accounts.html?lang=en">English</a><a href="accounts.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>New card by hand</b><p>Limit, closing and due day, the account that pays it, what you owe today. Decision 11 beside it.</p><nav><a href="card-new.html?lang=en">English</a><a href="card-new.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>The card and its statement</h2>
+    <p class="small muted" style="margin-bottom: 12px">The same card on five days. It closes on the 27th and is due on the 10th; December's statement runs from 28 Nov to 27 Dec.</p>
+    <div class="mo-states">
+      <div class="en-state"><b>Open · 18 Dec</b><p>The statement so far, by purchase date, with an instalment of each shape. Decision 10: two cards on one statement.</p><nav><a href="card.html?lang=en">English</a><a href="card.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Closed · 29 Dec</b><p>Its total, how it adds up, and how far it is from the bank's figure. Decision 2: purchase date or booking date.</p><nav><a href="closed.html?lang=en">English</a><a href="closed.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Paid · 9 Jan</b><p>The payment from checking, paired on its own, on the statement.</p><nav><a href="paid.html?lang=en">English</a><a href="paid.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Partly paid · 11 Jan</b><p>The rest rolls over at interest. Decision 8: revolving credit.</p><nav><a href="partial.html?lang=en">English</a><a href="partial.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Overdue · 12 Jan</b><p>No payment reached the card. Two ways out, one for a payment Rahvo can't see.</p><nav><a href="overdue.html?lang=en">English</a><a href="overdue.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Move one closing date</b><p>The bank closed on Monday instead of Sunday: only that statement moves.</p><nav><a href="closing-date.html?lang=en">English</a><a href="closing-date.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Instalments</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>An instalment plan</b><p>The laptop, €600 in 6: each statement, what is left, and ending it early. Question D1 of this design.</p><nav><a href="instalments.html?lang=en">English</a><a href="instalments.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Split a purchase (shape B)</b><p>The bank booked €600 once; you split it in 6. Decision 4: who spots it.</p><nav><a href="split.html?lang=en">English</a><a href="split.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Instalments found (shape A)</b><p>“CURSO ONLINE 02/04” in Review: one answer, and the next ones join on their own.</p><nav><a href="suggest.html?lang=en">English</a><a href="suggest.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Paying the card</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>The payment, paired</b><p>A transfer that counts nowhere, and its score. Decisions 6 and 7: the date window and the card signals.</p><nav><a href="payment.html?lang=en">English</a><a href="payment.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>A payment with no card account</b><p>The bank shares only checking. Decision 5: ask to add the card, or an expense.</p><nav><a href="no-card.html?lang=en">English</a><a href="no-card.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>The month</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>December, with the card</b><p>The approved month: the card already counted, two instalments on Fixed, next month's commitment. Decision 3: Fixed or the item's line.</p><nav><a href="month.html?lang=en">English</a><a href="month.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Instalments in the month</b><p>The central choice, decision 1: the laptop counted three ways, six months side by side.</p><nav><a href="month-instalments.html?lang=en">English</a><a href="month-instalments.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>What is decided here</h2>
+    <ul class="mo-q">
+      <li><b>A card is an account, in a section of its own.</b> What you owe shows with a minus and is never added to what you have. The limit is drawn, never counted.</li>
+      <li><b>The card screen: owed, then the statement in focus.</b> While the statement is open it leads; once it closes, the closed one leads until it is paid, and the new one sits under it.</li>
+      <li><b>The statement explains itself.</b> Purchases, instalments, refunds and what was left unpaid add up to the total; payments and what is left follow. Lines are grouped by purchase day.</li>
+      <li><b>Differences with the bank are said, not hidden.</b> “Rahvo is €12.40 off” leads to the closing date, the usual cause.</li>
+      <li><b>The shapes of the month carry over.</b> ▲ envelope, ◔ not in the plan, ■ instalment, ● refund, ▬ payment. Instalments get one cell each: ■ billed, ◗ on the open statement, ○ to come.</li>
+      <li><b>The month gets no new line.</b> One signal says the card is already counted, and the Fixed detail lists the instalments with next month's commitment.</li>
+      <li><b>Forms follow entry/.</b> Here they sit on the page next to the decision they depend on; in the app they open in the sheet, panel or modal of entry/.</li>
+      <li><b>Titles without accents</b>, as in the other mockups: “Cartão” is drawn as CARTAO. Screen readers get the real word.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Open decisions</h2>
+    <p class="small muted" style="margin-bottom: 12px">From spec 07, plus one this design raises. Each is shown on the page named.</p>
+    <ul class="mo-q">
+      <li><b>1. Instalments in the month</b> — each in its statement's month, the whole on the purchase day, or chosen per purchase. <a href="month-instalments.html">month-instalments</a></li>
+      <li><b>2. Purchase date or booking date</b> for card lines. <a href="closed.html">closed</a></li>
+      <li><b>3. Fixed or the item's line</b> for an instalment. <a href="month.html">month</a></li>
+      <li><b>4. Spotting shape B</b>: you mark it, or Rahvo suggests it from the bank's statement. <a href="split.html">split</a></li>
+      <li><b>5. Payment with no card account</b>: ask to add the card, or an expense. <a href="no-card.html">no-card</a></li>
+      <li><b>6. Date window</b> for a card payment: −1/+5 or up to +10. <a href="payment.html">payment</a></li>
+      <li><b>7. Card signals</b> in the matcher, or none. <a href="payment.html">payment</a></li>
+      <li><b>8. Revolving credit</b>: supported, or only a flag. <a href="partial.html">partial</a></li>
+      <li><b>9. What BPI and ActivoBank share</b>: to be checked; both a synced card and one by hand are drawn. <a href="accounts.html">accounts</a></li>
+      <li><b>10. Two cards on one statement</b>: one account, or one per card. <a href="card.html">card</a></li>
+      <li><b>11. A card by hand</b>: each purchase or each statement. <a href="card-new.html">card-new</a></li>
+      <li><b>D1. Shape B on the statement</b>: each statement bills its instalment (proposed here), or the whole purchase where it was made (spec as written). <a href="instalments.html">instalments</a></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Other screens</h2>
+    <ul class="linklist">
+      <li><a href="../month/index.html">The month: the cascade <span>approved design, issue #5</span></a></li>
+      <li><a href="../entry/index.html">By hand: transactions and the plan <span>approved design, issue #26</span></a></li>
+      <li><a href="../shell/index.html">Identity, navigation and sign-in <span>approved design, issue #3</span></a></li>
+    </ul>
+  </section>
+</div>
+</body>
+</html>

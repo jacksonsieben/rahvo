@@ -38,12 +38,19 @@
 
   let menu = $state(false);
 
+  /** The places reached from another one, which stays marked. */
+  const PART_OF: Partial<Record<Place, Place>> = {
+    categories: 'settings',
+    investment: 'accounts',
+    dividends: 'accounts',
+  };
   /** The one of the navigation this place is under. */
-  const under = $derived(place === 'investment' || place === 'dividends' ? 'accounts' : place);
+  const under = $derived(PART_OF[place] ?? place);
 
   /** Where the back button of a place under another leads. */
   const back = $derived.by((): { to: Path; label: MessageKey } | null => {
     if (place === 'plan') return { to: '/', label: 'plan.back' };
+    if (place === 'categories') return { to: '/settings', label: 'categories.back' };
     if (place === 'investment') return { to: '/accounts', label: 'invest.back_accounts' };
     if (place === 'dividends')
       return { to: `/accounts/${currentAccount()}`, label: 'invest.back_account' };

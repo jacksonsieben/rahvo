@@ -5,8 +5,9 @@
 <script lang="ts">
   import type { Api, Transaction } from '../lib/api/client';
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
+  import { familyOf, kindFor } from '../lib/categories';
   import { nameOf } from '../lib/entry/draft';
-  import { dayHeading, isInside, movement, shapeOf, whatFor } from '../lib/entry/text';
+  import { dayHeading, isInside, isRefund, movement, shapeOf, whatFor } from '../lib/entry/text';
   import { locale, t } from '../lib/i18n/index.svelte';
   import { money } from '../lib/money';
   import { amount } from '../lib/month/text';
@@ -15,6 +16,8 @@
   import EmptyState from '../lib/ui/EmptyState.svelte';
   import Icon from '../lib/ui/Icon.svelte';
   import Svg from '../lib/ui/Svg.svelte';
+  import Chip from './categories/Chip.svelte';
+  import Options from './categories/Options.svelte';
   import Failed from './entry/Failed.svelte';
   import NoTransactions from './entry/NoTransactions.svelte';
   import Panel from './entry/Panel.svelte';
@@ -25,6 +28,7 @@
     'new-tx',
     'edit-tx',
     'tx',
+    'pick-category',
     'delete-tx',
     'ignore-tx',
     'refund-tx',
@@ -42,27 +46,45 @@
   const forWhat = (tx: Transaction) =>
     isInside(tx, desk.accounts) ? t('invest.not_counted') : whatFor(tx, desk.items, desk.start);
 
-  const about = (tx: Transaction) =>
-    [
-      movement(tx, desk.accounts) ??
-        `${desk.accountOf(tx.account_id)?.name ?? ''} · ${forWhat(tx)}`,
+  /** The category the list is filtered by, if it is by one. */
+  const chosen = $derived(desk.categoryOf(desk.filter));
+  const children = $derived(
+    familyOf(desk.categories, desk.filter)
+      .slice(1)
+      .map((id) => desk.categoryOf(id)?.name)
+      .join(', '),
+  );
+  const loading = $derived(chosen !== undefined && desk.inCategory === null);
+
+  /** What can have a category says so with a chip; the rest says what it is. */
+  const hasChip = (tx: Transaction) => kindFor(tx) !== null && !tx.deleted;
+
+  const about = (tx: Transaction) => {
+    const account = desk.accountOf(tx.account_id)?.name;
+    const what = forWhat(tx);
+    const said =
+      !hasChip(tx) || tx.main_income || isInside(tx, desk.accounts) || isRefund(tx, desk.items);
+    return [
+      movement(tx, desk.accounts) ?? [account, said && what].filter(Boolean).join(' · '),
       tx.deleted && t('transactions.deleted'),
     ]
       .filter(Boolean)
       .join(' · ');
+  };
 
   function matches(tx: Transaction, wanted: string): boolean {
     // Hidden amounts are dots here too: a search must not reveal them.
     const figure = amount(tx.amount_minor, tx.currency, { sign: true });
     const what = forWhat(tx);
-    const text = `${nameOf(tx)} ${what} ${movement(tx, desk.accounts) ?? ''} ${figure}`;
+    const category = desk.categoryOf(tx.category)?.name ?? '';
+    const text = `${nameOf(tx)} ${category} ${what} ${movement(tx, desk.accounts) ?? ''} ${figure}`;
     return text.toLowerCase().includes(wanted);
   }
 
   const days = $derived.by(() => {
     const wanted = query.trim().toLowerCase();
     const groups: { day: string; transactions: Transaction[] }[] = [];
-    const found = desk.transactions
+    const found = desk.listed
       .filter((tx) => (showDeleted || !tx.deleted) && matches(tx, wanted))
       .sort((a, b) => b.booked_on.localeCompare(a.booked_on));
     for (const tx of found) {
@@ -131,6 +153,46 @@
           </span>
         </div>
       {/if}
+      {#if !none}
+        <div class="ca-filters" role="group" aria-label={t('transactions.show')}>
+          <button
+            type="button"
+            class="en-quick"
+            aria-pressed={desk.filter === 'all'}
+            onclick={() => desk.showOnly('all')}
+          >
+            {t('transactions.show_all')}
+          </button>
+          <button
+            type="button"
+            class="en-quick"
+            aria-pressed={desk.filter === 'none'}
+            onclick={() => desk.showOnly('none')}
+          >
+            {t('category.none')} · {desk.uncategorised.length}
+          </button>
+          <label class="ca-filter-cat" class:is-on={chosen !== undefined}>
+            <span class="sr-only">{t('category.title')}</span>
+            <select
+              class="input"
+              value={chosen?.id ?? ''}
+              onchange={(e) => desk.showOnly(e.currentTarget.value || 'all')}
+            >
+              <option value="">{t('category.pick')}</option>
+              {#each ['expense', 'income'] as const as kind (kind)}
+                <Options
+                  categories={desk.categories}
+                  {kind}
+                  current={chosen?.kind === kind ? chosen.id : null}
+                />
+              {/each}
+            </select>
+          </label>
+        </div>
+        {#if children}
+          <p class="en-foot">{t('transactions.with_children', { names: children })}</p>
+        {/if}
+      {/if}
       {#if !canWrite}{@render keep()}{/if}
 
       <section class="en-days" aria-label={t('transactions.list')}>
@@ -158,6 +220,7 @@
                             <Icon name="pen" />
                           </span>
                         {/if}
+                        {#if hasChip(tx)}<Chip category={desk.categoryOf(tx.category)} />{/if}
                         {about(tx)}
                       </span>
                     </span>
@@ -179,9 +242,21 @@
             </ul>
           </div>
         {:else}
-          {#if !none}<p class="en-foot" role="status">{t('transactions.no_match')}</p>{/if}
+          {#if !none}
+            <p class="en-foot" role="status">
+              {#if loading}
+                {t('app.loading')}
+              {:else if query.trim()}
+                {t('transactions.no_match')}
+              {:else if desk.filter === 'none'}
+                {t('transactions.none_uncategorised')}
+              {:else}
+                {t('transactions.none_here')}
+              {/if}
+            </p>
+          {/if}
         {/each}
-        {#if deleted > 0}
+        {#if deleted > 0 && desk.filter === 'all'}
           <div class="en-more">
             <button class="mo-act" type="button" onclick={() => (showDeleted = !showDeleted)}>
               {showDeleted

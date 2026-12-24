@@ -1028,6 +1028,29 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     assert_eq!(deleted.as_array().unwrap().len(), 1);
     assert_eq!(deleted[0]["description"], "Flowers");
 
+    // Two of its envelopes are filled through the category of each payment.
+    let listed = alex.get("/api/transactions").await;
+    let listed = listed.as_array().unwrap();
+    let lunch = listed
+        .iter()
+        .find(|tx| tx["category"] == "eating_out")
+        .unwrap();
+    assert_eq!(lunch["plan_item_id"], Value::Null);
+    assert!(lunch["category_item_id"].is_string());
+    let withdrawal = listed
+        .iter()
+        .find(|tx| tx["idle_category"] == "shopping")
+        .unwrap();
+    assert_eq!(withdrawal["flow"], "transfer");
+    let categories = alex.get("/api/categories").await;
+    let own = |name: &str| {
+        let all = categories.as_array().unwrap();
+        all.iter().find(|one| one["name"] == name).unwrap().clone()
+    };
+    assert_eq!(own("Pets")["in_use"], false);
+    assert_eq!(own("Hobbies")["transactions"], 1);
+    assert_eq!(own("Snacks")["merged_into"], "eating_out");
+
     let over = view("over").await;
     assert_eq!(over["cascade"]["free_now_minor"], -11_350);
     assert_eq!(over["signals"]["heavier"]["so_far_minor"], 33_610);

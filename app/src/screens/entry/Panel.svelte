@@ -19,6 +19,10 @@
   import TransactionIgnore from './TransactionIgnore.svelte';
   import TransactionRefund from './TransactionRefund.svelte';
   import TransferUndo from './TransferUndo.svelte';
+  import CategoryForm from '../categories/Form.svelte';
+  import CategoryMerge from '../categories/Merge.svelte';
+  import CategoryPicker from '../categories/Picker.svelte';
+  import CategoryRemove from '../categories/Remove.svelte';
   import RuleForm from '../review/RuleForm.svelte';
 
   let {
@@ -27,6 +31,7 @@
     modes,
     modal = false,
     idle,
+    onSee,
   }: {
     api: Api;
     desk: Desk;
@@ -35,6 +40,8 @@
     modal?: boolean;
     /** Beside the list while nothing is open. */
     idle?: Snippet;
+    /** Shows the transactions of a category. */
+    onSee?: (category: string) => void;
   } = $props();
 
   const wide = new MediaQuery('(min-width: 1100px)');
@@ -66,6 +73,8 @@
     <TransactionForm {api} {desk} />
   {:else if mode === 'tx' && desk.transaction}
     <TransactionDetail {api} {desk} tx={desk.transaction} />
+  {:else if mode === 'pick-category' && desk.transaction}
+    <CategoryPicker {desk} tx={desk.transaction} />
   {:else if mode === 'delete-tx' && desk.transaction}
     <TransactionDelete {api} {desk} tx={desk.transaction} />
   {:else if mode === 'ignore-tx' && desk.transaction}
@@ -84,6 +93,12 @@
     <ItemSkip {api} {desk} item={desk.planItem} />
   {:else if mode === 'new-account'}
     <AccountForm {desk} />
+  {:else if mode === 'new-category' || (mode === 'edit-category' && desk.openCategory)}
+    <CategoryForm {desk} {onSee} />
+  {:else if mode === 'merge-category' && desk.openCategory}
+    <CategoryMerge {desk} category={desk.openCategory} />
+  {:else if (mode === 'archive-category' || mode === 'delete-category') && desk.openCategory}
+    <CategoryRemove {desk} category={desk.openCategory} />
   {/if}
 {/snippet}
 

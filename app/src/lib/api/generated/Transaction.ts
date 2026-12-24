@@ -17,7 +17,29 @@ deleted: boolean,
 /**
  * An arrival of the main income.
  */
-main_income: boolean, booked_on: string, amount_minor: number, currency: string, description: string, counterparty_name: string | null, flow: Flow, plan_item_id: string | null, 
+main_income: boolean, booked_on: string, amount_minor: number, currency: string, description: string, counterparty_name: string | null, flow: Flow, 
+/**
+ * The plan item it was linked to by itself.
+ */
+plan_item_id: string | null, 
+/**
+ * The user said it is in no plan item, though one covers its category.
+ */
+outside_plan: boolean, 
+/**
+ * The plan item it counts against because of its category, when neither of
+ * the two above says otherwise.
+ */
+category_item_id: string | null, 
+/**
+ * The category it counts in.
+ */
+category: string | null, 
+/**
+ * A category it was given that doesn't count, because of what the
+ * transaction is now.
+ */
+idle_category: string | null, 
 /**
  * The other side, when it is one of a transfer between the user's accounts.
  */

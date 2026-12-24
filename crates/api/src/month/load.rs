@@ -22,7 +22,7 @@ use rahvo_domain::{
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{ApiError, plan};
+use crate::{ApiError, categories, plan};
 
 /// What a user without a transaction or an account sees amounts in.
 const DEFAULT_CURRENCY: &str = "EUR";
@@ -40,6 +40,8 @@ pub(crate) struct Loaded {
     pub declined: Vec<String>,
     /// What tracked investment accounts were paid and kept, in this currency.
     pub kept: Vec<Kept>,
+    /// The plan item of each transaction that has one because of its category.
+    pub category_items: HashMap<Uuid, Uuid>,
 }
 
 pub(crate) struct Label {
@@ -91,6 +93,9 @@ struct TxRow {
     other_currency: Option<String>,
     other_booked_on: Option<NaiveDate>,
     other_amount_minor: Option<i64>,
+    outside_plan: bool,
+    category_id: Option<Uuid>,
+    category_key: Option<String>,
 }
 
 /// A transaction that the month sees.
@@ -216,7 +221,9 @@ pub(crate) async fn load(
                 o.name AS other_account, o.kind AS other_kind, o.tracked AS other_tracked,
                 o.currency AS other_currency, s.other_booked_on,
                 ot.amount_minor AS other_amount_minor,
-                COALESCE(i.type = 'saving', false) AS saves
+                COALESCE(i.type = 'saving', false) AS saves,
+                (l.transaction_id IS NOT NULL AND l.plan_item_id IS NULL) AS outside_plan,
+                c.category_id, c.category_key
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
          LEFT JOIN transaction_flows f
@@ -230,6 +237,8 @@ pub(crate) async fn load(
          LEFT JOIN accounts o ON o.id = s.other_account_id AND o.user_id = s.user_id
          LEFT JOIN transactions ot
              ON ot.id = s.other_transaction_id AND ot.user_id = s.user_id
+         LEFT JOIN transaction_categories c
+             ON c.transaction_id = t.id AND c.user_id = t.user_id AND c.source <> 'suggestion'
          WHERE t.user_id = $1 AND t.voided_at IS NULL AND a.tracked AND t.booked_on <= $2
          ORDER BY t.booked_on, t.id",
     )
@@ -269,7 +278,9 @@ pub(crate) async fn load(
         },
     };
 
+    let categories = categories::load(db, user_id).await?;
     let mut labels = HashMap::new();
+    let mut outside_plan = HashSet::new();
     let mut txs = Vec::new();
     let mut other_currencies = Vec::new();
     for seen in seen {
@@ -287,12 +298,18 @@ pub(crate) async fn load(
                 other_side: seen.other_side,
             },
         );
+        let category = categories::maybe_id(row.category_id, row.category_key.as_deref())?
+            .and_then(|given| categories.counted(given, flow));
+        if row.outside_plan {
+            outside_plan.insert(row.id);
+        }
         txs.push(Tx {
             id: row.id,
             booked_on: row.booked_on,
             amount_minor: row.amount_minor,
             flow,
             plan_item: row.plan_item_id,
+            category,
             on_savings_account: seen.holds_savings,
             taken_from_savings: seen.taken,
             payer: Payer {
@@ -304,6 +321,7 @@ pub(crate) async fn load(
 
     let mut ledger = Ledger::new(today);
     ledger.txs = txs;
+    ledger.categories = categories;
     ledger.plan = plan::load(db, user_id).await?;
     ledger.skips = skips(db, user_id).await?;
     // A salary in another currency can't be found among these transactions.
@@ -323,6 +341,12 @@ pub(crate) async fn load(
     .bind(&currency)
     .fetch_all(&mut *db)
     .await?;
+
+    let mut category_items = ledger.items_by_category();
+    category_items.retain(|tx, _| !outside_plan.contains(tx));
+    for tx in &mut ledger.txs {
+        tx.plan_item = tx.plan_item.or(category_items.get(&tx.id).copied());
+    }
 
     let declined: Vec<String> =
         sqlx::query_scalar("SELECT payer_key FROM declined_payers WHERE user_id = $1")
@@ -353,6 +377,7 @@ pub(crate) async fn load(
         other_currencies,
         declined,
         kept,
+        category_items,
     })
 }
 

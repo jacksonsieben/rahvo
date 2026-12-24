@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use api_types::month as api;
+use api_types::{category::CategoryTotal, month as api};
 use chrono::NaiveDate;
 use rahvo_domain::month::{
     Month,
@@ -71,6 +71,7 @@ fn month(loaded: &Loaded, months: &[Month], index: usize) -> api::Month {
         taken_from_savings: transactions(&this.cascade.taken_from_savings),
         left_invested: left_invested(loaded, &this.period),
         unplanned: transactions(&this.cascade.unplanned),
+        categories: category_totals(loaded, &this.period),
         signals: api::Signals {
             heavier: open
                 .then(|| ledger.heavier(months))
@@ -92,6 +93,22 @@ fn month(loaded: &Loaded, months: &[Month], index: usize) -> api::Month {
                 .count(),
         ),
     }
+}
+
+/// In the order the categories are kept.
+fn category_totals(loaded: &Loaded, period: &Period) -> Vec<CategoryTotal> {
+    let totals = loaded.ledger.category_totals(period);
+    loaded
+        .ledger
+        .categories
+        .ids()
+        .filter_map(|id| {
+            Some(CategoryTotal {
+                category: id.to_string(),
+                total_minor: *totals.get(&id)?,
+            })
+        })
+        .collect()
 }
 
 /// Neither an expense nor a saving yet; the salary itself doesn't count.

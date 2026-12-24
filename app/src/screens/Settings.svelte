@@ -7,12 +7,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { Api, Me } from '../lib/api/client';
+  import { TINT } from '../lib/dm';
   import { LOCALES, locale, setLocale, t, type Locale } from '../lib/i18n/index.svelte';
+  import { navigate } from '../lib/router.svelte';
   import { prefs, setHideAmounts, setTheme, type Theme } from '../lib/prefs.svelte';
+  import { mark } from '../lib/month/cascade';
   import ChangePassword from '../lib/ui/ChangePassword.svelte';
   import Icon from '../lib/ui/Icon.svelte';
   import ProfileCard from '../lib/ui/ProfileCard.svelte';
   import Sheet from '../lib/ui/Sheet.svelte';
+  import Svg from '../lib/ui/Svg.svelte';
 
   let {
     api,
@@ -116,6 +120,24 @@
         /><span></span>
       </span>
     </label>
+  </div>
+</section>
+
+<section>
+  <div class="section-title"><h2>{t('settings.money')}</h2></div>
+  <div class="card card--flush">
+    <ul class="list">
+      <li>
+        <a class="lrow" href="/categories" onclick={(e) => navigate(e, '/categories')}>
+          <span class="lrow__lead"><Svg svg={mark('triangle', TINT.triangle)} /></span>
+          <span class="lrow__body">
+            <span class="lrow__title d-block">{t('categories.title')}</span>
+            <span class="lrow__meta d-block">{t('settings.categories_text')}</span>
+          </span>
+          <Icon name="chevron" class="lrow__chev" />
+        </a>
+      </li>
+    </ul>
   </div>
 </section>
 
