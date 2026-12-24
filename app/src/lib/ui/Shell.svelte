@@ -15,6 +15,7 @@
   import DmText from './DmText.svelte';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
+  import type { StrokeIcon } from './strokes';
 
   let {
     me,
@@ -57,8 +58,9 @@
     return null;
   });
 
-  const PLACES: { id: Place; label: MessageKey; icon: DmIcon }[] = [
+  const PLACES: { id: Place; label: MessageKey; icon: DmIcon | StrokeIcon }[] = [
     { id: 'month', label: 'nav.month', icon: 'month' },
+    { id: 'analytics', label: 'nav.analytics', icon: 'analytics' },
     { id: 'transactions', label: 'nav.transactions', icon: 'txs' },
     { id: 'review', label: 'nav.review', icon: 'review' },
     { id: 'accounts', label: 'nav.accounts', icon: 'accounts' },
@@ -134,6 +136,18 @@
         {#if title.length > 18}<span class="topbar__words" aria-hidden="true">{title}</span>{/if}
       </h1>
       {@render actions?.()}
+      <a
+        class="icon-btn only-phone topbar__review"
+        href="/review"
+        aria-current={place === 'review' ? 'page' : undefined}
+        onclick={(e) => navigate(e, '/review')}
+      >
+        <Icon name="review" />
+        <span class="sr-only">
+          {t('nav.review')}{questions > 0 ? `, ${tn('review.count', questions)}` : ''}
+        </span>
+        {#if questions > 0}<span class="badge" aria-hidden="true">{questions}</span>{/if}
+      </a>
       <button
         class="topbar__account"
         type="button"

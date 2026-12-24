@@ -26,6 +26,11 @@ pub struct Heavier {
     pub day: i64,
 }
 
+/// Enough above the usual to point it out: twice almost nothing is not.
+pub(super) fn clearly_above(minor: i64, usual_minor: i64) -> bool {
+    minor * 100 > usual_minor * HEAVIER_PCT && minor - usual_minor >= HEAVIER_MIN_MINOR
+}
+
 impl Ledger {
     /// Compares the open month with the last closed ones at the same day.
     pub fn heavier(&self, months: &[Month]) -> Option<Heavier> {
@@ -43,9 +48,7 @@ impl Ledger {
         }
         let usual_minor = median(&usual)?;
         let so_far_minor = open.cascade.outside_plan_minor();
-        let clearly = so_far_minor * 100 > usual_minor * HEAVIER_PCT
-            && so_far_minor - usual_minor >= HEAVIER_MIN_MINOR;
-        clearly.then_some(Heavier {
+        clearly_above(so_far_minor, usual_minor).then_some(Heavier {
             so_far_minor,
             usual_minor,
             day,

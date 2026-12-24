@@ -4,6 +4,7 @@
  */
 export const ROUTES = {
   '/': 'month',
+  '/analytics': 'analytics',
   '/transactions': 'transactions',
   '/plan': 'plan',
   '/review': 'review',
@@ -27,6 +28,7 @@ const INVESTMENT = /^\/accounts\/([^/]+)(\/dividends)?$/;
 /** The places that need someone signed in. */
 export const PRIVATE: readonly Place[] = [
   'month',
+  'analytics',
   'transactions',
   'plan',
   'review',

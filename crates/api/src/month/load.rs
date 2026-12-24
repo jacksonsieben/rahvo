@@ -32,10 +32,10 @@ pub(crate) struct Loaded {
     /// The currency of everything in the ledger: the main income's, else the one
     /// most transactions are in.
     pub currency: String,
-    /// How to show each of the ledger's transactions.
+    /// How to show each transaction.
     pub labels: HashMap<Uuid, Label>,
-    /// The days of the transactions in other currencies, which are not in it.
-    pub other_currencies: Vec<NaiveDate>,
+    /// The transactions in other currencies, which are not in it.
+    pub other_currencies: Vec<(String, Tx)>,
     /// The payers the user said are not a salary.
     pub declined: Vec<String>,
     /// What tracked investment accounts were paid and kept, in this currency.
@@ -55,7 +55,12 @@ pub(crate) struct MissingDays {
 
 pub(crate) struct Label {
     pub name: String,
+    /// The account whose money it is, when looking at some accounts only.
+    pub counts_on: Uuid,
     pub account: String,
+    /// Where what was kept is: the account a transfer that counts went to, or the
+    /// one it was taken out of.
+    pub kept_in: Option<String>,
     pub other_side: Option<OtherSide>,
 }
 
@@ -88,12 +93,14 @@ struct TxRow {
     description: String,
     counterparty_name: Option<String>,
     counterparty_iban: Option<String>,
+    account_id: Uuid,
     account: String,
     kind: String,
     flow: Option<String>,
     plan_item_id: Option<Uuid>,
     transfer_into: Option<String>,
     transfer_into_tracked: Option<bool>,
+    transfer_to: Option<String>,
     saves: bool,
     other_account_id: Option<Uuid>,
     other_account: Option<String>,
@@ -224,8 +231,8 @@ pub(crate) async fn load(
     .await?;
     let rows: Vec<TxRow> = sqlx::query_as(
         "SELECT t.id, t.booked_on, t.amount_minor, t.currency, t.description,
-                t.counterparty_name, t.counterparty_iban, a.name AS account, a.kind,
-                f.flow, l.plan_item_id, x.kind AS transfer_into,
+                t.counterparty_name, t.counterparty_iban, t.account_id, a.name AS account,
+                a.kind, f.flow, l.plan_item_id, x.kind AS transfer_into, x.name AS transfer_to,
                 x.tracked AS transfer_into_tracked, o.id AS other_account_id,
                 o.name AS other_account, o.kind AS other_kind, o.tracked AS other_tracked,
                 o.currency AS other_currency, s.other_booked_on,
@@ -294,16 +301,23 @@ pub(crate) async fn load(
     let mut other_currencies = Vec::new();
     for seen in seen {
         let Seen { row, flow, .. } = seen;
-        if row.currency != currency {
-            other_currencies.push(row.booked_on);
-            continue;
-        }
         let name = row.counterparty_name.clone().unwrap_or(row.description);
+        // Money taken out of savings counts where it arrived, and lowers what is
+        // kept where it left.
+        let (account_id, kept_in) = match &seen.other_side {
+            Some(side) if seen.taken && row.amount_minor < 0 => {
+                (side.account_id, Some(row.account.clone()))
+            }
+            Some(side) if seen.taken => (row.account_id, Some(side.account.clone())),
+            _ => (row.account_id, row.transfer_to),
+        };
         labels.insert(
             row.id,
             Label {
                 name,
+                counts_on: account_id,
                 account: row.account,
+                kept_in,
                 other_side: seen.other_side,
             },
         );
@@ -312,7 +326,7 @@ pub(crate) async fn load(
         if row.outside_plan {
             outside_plan.insert(row.id);
         }
-        txs.push(Tx {
+        let tx = Tx {
             id: row.id,
             booked_on: row.booked_on,
             amount_minor: row.amount_minor,
@@ -325,7 +339,12 @@ pub(crate) async fn load(
                 name: row.counterparty_name,
                 iban: row.counterparty_iban,
             },
-        });
+        };
+        if row.currency == currency {
+            txs.push(tx);
+        } else {
+            other_currencies.push((row.currency, tx));
+        }
     }
 
     let mut ledger = Ledger::new(today);

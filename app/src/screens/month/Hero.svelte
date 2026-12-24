@@ -7,7 +7,7 @@
   import { monthName, shortDay } from '../../lib/dates';
   import { t, tn } from '../../lib/i18n/index.svelte';
   import { amount, ending, expectedRange, lineLabel } from '../../lib/month/text';
-  import HeroFigure from '../../lib/ui/HeroFigure.svelte';
+  import DotFigure from '../../lib/ui/DotFigure.svelte';
 
   let { month, currency, onOpen }: { month: Month; currency: string; onOpen: () => void } =
     $props();
@@ -54,7 +54,7 @@
   <button type="button" class="mo-hero__btn" onclick={onOpen}>
     <span class="overline" id="free-now">{lineLabel('free_now', month)}</span>
     <span class="mo-hero__fig">
-      <HeroFigure minor={free} {currency} />
+      <DotFigure minor={free} {currency} height={44} />
     </span>
   </button>
   <ul class="mo-hero__facts">

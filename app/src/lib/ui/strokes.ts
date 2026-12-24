@@ -1,5 +1,6 @@
 /** Line icons (24×24, 1.75 stroke), for what the dot matrix has no icon for. */
 const PATHS = {
+  analytics: '<path d="M5 20V12M10 20V6M15 20v-9M20 20V9"/>',
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
   back: '<path d="m15 6-6 6 6 6"/>',
   forward: '<path d="m9 6 6 6-6 6"/>',

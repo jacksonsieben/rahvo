@@ -22,7 +22,7 @@
   import { failureText, keyEnded, moment, warning } from '../lib/trading212';
   import Amount from '../lib/ui/Amount.svelte';
   import ErrorBanner from '../lib/ui/ErrorBanner.svelte';
-  import HeroFigure from '../lib/ui/HeroFigure.svelte';
+  import DotFigure from '../lib/ui/DotFigure.svelte';
   import Icon from '../lib/ui/Icon.svelte';
   import Sheet from '../lib/ui/Sheet.svelte';
   import Svg from '../lib/ui/Svg.svelte';
@@ -235,7 +235,9 @@
                 time: moment(worth.read_at, now),
               })}
             </h2>
-            <span class="mo-hero__fig"><HeroFigure minor={worth.total_minor} {currency} /></span>
+            <span class="mo-hero__fig">
+              <DotFigure minor={worth.total_minor} {currency} height={44} />
+            </span>
           </div>
           <ul class="mo-hero__facts">
             <li><b>{amount(worth.cash_minor, currency)}</b> {t('invest.cash')}</li>
