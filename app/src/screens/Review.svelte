@@ -1,25 +1,29 @@
 <!--
-  What Rahvo isn't sure about, one question at a time; under it, the rules the
-  answers made and what was said to be no transfer.
+  What Rahvo isn't sure about, one question at a time; under it, what has no
+  category, the rules the answers made and what was said to be no transfer.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import type { Api, ReviewQuestion } from '../lib/api/client';
+  import type { Api, CategoryQuestion, ReviewQuestion } from '../lib/api/client';
+  import { groupTitle } from '../lib/category-rules';
   import { capital, shortDay } from '../lib/dates';
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
   import { t, tn } from '../lib/i18n/index.svelte';
   import { mark } from '../lib/month/cascade';
   import { rejectedText, ruleText, shortIban, sideAmount } from '../lib/review';
+  import { amount } from '../lib/month/text';
   import EmptyState from '../lib/ui/EmptyState.svelte';
   import ErrorBanner from '../lib/ui/ErrorBanner.svelte';
+  import Icon from '../lib/ui/Icon.svelte';
   import Svg from '../lib/ui/Svg.svelte';
+  import Chip from './categories/Chip.svelte';
   import Failed from './entry/Failed.svelte';
   import Panel from './entry/Panel.svelte';
   import Question from './review/Question.svelte';
 
   let { api, desk, onRetry }: { api: Api; desk: Desk; onRetry: () => void } = $props();
 
-  const MODES: Mode[] = ['edit-rule'];
+  const MODES: Mode[] = ['edit-rule', 'category-group'];
 
   const questions = $derived(desk.questions ?? []);
   const error = $derived(desk.reviewError ?? desk.error);
@@ -67,6 +71,20 @@
       meta: `${t(what)} · ${shortDay(debit.booked_on)}`,
       amount: sideAmount(debit),
     };
+  }
+
+  /** "−€10.50 in all · last 16 Dec" */
+  function aboutGroup({ transactions }: CategoryQuestion): string {
+    const [newest] = transactions;
+    if (!newest) return '';
+    // Of one payee, but maybe not of one currency.
+    const totals: Record<string, number> = {};
+    for (const { currency, amount_minor } of transactions)
+      totals[currency] = (totals[currency] ?? 0) + amount_minor;
+    const figures = Object.entries(totals).map(([currency, total]) =>
+      amount(total, currency, { sign: true }),
+    );
+    return t('groups.meta', { amount: figures.join(' + '), day: shortDay(newest.booked_on) });
   }
 
   async function focusCard() {
@@ -131,6 +149,43 @@
                     </button>
                   </li>
                 {/if}
+              {/each}
+            </ul>
+          </div>
+        </section>
+      {/if}
+
+      {#if desk.groups.length > 0}
+        <section>
+          <div class="section-title">
+            <h2>{t('groups.title')}</h2>
+            <span class="badge" aria-hidden="true">{desk.groups.length}</span>
+            <span class="sr-only">{tn('groups.count', desk.groups.length)}</span>
+          </div>
+          <p class="small muted rv-note">{t('groups.note')}</p>
+          <div class="card card--flush">
+            <ul class="list">
+              {#each desk.groups as group (group.transactions[0]?.id)}
+                {@const id = group.transactions[0]?.id ?? ''}
+                {@const maybe = desk.categoryOf(group.suggestion?.category ?? null)}
+                <li>
+                  <button
+                    type="button"
+                    class="lrow en-row rv-row"
+                    data-row={id}
+                    aria-current={desk.id === id ? 'true' : undefined}
+                    onclick={() => desk.show('category-group', id)}
+                  >
+                    <span class="lrow__body">
+                      <span class="lrow__title d-block">
+                        {groupTitle(group)}
+                        {#if maybe}<Chip category={maybe} ask />{/if}
+                      </span>
+                      <span class="lrow__meta d-block">{aboutGroup(group)}</span>
+                    </span>
+                    <Icon name="chevron" class="lrow__chev" />
+                  </button>
+                </li>
               {/each}
             </ul>
           </div>

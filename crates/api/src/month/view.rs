@@ -19,7 +19,7 @@ use crate::{ApiError, plan::kind_to_api, record::api_kind};
 
 /// The period holding `wanted`, or the open one, which says what is owed on the
 /// `cards`.
-pub(super) fn view(
+pub(crate) fn view(
     loaded: &Loaded,
     cards: Vec<CardSignal>,
     wanted: Option<NaiveDate>,
@@ -246,6 +246,7 @@ pub(crate) fn transaction(loaded: &Loaded, tx: &Tx, main_income: bool) -> api::M
         name: label.map(|label| label.name.clone()).unwrap_or_default(),
         account: label.map(|label| label.account.clone()).unwrap_or_default(),
         main_income,
+        category: tx.category.map(|id| id.to_string()),
         other_side: label
             .and_then(|label| label.other_side.clone())
             .map(|side| api::OtherSide {

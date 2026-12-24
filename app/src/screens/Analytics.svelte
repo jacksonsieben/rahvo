@@ -331,7 +331,7 @@
       </Panel>
     {/if}
   {/key}
-  <EntryPanel {api} {desk} modes={['pick-category']} modal />
+  <EntryPanel {api} {desk} modes={['pick-category', 'offer-category']} modal />
 {:else if data.view}
   <section class="card lattice">
     <EmptyState art="list" title={t('analytics.empty')} text={t('analytics.empty_text')}>

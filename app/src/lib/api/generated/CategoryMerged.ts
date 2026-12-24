@@ -3,4 +3,4 @@
 /**
  * Answer of `POST /api/categories/{id}/merge`: what moved.
  */
-export type CategoryMerged = { transactions: number, plan_items: number, };
+export type CategoryMerged = { transactions: number, rules: number, plan_items: number, };

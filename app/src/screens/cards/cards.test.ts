@@ -133,6 +133,8 @@ function tx(id: string, amount_minor: number, rest: Partial<Transaction> = {}): 
     category_item_id: null,
     category: null,
     idle_category: null,
+    category_rule_id: null,
+    suggestion: null,
     transfer: null,
     ...rest,
   };

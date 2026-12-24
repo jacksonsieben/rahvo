@@ -14,6 +14,8 @@ export const ROUTES = {
   '/card': 'card',
   '/settings': 'settings',
   '/categories': 'categories',
+  '/category-rules': 'category-rules',
+  '/unplanned': 'unplanned',
   '/account': 'account',
   '/sign-in': 'sign-in',
   '/setup': 'setup',
@@ -41,6 +43,8 @@ export const PRIVATE: readonly Place[] = [
   'dividends',
   'settings',
   'categories',
+  'category-rules',
+  'unplanned',
   'account',
 ];
 

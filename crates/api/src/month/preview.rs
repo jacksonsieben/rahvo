@@ -12,7 +12,7 @@ use super::{Today, load::load, view};
 use crate::{
     ApiError, AppState,
     auth::CurrentUser,
-    cards, categories,
+    cards, categorise,
     json::{JsonBody, QueryParams},
     plan, record, review, transfers,
 };
@@ -51,7 +51,7 @@ pub(super) async fn preview(
             record::link_to(&mut db, user.id, id, plan_item_id, outside_plan).await?;
         }
         api::Change::SetCategory { id, category } => {
-            categories::categorise(&mut db, user.id, id, category.as_deref()).await?;
+            categorise::choose(&mut db, user.id, &[id], category.as_deref(), None).await?;
         }
         api::Change::SkipPlanItem { id, day } => {
             plan::skip_in(&mut db, user.id, id, today, day).await?;

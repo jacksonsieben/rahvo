@@ -21,8 +21,12 @@
   import TransferUndo from './TransferUndo.svelte';
   import CategoryForm from '../categories/Form.svelte';
   import CategoryMerge from '../categories/Merge.svelte';
+  import CategoryOffer from '../categories/OfferForm.svelte';
   import CategoryPicker from '../categories/Picker.svelte';
   import CategoryRemove from '../categories/Remove.svelte';
+  import CategoryRuleForm from '../categories/RuleForm.svelte';
+  import PickForSeveral from '../categories/PickForSeveral.svelte';
+  import GroupForm from '../review/GroupForm.svelte';
   import CardForm from '../cards/CardForm.svelte';
   import RuleForm from '../review/RuleForm.svelte';
 
@@ -76,6 +80,14 @@
     <TransactionDetail {api} {desk} tx={desk.transaction} />
   {:else if mode === 'pick-category' && desk.transaction}
     <CategoryPicker {desk} tx={desk.transaction} />
+  {:else if mode === 'offer-category' && desk.transaction}
+    <CategoryOffer {api} {desk} tx={desk.transaction} />
+  {:else if mode === 'pick-for-several'}
+    <PickForSeveral {desk} />
+  {:else if mode === 'category-group' && desk.openGroup}
+    <GroupForm {api} {desk} group={desk.openGroup} />
+  {:else if mode === 'edit-category-rule' && desk.openCategoryRule}
+    <CategoryRuleForm {api} {desk} rule={desk.openCategoryRule} />
   {:else if mode === 'delete-tx' && desk.transaction}
     <TransactionDelete {api} {desk} tx={desk.transaction} />
   {:else if mode === 'ignore-tx' && desk.transaction}

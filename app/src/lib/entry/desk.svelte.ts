@@ -3,7 +3,12 @@ import {
   ApiError,
   type Account,
   type Api,
+  type Categorised,
   type Category,
+  type CategoryKind,
+  type CategoryQuestion,
+  type CategoryRule,
+  type CategoryRuleChange,
   type Change,
   type ChildrenGo,
   type Flow,
@@ -25,9 +30,21 @@ import {
   categoryDraft,
   coveredElsewhere,
   emptyCategory,
+  kindFor,
   type CategoryDraft,
 } from '../categories';
-import { locale, t } from '../i18n/index.svelte';
+import {
+  categoryRuleBody,
+  categoryRuleDraft,
+  checkCategoryRule,
+  emptyCategoryRule,
+  emptyOffer,
+  offeredRule,
+  saysEnough,
+  type CategoryRuleDraft,
+  type Offer,
+} from '../category-rules';
+import { locale, t, tn } from '../i18n/index.svelte';
 import { parseMoney } from '../money';
 import type { MonthData } from '../month/data.svelte';
 import { amount } from '../month/text';
@@ -64,6 +81,10 @@ export type Mode =
   | 'edit-tx'
   | 'tx'
   | 'pick-category'
+  | 'offer-category'
+  | 'pick-for-several'
+  | 'category-group'
+  | 'edit-category-rule'
   | 'delete-tx'
   | 'ignore-tx'
   | 'refund-tx'
@@ -101,6 +122,12 @@ export class Desk {
   filter = $state('all');
   /** The transactions of the category filtered by; null until they are known. */
   inCategory = $state.raw<Transaction[] | null>(null);
+  /** The rules about categories, in the order they apply. */
+  categoryRules = $state.raw<CategoryRule[]>([]);
+  /** What has no category, by payee. */
+  groups = $state.raw<CategoryQuestion[]>([]);
+  /** The transactions ticked to be categorised at once; null when not selecting. */
+  picked = $state.raw<string[] | null>(null);
   loaded = $state(false);
   error = $state<unknown>(null);
 
@@ -120,6 +147,9 @@ export class Desk {
   category = $state<CategoryDraft>(emptyCategory());
   merge = $state<{ into: string; children: ChildrenGo }>({ into: '', children: 'top_level' });
   rule = $state<RuleDraft>(emptyRule());
+  /** The category chosen for one or a group, and the rule that goes with it. */
+  offer = $state<Offer>(emptyOffer());
+  categoryRule = $state<CategoryRuleDraft>(emptyCategoryRule());
   errors = $state.raw<Errors>({});
   /** Why the last request failed, with what was typed still there. */
   failed = $state('');
@@ -213,6 +243,18 @@ export class Desk {
   get openRule(): Rule | undefined {
     return this.rules.find(({ id }) => id === this.id);
   }
+  /** The group of transactions the panel asks about: known by its newest one. */
+  get openGroup(): CategoryQuestion | undefined {
+    return this.groups.find(({ transactions }) => transactions[0]?.id === this.id);
+  }
+  get openCategoryRule(): CategoryRule | undefined {
+    return this.categoryRules.find(({ id }) => id === this.id);
+  }
+  /** The kinds of money ticked: more than one can't take the same category. */
+  get pickedKinds(): CategoryKind[] {
+    const kinds = this.listed.filter(({ id }) => this.picked?.includes(id)).map(kindFor);
+    return (['expense', 'income'] as const).filter((kind) => kinds.includes(kind));
+  }
   /** The open plan item as the month counts it. */
   get monthItem(): MonthItem | undefined {
     return this.itemInMonth(this.id);
@@ -239,18 +281,30 @@ export class Desk {
     const api = this.api();
     const { filter } = this;
     try {
-      const [accounts, transactions, items, categories, uncategorised, inCategory] =
-        await Promise.all([
-          api.accounts(),
-          api.transactions(),
-          api.planItems(),
-          api.categories(locale(), this.today()),
-          api.transactionsIn('none'),
-          filter === 'all' || filter === 'none' ? null : api.transactionsIn(filter),
-        ]);
+      const [
+        accounts,
+        transactions,
+        items,
+        categories,
+        uncategorised,
+        categoryRules,
+        groups,
+        inCategory,
+      ] = await Promise.all([
+        api.accounts(),
+        api.transactions(),
+        api.planItems(),
+        api.categories(locale(), this.today()),
+        api.transactionsIn('none'),
+        api.categoryRules(this.today()),
+        api.categoryQuestions(),
+        filter === 'all' || filter === 'none' ? null : api.transactionsIn(filter),
+      ]);
       if (asked !== this.#asked) return;
       this.categories = categories;
       this.uncategorised = uncategorised;
+      this.categoryRules = categoryRules;
+      this.groups = groups;
       if (filter === this.filter) this.inCategory = inCategory;
       this.accounts = accounts;
       this.transactions = transactions;
@@ -266,6 +320,8 @@ export class Desk {
   async showOnly(filter: string): Promise<void> {
     this.filter = filter;
     this.inCategory = null;
+    // What is ticked is on the list it was ticked in.
+    if (this.picked) this.picked = [];
     if (filter === 'all' || filter === 'none') return;
     try {
       const found = await this.api().transactionsIn(filter);
@@ -308,6 +364,9 @@ export class Desk {
     this.items = [];
     this.categories = [];
     this.uncategorised = [];
+    this.categoryRules = [];
+    this.groups = [];
+    this.picked = null;
     this.filter = 'all';
     this.inCategory = null;
     this.loaded = false;
@@ -337,6 +396,11 @@ export class Desk {
         return JSON.stringify(this.card);
       case 'edit-rule':
         return JSON.stringify(this.rule);
+      case 'edit-category-rule':
+        return JSON.stringify(this.categoryRule);
+      case 'offer-category':
+      case 'category-group':
+        return JSON.stringify(this.offer);
       case 'new-category':
       case 'edit-category':
         return JSON.stringify(this.category);
@@ -374,6 +438,15 @@ export class Desk {
       this.item = { ...this.item, when: paid || later ? 'next' : 'now' };
     } else if (mode === 'edit-rule' && this.openRule) {
       this.rule = ruleDraft(this.openRule);
+    } else if (mode === 'category-group' && this.openGroup) {
+      const { transactions, suggestion, rules } = this.openGroup;
+      this.offer = {
+        ...emptyOffer(transactions.map((one) => one.id)),
+        category: suggestion?.category ?? '',
+        options: rules,
+      };
+    } else if (mode === 'edit-category-rule' && this.openCategoryRule) {
+      this.categoryRule = categoryRuleDraft(this.openCategoryRule, this.currency);
     } else if (mode === 'new-account') {
       this.account = emptyAccount(this.currency);
     } else if (mode === 'new-card') {
@@ -389,7 +462,8 @@ export class Desk {
       this.merge = { into: '', children: 'top_level' };
     }
     this.#enter(mode, /^(new|edit)-/.test(mode) && before !== id ? 'field' : 'panel');
-    if (mode === 'edit-tx' || mode === 'pick-category') this.focus = { on: 'field' };
+    if (mode === 'edit-tx' || mode === 'pick-category' || mode === 'pick-for-several')
+      this.focus = { on: 'field' };
   }
 
   /** A new transaction starts in this account, with what is known of it. */
@@ -453,6 +527,24 @@ export class Desk {
     this.mode = null;
     this.leaving = false;
     this.toast = null;
+    this.picked = null;
+  }
+
+  /* -------------------------------------------------- several at once */
+
+  /** Starts ticking transactions, or stops. */
+  select(on: boolean): void {
+    if (!this.mayLeave()) return;
+    if (this.mode !== null) this.shut();
+    this.toast = null;
+    this.picked = on ? [] : null;
+  }
+
+  tick(id: string): void {
+    if (!this.picked) return;
+    this.picked = this.picked.includes(id)
+      ? this.picked.filter((one) => one !== id)
+      : [...this.picked, id];
   }
 
   /* ------------------------------------------------ what it would change */
@@ -554,8 +646,9 @@ export class Desk {
       }
       // Signed out: asking for the month again leads to the sign-in.
       if (error instanceof ApiError && error.status === 401) await this.#refresh();
-      // Answered on another device: the queue has other questions by now.
-      if (error instanceof ApiError && error.code === 'question_gone') await this.#refresh();
+      // Changed on another device: there are other questions or rules by now.
+      const stale = error instanceof ApiError && STALE.includes(error.code ?? '');
+      if (stale) await this.#refresh();
       return null;
     } finally {
       this.busy = false;
@@ -696,20 +789,160 @@ export class Desk {
     this.focus = { on: 'panel' };
   }
 
-  /** Gives the open transaction a category, or takes away the one it has. */
+  /**
+   * Gives the open transaction a category in one tap, or takes away the one
+   * the person chose. No rule is offered: see `offerCategory`.
+   */
   async setCategory(category: string | null): Promise<void> {
     const old = this.transaction;
     if (!old) return;
     const { id } = old;
-    if (!(await this.#run((api) => api.setCategory(id, category)))) return;
+    const saved = await this.#run((api) => api.setCategory(id, category));
+    if (!saved) return;
     const name = this.categoryOf(category)?.name;
-    // One that was only kept aside isn't one it could be given now.
     this.#say(
-      name ? t('category.said', { name }) : t('category.said_none'),
-      (api) => api.setCategory(id, old.category),
+      name ? t('category.said_kept', { name }) : t('category.said_none'),
+      (api) => api.undoCategorised(saved.done),
       false,
     );
     this.#enter('tx', 'panel');
+  }
+
+  /**
+   * A category picked for the open transaction: saved with the rule for the
+   * next ones like it, which can be left out. With nothing to know them by, it
+   * is saved at once.
+   */
+  async offerCategory(category: string): Promise<void> {
+    const { id } = this;
+    if (!id || this.busy) return;
+    this.busy = true;
+    this.failed = '';
+    let options;
+    try {
+      options = await this.api().ruleOffers(id);
+    } catch (error) {
+      this.failed = errorText(error);
+      return;
+    } finally {
+      this.busy = false;
+    }
+    // The panel was closed, or is about something else by now.
+    if (this.id !== id || this.mode !== 'pick-category') return;
+    this.offer = { ...emptyOffer([id]), category, options };
+    if (options.length === 0) await this.saveOffer();
+    else this.#enter('offer-category', 'panel');
+  }
+
+  /** "Pick another": nothing of the offer was saved. */
+  pickAgain(): void {
+    if (!this.busy) this.#enter('pick-category', 'field');
+  }
+
+  /** What the offer would do, to preview; null while there is no rule in it. */
+  get offerChange(): CategoryRuleChange | null {
+    const { ids, category } = this.offer;
+    const rule = offeredRule(this.offer);
+    if (!category || !rule || !saysEnough(rule)) return null;
+    return { change: 'categorise', transaction_ids: ids, category, rule };
+  }
+
+  /** Saves the category of the open transaction or group, and the rule if it is kept. */
+  async saveOffer(): Promise<void> {
+    const { ids, category } = this.offer;
+    const [first] = ids;
+    if (!first || !category) return;
+    const rule = offeredRule(this.offer);
+    const enough = rule === null || saysEnough(rule);
+    if (!this.#valid(enough ? {} : { text: t('offer.too_short') })) return;
+    const group = this.mode === 'category-group';
+    const saved = await this.#run((api) =>
+      group ? api.categorise(ids, category, rule) : api.setCategory(first, category, rule),
+    );
+    if (!saved) return;
+    const name = this.categoryOf(category)?.name ?? '';
+    const said = group ? tn('groups.said', ids.length, { name }) : t('category.said', { name });
+    this.#sayCategorised(said, saved.done);
+    if (group) this.shut();
+    else this.#enter('tx', 'panel');
+  }
+
+  /** One category for all that is ticked, or none. */
+  async categorisePicked(category: string | null): Promise<void> {
+    const ids = this.picked ?? [];
+    if (ids.length === 0) return;
+    const saved = await this.#run((api) => api.categorise(ids, category));
+    if (!saved) return;
+    const name = this.categoryOf(category)?.name;
+    this.#sayCategorised(
+      name ? tn('category.bulk_said', ids.length, { name }) : tn('category.bulk_none', ids.length),
+      saved.done,
+    );
+    this.picked = null;
+    this.shut();
+  }
+
+  #sayCategorised(said: string, done: Categorised): void {
+    const { rule, others } = done;
+    const kept = others > 0 ? tn('category.said_rule', others) : t('category.said_rule_kept');
+    this.#say(rule ? `${said} ${kept}` : said, (api) => api.undoCategorised(done), false);
+  }
+
+  /** What the open rule form would do, to preview; null while there is nothing to try. */
+  get categoryRuleChange(): CategoryRuleChange | null {
+    const old = this.openCategoryRule;
+    if (!old || this.mode !== 'edit-category-rule') return null;
+    if (Object.keys(checkCategoryRule(this.categoryRule)).length > 0) return null;
+    const rule = categoryRuleBody(this.categoryRule);
+    const before = categoryRuleBody(categoryRuleDraft(old, this.currency));
+    if (JSON.stringify(rule) === JSON.stringify(before)) return null;
+    return { change: 'change', id: old.id, rule, keep_rest: this.categoryRule.keepRest };
+  }
+
+  async saveCategoryRule(): Promise<void> {
+    const old = this.openCategoryRule;
+    if (!old || !this.#valid(checkCategoryRule(this.categoryRule))) return;
+    const change = this.categoryRuleChange;
+    if (change?.change !== 'change') {
+      this.shut();
+      return;
+    }
+    const { id, when, category } = old;
+    const saved = await this.#run((api) =>
+      api.changeCategoryRule(id, change.rule, change.keep_rest),
+    );
+    if (!saved) return;
+    const rest = saved.done.rest_id;
+    this.#say(t('crules.saved'), async (api) => {
+      // The one kept below says what this one said: it goes first.
+      if (rest) await api.deleteCategoryRule(rest);
+      await api.changeCategoryRule(id, { when, category });
+    });
+    this.shut();
+  }
+
+  async deleteCategoryRule(): Promise<void> {
+    const old = this.openCategoryRule;
+    if (!old) return;
+    const { id, when, category } = old;
+    const at = this.categoryRules.indexOf(old);
+    if (!(await this.#run((api) => api.deleteCategoryRule(id)))) return;
+    this.#say(t('crules.deleted'), (api) => api.addCategoryRule({ when, category }, at));
+    this.shut();
+  }
+
+  /** Moves a rule one place up (-1) or down (1). */
+  async moveCategoryRule(id: string, by: -1 | 1): Promise<void> {
+    if (!this.mayLeave()) return;
+    const before = this.categoryRules.map((rule) => rule.id);
+    const at = before.indexOf(id);
+    const other = before[at + by];
+    if (at < 0 || other === undefined) return;
+    const after = [...before];
+    after[at] = other;
+    after[at + by] = id;
+    if (!(await this.#run((api) => api.orderCategoryRules(after)))) return;
+    this.#say(t('crules.ordered'), (api) => api.orderCategoryRules(before));
   }
 
   /**
@@ -975,6 +1208,9 @@ function emptyTransaction(date: string, account: string): TransactionDraft {
 function emptyItem(): ItemDraft {
   return { kind: 'fixed', name: '', amount: '', due: '', when: 'now', categories: [] };
 }
+
+/** Refused because what is on screen changed meanwhile. */
+const STALE = ['question_gone', 'rules_changed'];
 
 /** The currencies an account kept by hand can be in. */
 export const CURRENCIES = ['EUR', 'BRL', 'USD'] as const;

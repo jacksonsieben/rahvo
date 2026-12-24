@@ -20,6 +20,7 @@ const category = (id: string, rest: Partial<Category> = {}): Category => ({
   archived_at: null,
   merged_into: null,
   transactions: 0,
+  rules: 0,
   in_use: true,
   plan_item_id: null,
   ...rest,

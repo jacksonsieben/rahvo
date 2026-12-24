@@ -263,7 +263,8 @@ pub(crate) async fn load(
          LEFT JOIN transactions ot
              ON ot.id = s.other_transaction_id AND ot.user_id = s.user_id
          LEFT JOIN transaction_categories c
-             ON c.transaction_id = t.id AND c.user_id = t.user_id AND c.source <> 'suggestion'
+             ON c.transaction_id = t.id AND c.user_id = t.user_id
+                 AND (c.source <> 'suggestion' OR c.accepted)
          WHERE t.user_id = $1 AND t.voided_at IS NULL AND a.tracked AND d.counts_on <= $2
          ORDER BY d.counts_on, t.id",
     )
