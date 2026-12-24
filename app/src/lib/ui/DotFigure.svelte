@@ -1,4 +1,4 @@
-<!-- An amount drawn in the matrix: the one figure a screen is about. -->
+<!-- An amount in the dot matrix, its units larger than the rest. -->
 <script lang="ts">
   import { text as draw } from '../dm';
   import { t } from '../i18n/index.svelte';
@@ -10,12 +10,12 @@
   let {
     minor,
     currency,
-    height = 44,
+    height,
   }: {
     minor: number;
     currency: string;
-    /** Of the units, in pixels; the rest is half as tall. */
-    height?: number;
+    /** Of the units, in pixels. */
+    height: number;
   } = $props();
 
   const parts = $derived(moneyParts(minor, currency));

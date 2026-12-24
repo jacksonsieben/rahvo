@@ -173,6 +173,17 @@ async fn a_card_kept_by_hand_counts_its_purchases_and_not_its_payment(pool: PgPo
     assert_eq!(after["cascade"], same);
     assert_eq!(alex.account(&gold).await["balance_minor"], -10_000);
 
+    // Where the money went says the same as the month, of the card alone too.
+    for path in [
+        "/api/analytics/spending?today=2026-12-18".to_owned(),
+        format!("/api/analytics/spending?today=2026-12-18&account={gold}"),
+    ] {
+        let found = alex.get(&path).await["spending"].clone();
+        assert_eq!(found["spent_minor"], 10_000, "{path}");
+        assert_eq!(found["came_in_minor"], 0, "{path}");
+        assert_eq!(found["kept_minor"], 0, "{path}");
+    }
+
     let card = alex.card(&gold, "2026-12-18").await;
     let shown = &card["shown"];
     assert_eq!(shown["statement"]["status"], "open");

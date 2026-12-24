@@ -187,7 +187,8 @@ describe('the review queue', () => {
       questions: [pair([choice('a', 'b')]), NOT_ARRIVED],
     });
     await asked('Is this a transfer from Everyday to Wallet?');
-    expect(screen.getByRole('link', { name: /^Review.*2 questions/ })).toBeInTheDocument();
+    // In the navigation and, on a phone, in the top bar: the styles show one.
+    expect(screen.getAllByRole('link', { name: /^Review.*2 questions/ })).toHaveLength(2);
     expect(screen.getByText(/1 day apart · says it is a transfer · 70% sure/)).toBeInTheDocument();
     expect(screen.getByRole('checkbox')).toBeChecked();
 
@@ -225,7 +226,7 @@ describe('the review queue', () => {
       pairs: [{ debit_transaction_id: 'a', credit_transaction_id: 'b' }],
       rule: null,
     });
-    expect(screen.getByRole('link', { name: 'Review' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Review' })).toHaveLength(2);
   });
 
   it('several that fit: one is picked, or none', async () => {

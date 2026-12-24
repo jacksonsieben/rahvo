@@ -374,9 +374,9 @@ BEGIN
 END;
 $$;
 
--- Alex's categories. Groceries and Eating out are linked to their envelopes only
--- through their category, which leaves the month as it is; the other items say
--- what they cover too. Rahvo's list, with four of Alex's own:
+-- Alex's categories, which Olive and Leo have too. Groceries and Eating out are
+-- linked to their envelopes only through their category, which leaves the month
+-- as it is; the other items say what they cover too. Rahvo's list, with four of Alex's own:
 --
 --   Gym      inside Health, in use
 --   Pets     never used, so it can be deleted
@@ -605,6 +605,7 @@ BEGIN
     PERFORM pg_temp.fake_spending(olive, start + 6, 3800, 4, 'Transport', 'City Transport');
     PERFORM pg_temp.fake_spending(olive, start + 9, 6200, 4, 'Personal', 'Example Shop');
     PERFORM pg_temp.fake_tx(olive, start + 22, -18000, 'Garage');
+    PERFORM pg_temp.fake_categories(olive);
 
     -- Long enough for any month's next payday to be late. The missing bill has no
     -- due day in the plan.
@@ -617,6 +618,7 @@ BEGIN
     PERFORM pg_temp.fake_spending(leo, start + 6, 4100, 4, 'Transport', 'City Transport');
     PERFORM pg_temp.fake_spending(leo, start + 9, 7400, 3, 'Personal', 'Example Shop');
     PERFORM pg_temp.fake_tx(leo, start + 32, -3100, 'Taxi');
+    PERFORM pg_temp.fake_categories(leo);
 
     -- No confirmed salary, so its months are the calendar's.
     start := date_trunc('month', current_date)::date;
@@ -631,6 +633,13 @@ BEGIN
     PERFORM pg_temp.fake_main_income(cleo, start);
 
     PERFORM pg_temp.fake_transfers(tess);
+    -- Spent in reais: no total in euros has it.
+    INSERT INTO transactions
+        (user_id, account_id, currency, source, provider_tx_id, booked_on, amount_minor,
+         description, counterparty_name)
+    SELECT tess, id, currency, 'import', 'preview-reais', current_date - 1, -8500,
+           'Bakery', 'Example Bakery'
+    FROM accounts WHERE user_id = tess AND name = 'Wallet BRL';
     PERFORM pg_temp.fake_main_income(tess, current_date - 21);
 
     PERFORM pg_temp.fake_cards(

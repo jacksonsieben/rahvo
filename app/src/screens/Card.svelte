@@ -27,7 +27,7 @@
   import { go, query } from '../lib/router.svelte';
   import ErrorBanner from '../lib/ui/ErrorBanner.svelte';
   import Icon from '../lib/ui/Icon.svelte';
-  import MoneyFigure from '../lib/ui/MoneyFigure.svelte';
+  import DotFigure from '../lib/ui/DotFigure.svelte';
   import Sheet from '../lib/ui/Sheet.svelte';
   import Svg from '../lib/ui/Svg.svelte';
   import ClosingForm from './cards/ClosingForm.svelte';
@@ -238,7 +238,7 @@
         {#if owed === null}
           <p class="cd-none">{t('cards.no_balance')}</p>
         {:else}
-          <p class="cd-owed"><MoneyFigure minor={Math.abs(owed)} {currency} height={40} /></p>
+          <p class="cd-owed"><DotFigure minor={Math.abs(owed)} {currency} height={40} /></p>
           {#if limit}<Svg svg={limitCells(owed, limit)} />{/if}
         {/if}
         <ul class="cd-facts">

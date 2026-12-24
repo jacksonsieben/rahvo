@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { AnalyticsData, type Opened } from './lib/analytics.svelte';
   import { Api, ApiError, apiBaseUrl, type Me, type SetupStatus } from './lib/api/client';
   import { Connections } from './lib/connections.svelte';
   import { capital, isoDay, monthName } from './lib/dates';
@@ -24,6 +25,7 @@
   import Accounts from './screens/Accounts.svelte';
   import Card from './screens/Card.svelte';
   import Categories from './screens/Categories.svelte';
+  import Analytics from './screens/Analytics.svelte';
   import AddButton from './screens/entry/AddButton.svelte';
   import Toast from './screens/entry/Toast.svelte';
   import Month from './screens/Month.svelte';
@@ -169,11 +171,13 @@
   }
 
   const month = new MonthData();
+  const analytics = new AnalyticsData();
   const banks = new Connections();
 
   /** What belongs to the person signed in: someone else may be next. */
   function forget() {
     month.clear();
+    analytics.clear();
     desk.clear();
     banks.clear();
   }
@@ -199,6 +203,7 @@
 
   /** The places that show or change what is written by hand. */
   const BY_HAND: readonly (Place | null)[] = [
+    'analytics',
     'transactions',
     'plan',
     'review',
@@ -214,6 +219,7 @@
     // The accounts screen loads them itself: it waits for them.
     if (place === 'month' || place === 'card') void banks.load(api);
     if (byHand) void desk.load();
+    if (place === 'analytics') void analytics.load(api, day);
     // Its count is in the navigation, wherever one is.
     void desk.loadReview();
   }
@@ -236,12 +242,26 @@
     if (current() !== 'transactions') seeOnly = null;
   }
 
+  /** What the analytics open with, once they are on screen. */
+  let openFirst = $state.raw<Opened | null>(null);
+
+  /** The analytics of the month on screen. */
+  function analyse(opened: Opened | null) {
+    const now = month.view?.month;
+    analytics.clear();
+    analytics.from = now?.next ? now.period.start : null;
+    openFirst = opened;
+    go('/analytics');
+  }
+
   // Coming to a place shows it as it is now, without what was open in the last one.
   $effect(() => {
     if (!me || !place) return;
     untrack(() => {
       desk.close();
-      desk.filter = seeOnly ?? 'all';
+      // The analytics give a category to what has none.
+      desk.filter = seeOnly ?? (place === 'analytics' ? 'none' : 'all');
+      if (place !== 'analytics') openFirst = null;
       seeOnly = null;
       load();
       if (writeIn) {
@@ -306,6 +326,7 @@
 
   const TITLES: Record<Place, MessageKey> = {
     month: 'nav.month',
+    analytics: 'nav.analytics',
     transactions: 'nav.transactions',
     plan: 'nav.plan',
     review: 'nav.review',
@@ -406,7 +427,10 @@
         today={day}
         questions={desk.questions?.length ?? 0}
         onOpen={openMonth}
+        onAnalytics={analyse}
       />
+    {:else if place === 'analytics'}
+      <Analytics {api} data={analytics} {desk} today={day} start={openFirst} onRetry={load} />
     {:else if place === 'transactions'}
       <Transactions {api} {desk} onRetry={load} />
     {:else if place === 'plan'}
