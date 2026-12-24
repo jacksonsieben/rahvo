@@ -374,12 +374,12 @@ async fn into_savings_it_is_a_saving(pool: PgPool) {
     assert_eq!(cascade["income_minor"], 0);
     assert_eq!(cascade["unplanned_minor"], 0);
 
-    // Untracked, its side is not read any more; the IBAN still says whose it is.
+    // Untracked, it is still synced: its side stays the other one.
     let untracked = Some(json!({ "tracked": false }));
     alex.does(Method::PATCH, &path, untracked).await;
     let shown = alex.transaction(debit).await;
     assert_eq!(shown["flow"], "saving");
-    assert_eq!(shown["transfer"]["transaction_id"], Value::Null);
+    assert_eq!(shown["transfer"]["transaction_id"], credit.to_string());
     assert_eq!(shown["transfer"]["in_transit"], false);
 }
 

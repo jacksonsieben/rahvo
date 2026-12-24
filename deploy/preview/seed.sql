@@ -42,6 +42,7 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 --   close@    payday: the month before has just closed at -€80.00
 --   new@      nothing yet
 --   transfers@ money between six accounts of one person: see fake_transfers
+--   invest@   two Trading 212 accounts: see fake_investments
 --
 -- And for each state of a bank connection (docs/spec/02-import.md, "Consent and
 -- renewal"):
@@ -58,14 +59,15 @@ VALUES
     ('00000000-0000-4000-8000-000000000004', 'Cora Calendar', 'calendar@example.com'),
     ('00000000-0000-4000-8000-000000000005', 'Cleo Close', 'close@example.com'),
     ('00000000-0000-4000-8000-000000000006', 'Nico New', 'new@example.com'),
-    ('00000000-0000-4000-8000-000000000007', 'Tess Transfer', 'transfers@example.com')
+    ('00000000-0000-4000-8000-000000000007', 'Tess Transfer', 'transfers@example.com'),
+    ('00000000-0000-4000-8000-000000000008', 'Ivy Invest', 'invest@example.com')
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
 
 INSERT INTO identities (user_id, provider, subject, secret_hash)
 SELECT u.id, 'password', u.id::text, alex.secret_hash
 FROM users u, identities alex
 WHERE u.id BETWEEN '00000000-0000-4000-8000-000000000002'
-               AND '00000000-0000-4000-8000-000000000007'
+               AND '00000000-0000-4000-8000-000000000008'
   AND alex.provider = 'password'
   AND alex.subject = '00000000-0000-4000-8000-000000000001'
 ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
@@ -367,6 +369,216 @@ BEGIN
 END;
 $$;
 
+-- Investments (docs/spec/08-investments.md), as if two Trading 212 accounts had
+-- been synced for a year and their keys erased since: nothing reads them, so
+-- what they show stays the same. Deposits pair with the bank's side by rules, and
+-- the withdrawals by an answer in Review.
+--
+--   Trading 212 ISA   €4,000.00 a year ago and €150.00 a month put in, holdings,
+--                     buys, sells and dividends, a value every week but three,
+--                     and a cash that is €3.10 off. In the open month: €150.00
+--                     put in, €230.00 taken out to Main and €60.00 to the Jar
+--   Trading 212 old   doesn't count in the month: its €80.00 is in no figure
+--
+-- And €100.00 paid "Trading 212 card" 8 days ago: connecting the pretend
+-- account `preview-invest-7Q2F` brings its deposit, and Review asks.
+CREATE OR REPLACE FUNCTION pg_temp.fake_investments(who uuid) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    bank uuid;
+    main uuid;
+    jar uuid;
+    isa uuid;
+    old uuid;
+    isa_key uuid;
+    old_key uuid;
+    item uuid := gen_random_uuid();
+    -- The last reading, and the last whose cash matched.
+    read_at CONSTANT timestamptz := date_trunc('day', now()) - interval '10 hours';
+    matched_at CONSTANT timestamptz := date_trunc('day', now()) - interval '6 days';
+BEGIN
+    INSERT INTO connections (user_id, provider, institution, country, consent_expires_at,
+                             created_at)
+    VALUES (who, 'enablebanking', 'Banco Exemplo', 'PT', now() + interval '120 days',
+            now() - interval '60 days')
+    RETURNING id INTO bank;
+    INSERT INTO accounts (user_id, name, kind, currency, by_hand, connection_id,
+                          provider_account_id, history_start, created_at)
+    VALUES (who, 'Main', 'checking', 'EUR', false, bank, 'preview-invest-main',
+            current_date - 400, now())
+    RETURNING id INTO main;
+    INSERT INTO accounts (user_id, name, kind, currency, by_hand, connection_id,
+                          provider_account_id, history_start, created_at)
+    VALUES (who, 'Jar', 'savings', 'EUR', false, bank, 'preview-invest-jar',
+            current_date - 400, now() + interval '1 second')
+    RETURNING id INTO jar;
+    INSERT INTO connections (user_id, provider, institution, environment, key_end, key_added_at,
+                             status, created_at)
+    VALUES (who, 'trading212', 'Trading 212', 'live', 'ISA1', now() - interval '360 days',
+            'revoked', now() - interval '360 days')
+    RETURNING id INTO isa_key;
+    INSERT INTO connections (user_id, provider, institution, environment, key_end, key_added_at,
+                             status, created_at)
+    VALUES (who, 'trading212', 'Trading 212', 'live', 'OLD1', now() - interval '200 days',
+            'revoked', now() - interval '200 days')
+    RETURNING id INTO old_key;
+    INSERT INTO accounts (user_id, name, kind, currency, by_hand, connection_id,
+                          provider_account_id, history_start, created_at)
+    VALUES (who, 'Trading 212 ISA', 'investment', 'EUR', false, isa_key, 'preview-isa-account',
+            current_date - 360, now() + interval '2 seconds')
+    RETURNING id INTO isa;
+    INSERT INTO accounts (user_id, name, kind, currency, by_hand, tracked, connection_id,
+                          provider_account_id, history_start, created_at)
+    VALUES (who, 'Trading 212 old', 'investment', 'EUR', false, false, old_key,
+            'preview-old-account',
+            current_date - 200, now() + interval '3 seconds')
+    RETURNING id INTO old;
+
+    INSERT INTO rules (user_id, position, account_id, description, action, to_account_id)
+    VALUES
+        (who, 1, main, 'Trading 212 ISA', 'transfer', isa),
+        (who, 2, main, 'Trading 212 old', 'transfer', old);
+
+    -- The bank's side.
+    INSERT INTO transactions
+        (user_id, account_id, currency, source, provider_tx_id, booked_on, amount_minor,
+         description, counterparty_name, created_at)
+    SELECT who, t.account, 'EUR', 'import', 'preview-invest-' || row_number() OVER (),
+           current_date - t.ago, t.amount, t.text, t.text, now() - interval '1 day'
+    FROM (
+        SELECT main, l.ago + n * 30, l.amount, l.text
+        FROM generate_series(0, 12) AS n, (VALUES
+            (21, 245000, 'Northwind Ltd'),
+            (17, -85000, 'Example Homes'),
+            (12, -60000, 'Corner Market'),
+            (6, -85000, 'Example Shop')
+        ) AS l (ago, amount, text)
+        UNION ALL SELECT main, 361, 400000, 'Example Savings'
+        UNION ALL SELECT main, 360, -400000, 'Trading 212 ISA'
+        UNION ALL SELECT main, 11 + n * 30, -15000, 'Trading 212 ISA'
+                  FROM generate_series(0, 10) AS n
+        UNION ALL VALUES
+            (main, 9, -8000, 'Trading 212 old'),
+            (main, 8, -10000, 'Trading 212 card'),
+            (main, 4, 23000, 'From Trading 212'),
+            (jar, 3, 6000, 'From Trading 212')
+    ) AS t (account, ago, amount, text);
+
+    -- Trading 212's side: what moved the cash.
+    INSERT INTO transactions
+        (user_id, account_id, currency, source, provider_tx_id, booked_on, amount_minor,
+         description, raw, created_at)
+    SELECT who, t.account, 'EUR', 'import', t.kind || ':preview-' || row_number() OVER (),
+           current_date - t.ago, t.amount, t.text,
+           jsonb_build_object(
+               'history', CASE t.kind WHEN 'div' THEN 'dividends' ELSE 'transactions' END,
+               'at', date_trunc('day', now()) - t.ago * interval '1 day' + interval '1 minute',
+               'item', t.item),
+           read_at
+    FROM (
+        SELECT isa, 'tx', 359, 400000, 'Deposit', '{"type": "DEPOSIT"}'::jsonb
+        UNION ALL SELECT isa, 'tx', 10 + n * 30, 15000, 'Deposit', '{"type": "DEPOSIT"}'
+                  FROM generate_series(0, 10) AS n
+        UNION ALL SELECT isa, 'tx', 2 + n * 30, 38, 'Interest on cash',
+                         '{"type": "INTEREST_ON_FREE_CASH"}'
+                  FROM generate_series(0, 11) AS n
+        UNION ALL SELECT isa, 'div', 9 + n * 91, 1640 + n * 35, 'Vanguard FTSE All-World · dividend',
+                         '{"ticker": "VWRLa_EQ", "quantity": 30.5,
+                           "instrument": {"name": "Vanguard FTSE All-World"}}'
+                  FROM generate_series(0, 3) AS n
+        UNION ALL SELECT isa, 'div', 13 + n * 30, 214, 'Realty Income · dividend',
+                         '{"ticker": "O_US_EQ", "quantity": 12.4,
+                           "instrument": {"name": "Realty Income"}}'
+                  FROM generate_series(0, 6) AS n
+        UNION ALL VALUES
+            (isa, 'tx', 40, -70, 'Fee', '{"type": "FEE"}'::jsonb),
+            (isa, 'tx', 5, -23000, 'Withdrawal', '{"type": "WITHDRAW"}'),
+            (isa, 'tx', 4, -6000, 'Withdrawal', '{"type": "WITHDRAW"}'),
+            (old, 'tx', 8, 8000, 'Deposit', '{"type": "DEPOSIT"}')
+    ) AS t (account, kind, ago, amount, text, item);
+
+    INSERT INTO transfers (user_id, debit_tx_id, credit_tx_id, source)
+    SELECT who, o.id, i.id, 'user'
+    FROM transactions o JOIN transactions i ON i.user_id = who AND i.amount_minor = -o.amount_minor
+    WHERE o.user_id = who AND o.account_id = isa AND o.description = 'Withdrawal'
+      AND i.description = 'From Trading 212';
+
+    INSERT INTO investment_fills
+        (user_id, account_id, provider_fill_id, provider_order_id, kind, ticker, isin, name, side,
+         quantity, price, instrument_currency, net_value_minor, currency, fx_rate, taxes,
+         filled_at, raw, created_at)
+    SELECT who, isa, 'preview-fill-' || n, 'preview-order-' || n, 'TRADE', f.ticker, f.isin,
+           f.name, f.side, f.quantity, f.price, f.money, f.net, 'EUR', 1, f.taxes::jsonb,
+           date_trunc('day', now()) - f.ago * interval '1 day' + interval '2 minutes', '{}', read_at
+    FROM (
+        SELECT 1, 358, 'VWRLa_EQ', 'IE00B3RBWM25', 'Vanguard FTSE All-World', 'buy', 20.5, 124.1,
+               'EUR', -254405, '[]'
+        UNION ALL SELECT 2 + n, 310 - n * 30, 'VWRLa_EQ', 'IE00B3RBWM25',
+                         'Vanguard FTSE All-World', 'buy', 1, 126 + n, 'EUR',
+                         -(12600 + n * 100), '[]'
+                  FROM generate_series(0, 9) AS n
+        UNION ALL VALUES
+            (20, 340, 'AAPL_US_EQ', 'US0378331005', 'Apple', 'buy', 4, 205.4, 'USD', -75640,
+             '[{"name": "CURRENCY_CONVERSION_FEE", "quantity": -1.13, "currency": "EUR"}]'),
+            (21, 330, 'O_US_EQ', 'US7561091049', 'Realty Income', 'buy', 12.4, 55.1, 'USD',
+             -63120, '[{"name": "CURRENCY_CONVERSION_FEE", "quantity": -0.94, "currency": "EUR"}]'),
+            (22, 5, 'AAPL_US_EQ', 'US0378331005', 'Apple', 'sell', 1.5, 228.8, 'USD', 31480,
+             '[{"name": "CURRENCY_CONVERSION_FEE", "quantity": -0.47, "currency": "EUR"}]')
+    ) AS f (n, ago, ticker, isin, name, side, quantity, price, money, net, taxes);
+
+    -- A value a week, as it grew with what was put in, but for three weeks in
+    -- which nothing was read.
+    INSERT INTO balance_snapshots
+        (user_id, account_id, source, balance_type, amount_minor, currency, reference_date,
+         created_at)
+    SELECT who, isa, 'import', 'total',
+           400000 + (359 - ago) / 30 * 15000 + (359 - ago) * 185
+               + (6000 * sin(ago / 23.0))::bigint,
+           'EUR', current_date - ago, date_trunc('day', now()) - ago * interval '1 day'
+    FROM generate_series(8, 358, 7) AS ago
+    WHERE ago NOT BETWEEN 180 AND 200;
+
+    -- The last reading, with what it holds.
+    INSERT INTO position_snapshots
+        (user_id, account_id, ticker, isin, name, quantity, price, instrument_currency,
+         value_minor, cost_minor, currency, fetched_at)
+    VALUES
+        (who, isa, 'VWRLa_EQ', 'IE00B3RBWM25', 'Vanguard FTSE All-World', 30.5, 141.504, 'EUR',
+         431587, 384905, 'EUR', read_at),
+        (who, isa, 'O_US_EQ', 'US7561091049', 'Realty Income', 12.4, 56.03, 'USD',
+         65620, 63120, 'EUR', read_at),
+        (who, isa, 'AAPL_US_EQ', 'US0378331005', 'Apple', 2.5, 228.8, 'USD',
+         54028, 47275, 'EUR', read_at);
+    -- The cash matched six days ago. What moved since adds up to €3.10 more than
+    -- what Trading 212 says.
+    INSERT INTO balance_snapshots
+        (user_id, account_id, source, balance_type, amount_minor, currency, reference_date,
+         created_at, off_minor, checked_at)
+    SELECT who, isa, 'import', b.kind, b.amount, 'EUR', b.at::date, b.at, b.off,
+           CASE WHEN b.off IS NOT NULL THEN read_at END
+    FROM (VALUES
+        ('cash', matched_at, 49951::bigint, 0::bigint),
+        ('cash', read_at, 52159, -310),
+        ('investments', read_at, 551235, NULL),
+        ('total', read_at, 603394, NULL)
+    ) AS b (kind, at, amount, off);
+    INSERT INTO balance_snapshots
+        (user_id, account_id, source, balance_type, amount_minor, currency, reference_date,
+         created_at)
+    SELECT who, old, 'import', kind, amount, 'EUR', read_at::date, read_at
+    FROM (VALUES ('cash', 8000::bigint), ('investments', 0), ('total', 8000)) AS b (kind, amount);
+
+    -- The plan has the deposit as a saving.
+    INSERT INTO plan_items (id, user_id, type) VALUES (item, who, 'saving');
+    INSERT INTO plan_item_versions
+        (plan_item_id, user_id, applies_from, name, amount_minor, due_day)
+    VALUES (item, who, current_date - 21, 'Invest', 15000, extract(day FROM current_date - 11));
+    INSERT INTO transaction_plan_items (transaction_id, user_id, plan_item_id, source)
+    SELECT id, who, item, 'rule' FROM transactions
+    WHERE user_id = who AND account_id = main AND description = 'Trading 212 ISA'
+      AND booked_on = current_date - 11;
+END;
+$$;
+
 -- Alex's categories, which Olive and Leo have too. Groceries and Eating out are
 -- linked to their envelopes only through their category, which leaves the month
 -- as it is; the other items say what they cover too. Rahvo's list, with four of Alex's own:
@@ -451,6 +663,7 @@ DECLARE
     cora CONSTANT uuid := '00000000-0000-4000-8000-000000000004';
     cleo CONSTANT uuid := '00000000-0000-4000-8000-000000000005';
     tess CONSTANT uuid := '00000000-0000-4000-8000-000000000007';
+    ivy CONSTANT uuid := '00000000-0000-4000-8000-000000000008';
     start date;
     payday date;
 BEGIN
@@ -510,6 +723,9 @@ BEGIN
            'Bakery', 'Example Bakery'
     FROM accounts WHERE user_id = tess AND name = 'Wallet BRL';
     PERFORM pg_temp.fake_main_income(tess, current_date - 21);
+
+    PERFORM pg_temp.fake_investments(ivy);
+    PERFORM pg_temp.fake_main_income(ivy, current_date - 21);
 
     -- The connections' states, once every transaction is written.
     UPDATE connections SET consent_expires_at = now() + interval '9 days'

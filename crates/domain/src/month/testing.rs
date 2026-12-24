@@ -24,6 +24,7 @@ fn tx(on: &str, amount_minor: i64, flow: Flow, payer: &str) -> Tx {
         plan_item: None,
         category: None,
         on_savings_account: false,
+        taken_from_savings: false,
         payer: Payer {
             name: Some(payer.to_owned()),
             iban: None,

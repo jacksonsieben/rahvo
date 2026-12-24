@@ -91,6 +91,16 @@ fn it_adds_up_to_the_lines_of_the_month() {
         on_savings_account: true,
         ..saving("2026-12-11", -2_500)
     });
+    // Taken out of savings, said by the side that left and by the one that arrived.
+    for amount in [-4_000, 1_500] {
+        ledger.txs.push(Tx {
+            flow: Flow::Transfer,
+            taken_from_savings: true,
+            ..expense("2026-12-12", -amount)
+        });
+    }
+    let last = ledger.months().pop().unwrap().cascade;
+    assert_eq!(last.taken_from_savings_minor, 5_500);
     for ledger in [normal(), ledger] {
         let analysis = all(&ledger);
         for (index, month) in ledger.months().iter().enumerate() {
@@ -112,7 +122,12 @@ fn it_adds_up_to_the_lines_of_the_month() {
             assert_eq!(
                 spending.kept_minor,
                 actual(PlanItemType::Saving) + month.cascade.other_saving_minor
+                    - month.cascade.taken_from_savings_minor
             );
+            // The trend and the year say the same.
+            let lines = analysis.lines_of(index);
+            assert_eq!(lines.spent_minor, spending.spent_minor);
+            assert_eq!(lines.kept_minor, spending.kept_minor);
             let by_category: i64 = spending.categories.iter().map(|c| c.spent_minor).sum();
             assert_eq!(by_category, spending.spent_minor);
         }

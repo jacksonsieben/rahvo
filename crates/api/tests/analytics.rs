@@ -345,7 +345,7 @@ async fn the_preview_has_analytics_to_show(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .unwrap();
-    let app = server(pool);
+    let app = server(pool.clone());
     let view = async |who: &str| {
         let user = sign_in(&app, &format!("{who}@example.com"), "rahvo preview only").await;
         let (status, body) = user
@@ -380,4 +380,29 @@ async fn the_preview_has_analytics_to_show(pool: PgPool) {
     assert_eq!(late["period"]["expected"]["late"], true);
     let tess = view("transfers").await;
     assert_eq!(tess["left_out"].as_array().unwrap().len(), 1);
+
+    // The server pairs the transfers on its own.
+    let users = rahvo_api::transfers::recompute_stale(&pool).await.unwrap();
+    assert!(users > 0);
+    // As the month's Saving: €150.00 put in and €230.00 taken out to spend.
+    let ivy = view("invest").await;
+    assert_eq!(ivy["kept_minor"], -8_000);
+    assert_eq!(
+        ivy["kept"],
+        json!([{ "name": "Trading 212 ISA", "amount_minor": -8_000 }])
+    );
+    let kept = ivy["kept_transactions"].as_array().unwrap();
+    let amounts: Vec<_> = kept.iter().map(|tx| &tx["amount_minor"]).collect();
+    assert_eq!(amounts, [-15_000, 23_000]);
+    // Both count on the account they left and arrived on, not at Trading 212.
+    let ivy = sign_in(&app, "invest@example.com", "rahvo preview only").await;
+    let (_, accounts) = ivy.get("/api/accounts").await;
+    for (name, minor) in [("Main", -8_000), ("Trading 212 ISA", 0)] {
+        let accounts = accounts.as_array().unwrap();
+        let account = accounts.iter().find(|a| a["name"] == name).unwrap();
+        let id = account["id"].as_str().unwrap();
+        let path = format!("/api/analytics/spending?today={today}&account={id}");
+        let (_, body) = ivy.get(&path).await;
+        assert_eq!(body["spending"]["kept_minor"], minor, "{name}");
+    }
 }

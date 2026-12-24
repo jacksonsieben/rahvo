@@ -124,16 +124,33 @@ pub enum Movement {
 }
 
 impl Movement {
+    pub const ALL: [Self; 6] = [
+        Self::Deposit,
+        Self::Withdrawal,
+        Self::Transfer,
+        Self::Fee,
+        Self::InterestOnCash,
+        Self::LendingInterest,
+    ];
+    /// What the account is paid, next to its dividends.
+    pub const INTEREST: [Self; 2] = [Self::InterestOnCash, Self::LendingInterest];
+    /// What the person moves in and out, to the bank or to another account there.
+    pub const MOVED: [Self; 3] = [Self::Deposit, Self::Withdrawal, Self::Transfer];
+
+    /// As Trading 212 calls it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Deposit => "DEPOSIT",
+            Self::Withdrawal => "WITHDRAW",
+            Self::Transfer => "TRANSFER",
+            Self::Fee => "FEE",
+            Self::InterestOnCash => "INTEREST_ON_FREE_CASH",
+            Self::LendingInterest => "LENDING_INTEREST",
+        }
+    }
+
     pub fn parse(value: &str) -> Option<Self> {
-        Some(match value {
-            "DEPOSIT" => Self::Deposit,
-            "WITHDRAW" => Self::Withdrawal,
-            "TRANSFER" => Self::Transfer,
-            "FEE" => Self::Fee,
-            "INTEREST_ON_FREE_CASH" => Self::InterestOnCash,
-            "LENDING_INTEREST" => Self::LendingInterest,
-            _ => return None,
-        })
+        Self::ALL.into_iter().find(|kind| kind.as_str() == value)
     }
 
     /// Trading 212 gives no text: this one is always the same, so a rule can
@@ -206,6 +223,84 @@ impl Side {
             Self::Sell => net_value_minor.abs(),
         }
     }
+}
+
+/// The day the holding was first bought, since it was last none at all. The
+/// fills go from the oldest: the day, the side, and the quantity in billionths.
+pub fn held_since(fills: impl IntoIterator<Item = (NaiveDate, Side, i128)>) -> Option<NaiveDate> {
+    let (mut since, mut held) = (None, 0_i128);
+    for (day, side, quantity) in fills {
+        match side {
+            Side::Buy => {
+                since = since.or(Some(day));
+                held = held.saturating_add(quantity);
+            }
+            Side::Sell => {
+                held = held.saturating_sub(quantity).max(0);
+                if held == 0 {
+                    since = None;
+                }
+            }
+        }
+    }
+    since
+}
+
+/// How people know a ticker of Trading 212's: `AAPL_US_EQ` is AAPL, and
+/// `VWRLa_EQ`, whose small letter is the exchange, is VWRL.
+pub fn symbol(ticker: &str) -> &str {
+    let name = ticker.split('_').next().unwrap_or(ticker);
+    let short = name.trim_end_matches(|c: char| c.is_ascii_lowercase());
+    if short.is_empty() { ticker } else { short }
+}
+
+/* ------------------------------------------------------- worth over time */
+
+/// How far back the worth over time goes.
+pub const WEEKS_SHOWN: u64 = 52;
+
+/// Where an account stood at the end of a week.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Week {
+    /// Its last day. The last week ends today.
+    pub ends_on: NaiveDate,
+    /// The last reading of that week; none, when nothing was read in it.
+    pub worth_minor: Option<i64>,
+    /// Everything put in until then, minus everything taken out.
+    pub put_in_minor: i64,
+}
+
+/// The weeks up to `today`, oldest first: from the one that has the first day
+/// anything is known of, and at most [`WEEKS_SHOWN`]. `worth` is the last reading
+/// of each day; `moved` is what was put in, or taken out, on a day.
+pub fn weeks(
+    worth: &[(NaiveDate, i64)],
+    moved: &[(NaiveDate, i64)],
+    today: NaiveDate,
+) -> Vec<Week> {
+    let days = || worth.iter().chain(moved).map(|(day, _)| *day);
+    let Some(first) = days().filter(|day| *day <= today).min() else {
+        return Vec::new();
+    };
+    let mut weeks: Vec<Week> = (0..WEEKS_SHOWN)
+        .map_while(|back| today.checked_sub_days(Days::new(back * 7)))
+        .take_while(|ends_on| *ends_on >= first)
+        .map(|ends_on| Week {
+            ends_on,
+            worth_minor: worth
+                .iter()
+                .filter(|(day, _)| *day <= ends_on && *day > ends_on - Days::new(7))
+                .max_by_key(|(day, _)| *day)
+                .map(|(_, minor)| *minor),
+            put_in_minor: moved
+                .iter()
+                .filter(|(day, _)| *day <= ends_on)
+                .map(|(_, minor)| minor)
+                .sum(),
+        })
+        .collect();
+    weeks.reverse();
+    weeks
 }
 
 /* ----------------------------------------------------------------- sync */
@@ -317,6 +412,68 @@ mod tests {
         assert_eq!(signed("INTEREST_ON_FREE_CASH", 41), 41);
         assert_eq!(signed("LENDING_INTEREST", -3), -3);
         assert_eq!(Movement::parse("SOMETHING_NEW"), None);
+    }
+
+    #[test]
+    fn a_holding_is_held_since_it_was_last_none() {
+        use Side::{Buy, Sell};
+        let since = |fills: &[(&str, Side, i128)]| {
+            held_since(
+                fills
+                    .iter()
+                    .map(|(on, side, count)| (day(on), *side, *count)),
+            )
+        };
+        assert_eq!(since(&[]), None);
+        let mut fills = vec![("2026-02-03", Buy, 10), ("2026-03-03", Sell, 4)];
+        assert_eq!(since(&fills), Some(day("2026-02-03")));
+        // More sold than bought: a split, or a history that starts later.
+        fills.push(("2026-04-03", Sell, 9));
+        assert_eq!(since(&fills), None);
+        fills.extend([("2026-05-03", Buy, 1), ("2026-06-03", Buy, 1)]);
+        assert_eq!(since(&fills), Some(day("2026-05-03")));
+    }
+
+    #[test]
+    fn a_ticker_is_shown_without_its_exchange() {
+        for (ticker, shown) in [
+            ("AAPL_US_EQ", "AAPL"),
+            ("VWRLa_EQ", "VWRL"),
+            ("O_US_EQ", "O"),
+            ("BRK.B", "BRK.B"),
+            ("abc", "abc"),
+        ] {
+            assert_eq!(symbol(ticker), shown);
+        }
+    }
+
+    #[test]
+    fn a_week_has_its_last_worth_and_all_that_was_put_in() {
+        let worth = [
+            (day("2026-12-08"), 90),
+            (day("2026-12-10"), 100),
+            (day("2026-12-18"), 120),
+        ];
+        let moved = [(day("2026-11-25"), 100), (day("2026-12-11"), -30)];
+        let found = weeks(&worth, &moved, day("2026-12-18"));
+        let found: Vec<_> = found
+            .iter()
+            .map(|w| (w.ends_on, w.worth_minor, w.put_in_minor))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (day("2026-11-27"), None, 100),
+                (day("2026-12-04"), None, 100),
+                (day("2026-12-11"), Some(100), 70),
+                (day("2026-12-18"), Some(120), 70),
+            ]
+        );
+        assert_eq!(weeks(&[], &[], day("2026-12-18")), []);
+        // An old account shows a year, with what was put in before it.
+        let old = weeks(&[], &[(day("2019-01-01"), 5)], day("2026-12-18"));
+        assert_eq!(old.len(), 52);
+        assert_eq!(old[0].put_in_minor, 5);
     }
 
     #[test]

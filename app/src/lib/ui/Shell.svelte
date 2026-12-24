@@ -9,7 +9,7 @@
   import type { Me } from '../api/client';
   import type { MessageKey } from '../i18n/index.svelte';
   import { t, tn } from '../i18n/index.svelte';
-  import { navigate, pathOf, type Place } from '../router.svelte';
+  import { currentAccount, navigate, pathOf, type Path, type Place } from '../router.svelte';
   import type { DmIcon } from '../dm';
   import AccountMenu from './AccountMenu.svelte';
   import DmText from './DmText.svelte';
@@ -40,7 +40,23 @@
   let menu = $state(false);
 
   /** The places reached from another one, which stays marked. */
-  const PART_OF: Partial<Record<Place, Place>> = { categories: 'settings' };
+  const PART_OF: Partial<Record<Place, Place>> = {
+    categories: 'settings',
+    investment: 'accounts',
+    dividends: 'accounts',
+  };
+  /** The one of the navigation this place is under. */
+  const under = $derived(PART_OF[place] ?? place);
+
+  /** Where the back button of a place under another leads. */
+  const back = $derived.by((): { to: Path; label: MessageKey } | null => {
+    if (place === 'plan') return { to: '/', label: 'plan.back' };
+    if (place === 'categories') return { to: '/settings', label: 'categories.back' };
+    if (place === 'investment') return { to: '/accounts', label: 'invest.back_accounts' };
+    if (place === 'dividends')
+      return { to: `/accounts/${currentAccount()}`, label: 'invest.back_account' };
+    return null;
+  });
 
   const PLACES: { id: Place; label: MessageKey; icon: DmIcon | StrokeIcon }[] = [
     { id: 'month', label: 'nav.month', icon: 'month' },
@@ -62,7 +78,7 @@
       <a
         class="nav__item nav__item--{p.id}"
         href={pathOf(p.id)}
-        aria-current={(PART_OF[place] ?? place) === p.id ? 'page' : undefined}
+        aria-current={under === p.id ? 'page' : undefined}
         onclick={(e) => navigate(e, pathOf(p.id))}
       >
         {#if p.id === 'review' && questions > 0}
@@ -104,27 +120,21 @@
           <Icon name="back" />
         </a>
       {/if}
-      {#if place === 'plan'}
+      {#if back}
+        {@const { to, label } = back}
         <a
           class="icon-btn en-back"
-          href="/"
-          aria-label={t('plan.back')}
-          onclick={(e) => navigate(e, '/')}
+          href={to}
+          aria-label={t(label)}
+          onclick={(e) => navigate(e, to)}
         >
           <Icon name="back" />
         </a>
       {/if}
-      {#if place === 'categories'}
-        <a
-          class="icon-btn en-back"
-          href="/settings"
-          aria-label={t('categories.back')}
-          onclick={(e) => navigate(e, '/settings')}
-        >
-          <Icon name="back" />
-        </a>
-      {/if}
-      <h1 class="topbar__title"><DmText text={title} /></h1>
+      <h1 class="topbar__title" class:topbar__title--long={title.length > 18}>
+        <DmText text={title} />
+        {#if title.length > 18}<span class="topbar__words" aria-hidden="true">{title}</span>{/if}
+      </h1>
       {@render actions?.()}
       <a
         class="icon-btn only-phone topbar__review"

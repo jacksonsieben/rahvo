@@ -56,7 +56,8 @@ pub struct Choice {
 
 impl Pool {
     /// `unsettled` are the candidates taken but not accepted, and `taken` tells
-    /// the sides that are in a transfer or that a rule decided about.
+    /// the sides that are in a transfer or that a rule decided about. What
+    /// touches no tracked account changes nothing in the month: it isn't asked.
     pub(super) fn questions(
         &self,
         scorer: &Scorer<'_>,
@@ -74,6 +75,9 @@ impl Pool {
                 .into_iter()
                 .partition(|(other, _)| are_twins(sides, &head, other));
             left = rest;
+            if !sides[head.debit].account.tracked && !sides[head.credit].account.tracked {
+                continue;
+            }
             let pairs: Vec<Candidate> = alike.into_iter().map(|(pair, _)| pair).collect();
             let day = sides[head.debit].tx.booked_on;
             let ambiguous = why == Review::Ambiguous;
@@ -94,7 +98,7 @@ impl Pool {
             else {
                 continue;
             };
-            let Some(from) = sides.iter().find(|side| side.tx.id == debit) else {
+            let Some(from) = sides.iter().find(|s| s.tx.id == debit && s.account.tracked) else {
                 continue;
             };
             let mut credits: Vec<_> = sides
@@ -149,7 +153,9 @@ impl Pool {
             .sides
             .iter()
             .zip(taken)
-            .filter(|(side, taken)| !**taken && side.own_name && side.tx.amount_minor < 0)
+            .filter(|(side, taken)| {
+                !**taken && side.account.tracked && side.own_name && side.tx.amount_minor < 0
+            })
             .filter_map(|(side, _)| {
                 let iban = side.counterparty_iban.as_ref()?;
                 // One it can't be declared with is no use asking about.
