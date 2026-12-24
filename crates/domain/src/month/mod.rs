@@ -20,6 +20,7 @@ use uuid::Uuid;
 use crate::{
     category::{Categories, CategoryId},
     flow::Flow,
+    record::AccountKind,
 };
 use carry::{Carry, CarryChoice};
 use cascade::Cascade;
@@ -44,7 +45,18 @@ pub struct Tx {
     /// Booked on a savings or investment account: the receiving side of a saving
     /// whose other side already counted it.
     pub on_savings_account: bool,
+    /// The side of a transfer that says money was taken out of savings
+    /// ([`crate::flow::takes_from_savings`]): only one side of it does.
+    pub taken_from_savings: bool,
     pub payer: Payer,
+}
+
+/// Whether the month sees a transaction at all. What is booked on an investment
+/// account (dividends, interest, fees, deposits) shows there and nowhere else: a
+/// deposit counts where it left, and only money taken out to spend counts here
+/// (spec 08, "The month").
+pub fn is_seen(on: AccountKind, taken_from_savings: bool) -> bool {
+    on != AccountKind::Investment || taken_from_savings
 }
 
 /// What a user's months are worked out from.

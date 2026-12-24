@@ -20,7 +20,7 @@ use rahvo_domain::{
     month::{
         Tx,
         period::Period,
-        spending::{Analysis, CategorySpending, TOP_COUNTERPARTIES, by_name, counts},
+        spending::{Analysis, CategorySpending, TOP_COUNTERPARTIES, by_name, counts, kept_minor},
     },
     record,
 };
@@ -126,7 +126,7 @@ fn view_of(loaded: &Loaded, asked: &Asked) -> Result<Option<api::Spending>, ApiE
             || loaded
                 .labels
                 .get(&tx.id)
-                .is_some_and(|label| asked.accounts.contains(&label.account_id))
+                .is_some_and(|label| asked.accounts.contains(&label.counts_on))
     };
     let analysis = Analysis::new(&loaded.ledger, looked_at);
     let periods = &analysis.periods;
@@ -182,7 +182,7 @@ fn view_of(loaded: &Loaded, asked: &Asked) -> Result<Option<api::Spending>, ApiE
             .collect(),
         income: transactions(&found.income),
         kept: kept(loaded, period, &found.kept),
-        kept_transactions: transactions(&found.kept),
+        kept_transactions: kept_transactions(loaded, transactions(&found.kept)),
         left_out: left_out(loaded, period, looked_at),
     }))
 }
@@ -236,7 +236,7 @@ fn named(amounts: Vec<(String, i64)>) -> Vec<api::NamedAmount> {
         .collect()
 }
 
-/// What was kept, by the account it went to; a saving whose other side isn't
+/// What was kept, by the account it went to, less what was taken out of it; a saving whose other side isn't
 /// known goes by its plan item.
 fn kept(loaded: &Loaded, period: &Period, ids: &[Uuid]) -> Vec<api::NamedAmount> {
     let ledger = &loaded.ledger;
@@ -246,7 +246,10 @@ fn kept(loaded: &Loaded, period: &Period, ids: &[Uuid]) -> Vec<api::NamedAmount>
             .iter()
             .filter(|tx| ids.contains(&tx.id))
             .map(|tx| {
-                let account = loaded.labels.get(&tx.id).and_then(|label| label.to.clone());
+                let account = loaded
+                    .labels
+                    .get(&tx.id)
+                    .and_then(|label| label.kept_in.clone());
                 let item = || {
                     let item = ledger
                         .plan
@@ -254,9 +257,29 @@ fn kept(loaded: &Loaded, period: &Period, ids: &[Uuid]) -> Vec<api::NamedAmount>
                         .find(|item| Some(item.id) == tx.plan_item)?;
                     Some(item.in_period(period)?.name.clone())
                 };
-                (account.or_else(item).unwrap_or_default(), -tx.amount_minor)
+                (account.or_else(item).unwrap_or_default(), kept_minor(tx))
             }),
     ))
+}
+
+/// Money taken out of savings is shown as what came back, whichever side says so.
+fn kept_transactions(
+    loaded: &Loaded,
+    mut transactions: Vec<api_types::month::MonthTransaction>,
+) -> Vec<api_types::month::MonthTransaction> {
+    let taken: HashSet<Uuid> = loaded
+        .ledger
+        .txs
+        .iter()
+        .filter(|tx| tx.taken_from_savings)
+        .map(|tx| tx.id)
+        .collect();
+    for tx in &mut transactions {
+        if taken.contains(&tx.id) {
+            tx.amount_minor = tx.amount_minor.abs();
+        }
+    }
+    transactions
 }
 
 fn left_out(

@@ -15,7 +15,7 @@ use rahvo_domain::month::{
 use uuid::Uuid;
 
 use super::load::Loaded;
-use crate::{ApiError, plan::kind_to_api};
+use crate::{ApiError, plan::kind_to_api, record::api_kind};
 
 /// The period holding `wanted`, or the open one, which says what is owed on the
 /// `cards`.
@@ -73,6 +73,8 @@ fn month(loaded: &Loaded, cards: Vec<CardSignal>, months: &[Month], index: usize
             .map(|line| item(line, transactions(&line.payments)))
             .collect(),
         other_saving: transactions(&this.cascade.other_saving),
+        taken_from_savings: transactions(&this.cascade.taken_from_savings),
+        left_invested: left_invested(loaded, &this.period),
         unplanned: transactions(&this.cascade.unplanned),
         categories: category_totals(loaded, &this.period),
         signals: api::Signals {
@@ -187,6 +189,7 @@ fn cascade(cascade: &Cascade, per_day_minor: Option<i64>) -> api::Cascade {
         carried_minor: cascade.carried_minor,
         fixed_minor: cascade.fixed_minor,
         saving_minor: cascade.saving_minor,
+        taken_from_savings_minor: cascade.taken_from_savings_minor,
         variable_minor: cascade.variable_minor,
         free_to_spend_minor: cascade.free_to_spend_minor,
         unplanned_minor: cascade.unplanned_minor,
@@ -243,7 +246,36 @@ pub(crate) fn transaction(loaded: &Loaded, tx: &Tx, main_income: bool) -> api::M
         name: label.map(|label| label.name.clone()).unwrap_or_default(),
         account: label.map(|label| label.account.clone()).unwrap_or_default(),
         main_income,
+        other_side: label
+            .and_then(|label| label.other_side.clone())
+            .map(|side| api::OtherSide {
+                account_id: side.account_id,
+                account: side.account,
+                kind: api_kind(side.kind),
+                booked_on: side.booked_on,
+                amount_minor: side.amount_minor,
+                currency: side.currency,
+            }),
     }
+}
+
+/// The dividends and interest of a period, by account.
+fn left_invested(loaded: &Loaded, period: &Period) -> Vec<api::LeftInvested> {
+    let mut accounts: Vec<api::LeftInvested> = Vec::new();
+    for paid in loaded.kept.iter().filter(|p| period.contains(p.booked_on)) {
+        match accounts
+            .iter_mut()
+            .find(|a| a.account_id == paid.account_id)
+        {
+            Some(account) => account.amount_minor += paid.amount_minor,
+            None => accounts.push(api::LeftInvested {
+                account_id: paid.account_id,
+                account: paid.account.clone(),
+                amount_minor: paid.amount_minor,
+            }),
+        }
+    }
+    accounts
 }
 
 fn suggestion(loaded: &Loaded) -> Option<api::IncomeSuggestion> {

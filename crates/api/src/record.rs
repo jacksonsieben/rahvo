@@ -336,6 +336,7 @@ struct Row {
     voided_at: Option<DateTime<Utc>>,
     saves: bool,
     transfer_into: Option<String>,
+    transfer_into_tracked: Option<bool>,
     other_account_id: Option<Uuid>,
     other_transaction_id: Option<Uuid>,
     other_booked_on: Option<NaiveDate>,
@@ -354,7 +355,7 @@ impl Row {
         let flow = flow_of(
             &row.kind,
             row.flow.as_deref(),
-            row.transfer_into.as_deref(),
+            row.transfer_into.as_deref().zip(row.transfer_into_tracked),
             row.saves,
             row.amount_minor,
         )?;
@@ -410,7 +411,8 @@ macro_rules! select_rows {
             "SELECT t.id, t.account_id, a.kind, t.source, t.booked_on, t.amount_minor, t.currency,
                     t.description, t.counterparty_name, t.created_at, t.voided_at,
                     f.flow, l.plan_item_id, COALESCE(i.type = 'saving', false) AS saves,
-                    x.kind AS transfer_into, s.other_account_id, s.other_transaction_id,
+                    x.kind AS transfer_into, x.tracked AS transfer_into_tracked,
+                    s.other_account_id, s.other_transaction_id,
                     s.other_booked_on, s.in_transit, s.source AS transfer_source,
                     s.rule_id, s.confidence_pct,
                     (l.transaction_id IS NOT NULL AND l.plan_item_id IS NULL) AS outside_plan,
@@ -837,6 +839,7 @@ async fn history(
             // What was written and said, not what Rahvo matched it with since.
             Row {
                 transfer_into: None,
+                transfer_into_tracked: None,
                 other_account_id: None,
                 ..row
             }

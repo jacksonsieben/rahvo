@@ -302,6 +302,7 @@ async fn the_plan_is_reserved_paid_and_skipped(pool: PgPool) {
             "name": "Market",
             "account": "Main",
             "main_income": false,
+            "other_side": null,
         }])
     );
 
@@ -1090,8 +1091,54 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     // Nobody asked: the server does it on its own.
     assert_eq!(
         rahvo_api::transfers::recompute_stale(&pool).await.unwrap(),
-        10
+        11
     );
+    let invest = view("invest").await;
+    // €150.00 put in, €230.00 taken out to spend; the €60.00 that went to the jar
+    // is still saved, and the untracked account counts in nothing.
+    assert_eq!(invest["cascade"]["taken_from_savings_minor"], 23_000);
+    assert_eq!(invest["cascade"]["saving_minor"], -8_000);
+    assert_eq!(invest["cascade"]["income_minor"], 245_000);
+    assert_eq!(invest["cascade"]["unplanned_minor"], 240_000);
+    assert_eq!(invest["left_invested"][0]["account"], "Trading 212 ISA");
+    let ivy = sign_in(&app, "invest@example.com", "rahvo preview only").await;
+    let accounts = ivy.get("/api/accounts").await;
+    let isa = accounts
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|account| account["name"] == "Trading 212 ISA")
+        .unwrap();
+    let path = format!("/api/investments/{}", isa["id"].as_str().unwrap());
+    let shown = ivy.get(&path).await;
+    let check = &shown["cash_check"];
+    let since: i64 = check["since"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|change| change["amount_minor"].as_i64().unwrap())
+        .sum();
+    assert_eq!(check["off_minor"], -310);
+    assert_eq!(
+        check["matched"]["cash_minor"].as_i64().unwrap() + since,
+        check["reported_minor"].as_i64().unwrap() + 310
+    );
+    let worth = &shown["worth"];
+    let held: i64 = shown["holdings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|holding| holding["value_minor"].as_i64().unwrap())
+        .sum();
+    assert_eq!(worth["invested_minor"], held);
+    assert_eq!(
+        worth["total_minor"].as_i64().unwrap(),
+        held + worth["cash_minor"].as_i64().unwrap()
+    );
+    let weeks = shown["over_time"].as_array().unwrap();
+    assert_eq!(weeks.len(), 52);
+    assert!(weeks.iter().any(|week| week["worth_minor"].is_null()));
+
     let transfers = view("transfers").await;
     assert_eq!(transfers["cascade"]["income_minor"], 263_500);
     assert_eq!(transfers["cascade"]["saving_minor"], 3_000);

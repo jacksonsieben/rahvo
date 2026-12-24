@@ -125,6 +125,22 @@ h2 {
 .topbar__title .dm {
   height: 24px !important;
   width: auto !important;
+  max-width: 100%;
+}
+/* Too long for the matrix on a phone: written instead. */
+.topbar__words {
+  display: none;
+}
+@media (max-width: 719px) {
+  .topbar__title--long .dm {
+    display: none;
+  }
+  .topbar__words {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 @media (min-width: 720px) {
   .topbar__title .dm {

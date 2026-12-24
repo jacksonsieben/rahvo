@@ -6,12 +6,14 @@ import {
   type Account,
   type Connection,
   type FirstSync,
+  type InvestmentAccount,
   type Me,
   type SyncRun,
 } from '../../lib/api/client';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import { setHideAmounts } from '../../lib/prefs.svelte';
 import { go } from '../../lib/router.svelte';
+import { APPLE, investment, received } from '../invest/fixture';
 
 const ALEX: Me = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -113,6 +115,7 @@ interface State {
   /** What a new connection is. */
   made: Connection;
   refreshed: number;
+  investment: InvestmentAccount;
 }
 
 /** The accounts screen over a server in memory that has Trading 212. */
@@ -124,11 +127,12 @@ async function show(change: Partial<State> = {}) {
     refuse: null,
     made: connection(),
     refreshed: 0,
+    investment: investment(),
     ...change,
   };
   const calls: { call: string; body?: unknown }[] = [];
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const { pathname } = new URL(String(input), 'https://rahvo.example.com');
+    const { pathname, searchParams } = new URL(String(input), 'https://rahvo.example.com');
     const call = `${init?.method ?? 'GET'} ${pathname}`;
     const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push(body === undefined ? { call } : { call, body });
@@ -160,6 +164,15 @@ async function show(change: Partial<State> = {}) {
       case 'DELETE /api/trading212/connections/t1':
         state.connections = [];
         return new Response(null, { status: 204 });
+      case 'GET /api/investments/i1':
+        return Response.json(state.investment);
+      case 'GET /api/investments/i1/holdings/AAPL_US_EQ':
+        return Response.json(APPLE);
+      case 'GET /api/investments/i1/dividends':
+        return Response.json(received(Number(searchParams.get('year'))));
+      case 'PATCH /api/accounts/i1':
+        state.accounts = state.accounts.map((account) => ({ ...account, ...(body as object) }));
+        return Response.json(state.accounts[0]);
       case 'POST /api/connections/t1/sync':
         return Response.json([RUN]);
       default:
@@ -181,11 +194,13 @@ async function openForm() {
   return screen.getByRole('dialog', { name: 'Connect Trading 212' });
 }
 
+/** From its row to its screen. */
 async function openAccount() {
-  await fireEvent.click(
-    await screen.findByRole('button', { name: /^T2 Trading 212 Invest|^Trading 212 Invest/ }),
-  );
-  return screen.findByRole('dialog', { name: 'Trading 212 Invest' });
+  await fireEvent.click(await screen.findByRole('link', { name: /Trading 212 Invest/ }));
+  await screen.findByRole('heading', { name: 'Holdings' });
+  expect(location.pathname).toBe('/accounts/i1');
+  await screen.findByRole('heading', { name: 'Connection' });
+  return screen.getByRole('main');
 }
 
 beforeEach(() => {
@@ -296,14 +311,14 @@ describe('connecting Trading 212', () => {
 describe('a Trading 212 account', () => {
   it('shows what it is worth, and as of when', async () => {
     const { calls } = await show({ connections: [connection()], accounts: [ACCOUNT] });
-    const row = await screen.findByRole('button', { name: /Trading 212 Invest/ });
+    const row = await screen.findByRole('link', { name: /Trading 212 Invest/ });
     await waitFor(() => expect(row).toHaveTextContent('€8,340.63'));
     expect(row).toHaveTextContent('Cash and 4 holdings · as of');
     expect(calls).toContainEqual({ call: 'POST /api/trading212/values' });
 
     const sheet = await openAccount();
-    expect(sheet).toHaveTextContent('€142.35');
-    expect(sheet).toHaveTextContent('€8,198.28');
+    expect(sheet).toHaveTextContent('€142.35 cash');
+    expect(sheet).toHaveTextContent('€8,198.28 invested');
     expect(sheet).toHaveTextContent('•••• 7Q2F · added 1 Dec 2026');
     expect(sheet).toHaveTextContent('No date given');
     expect(sheet).toHaveTextContent('Real money');
@@ -377,16 +392,131 @@ describe('a Trading 212 account', () => {
     await waitFor(() =>
       expect(calls).toContainEqual({ call: 'DELETE /api/trading212/connections/t1' }),
     );
+    expect(await screen.findByText(/^Not connected: nothing new is read/)).toBeVisible();
+    expect(screen.getByRole('heading', { name: /last known/ })).toBeVisible();
+    await fireEvent.click(screen.getByRole('link', { name: 'Go to the accounts' }));
     expect(await screen.findByText(/Not connected · as of/)).toBeVisible();
-    expect(screen.getByText('Trading 212 Invest')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Connect again' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Trading 212 Invest' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Connect again' })).toBeVisible();
   });
 
   it('speaks Portuguese', async () => {
     setLocale('pt-BR');
     await show({ connections: [connection()], accounts: [ACCOUNT] });
     expect(await screen.findByRole('heading', { name: 'Investimentos' })).toBeVisible();
-    const row = await screen.findByRole('button', { name: /Trading 212 Invest/ });
+    const row = await screen.findByRole('link', { name: /Trading 212 Invest/ });
     await waitFor(() => expect(row).toHaveTextContent('Caixa e 4 ativos'));
+  });
+});
+
+describe("an investment account's screen", () => {
+  const there = { connections: [connection()], accounts: [ACCOUNT] };
+
+  it('says what was put in, what it holds and what moved', async () => {
+    await show(there);
+    const main = await openAccount();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Trading 212 Invest');
+    expect(screen.getByRole('link', { name: /^Accounts/ })).toHaveAttribute('aria-current', 'page');
+    expect(main).toHaveTextContent(/Put in €8,000.00/);
+    expect(main).toHaveTextContent(/Taken out −€250.00/);
+    expect(main).toHaveTextContent(/Put in, net €7,750.00/);
+    expect(main).toHaveTextContent('Cash matches Trading 212 · checked');
+    expect(
+      screen.getByRole('img', {
+        name: 'Worth €8,340.63 now; €7,750.00 put in, net. History from 3 Feb 2026.',
+      }),
+    ).toBeInTheDocument();
+    const apple = screen.getByRole('button', { name: /Apple/ });
+    expect(apple).toHaveTextContent('3.5 × $228.80 · cost €712.40');
+    expect(apple).toHaveTextContent('€756.39 9%');
+    expect(main).toHaveTextContent('Cash movements · December');
+    for (const said of [
+      'Taken from savings · to Checking',
+      'Saving · from Checking',
+      '37.32 shares · stays in the account',
+      'Other side not known yet',
+      'between my accounts · not counted',
+    ]) {
+      expect(main).toHaveTextContent(said);
+    }
+  });
+
+  it('opens the buys and sells of a holding', async () => {
+    await show(there);
+    await openAccount();
+    await fireEvent.click(screen.getByRole('button', { name: /Apple/ }));
+    const panel = await screen.findByRole('dialog', { name: 'Apple' });
+    expect(panel).toHaveTextContent('US0378331005');
+    expect(panel).toHaveTextContent('in US dollars');
+    expect(panel).toHaveTextContent('12 Mar 2026');
+    await waitFor(() => expect(panel).toHaveTextContent('FX fee €0.15 inside'));
+    expect(within(panel).getAllByText('Buy')).toHaveLength(4);
+    await fireEvent.click(within(panel).getByRole('button', { name: 'Show 2 more' }));
+    expect(within(panel).getAllByText('Buy')).toHaveLength(6);
+    expect(panel).toHaveTextContent('not transactions, and never in the month');
+    await fireEvent.click(within(panel).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('writes out the sum when the cash is off', async () => {
+    const off = investment({
+      cash_check: {
+        checked_at: '2026-12-16T14:00:00Z',
+        reported_minor: 14_235,
+        off_minor: -310,
+        matched: { at: '2026-12-10T12:00:00Z', cash_minor: 12_477 },
+        since: [
+          { at: '2026-12-11T10:00:00Z', kind: 'dividend', name: 'Vanguard', amount_minor: 2_068 },
+          { at: '2026-12-16T10:00:00Z', kind: 'deposit', name: null, amount_minor: 10_000 },
+          { at: '2026-12-16T11:00:00Z', kind: 'buy', name: 'Vanguard', amount_minor: -10_000 },
+        ],
+      },
+    });
+    const { calls } = await show({ ...there, investment: off });
+    const main = await openAccount();
+    expect(main).toHaveTextContent('Rahvo is €3.10 off from Trading 212’s cash.');
+    expect(main).toHaveTextContent('says €142.35; the movements Rahvo has add up to €145.45');
+    await fireEvent.click(screen.getByRole('button', { name: 'See what is around it' }));
+    const panel = screen.getByRole('dialog', { name: '€3.10 off' });
+    expect(panel).toHaveTextContent('Vanguard · buy −€100.00');
+    expect(panel).toHaveTextContent('Rahvo expects €145.45');
+    expect(panel).toHaveTextContent('Off by −€3.10');
+    await fireEvent.click(within(panel).getByRole('button', { name: 'Sync now' }));
+    await waitFor(() => expect(calls).toContainEqual({ call: 'POST /api/connections/t1/sync' }));
+  });
+
+  it('can be left out of the month', async () => {
+    const { calls } = await show(there);
+    const main = await openAccount();
+    const counts = within(main).getByRole('checkbox', { name: /Counts in the month/ });
+    expect(counts).toBeChecked();
+    await fireEvent.click(counts);
+    expect(calls).toContainEqual({ call: 'PATCH /api/accounts/i1', body: { tracked: false } });
+    await waitFor(() => expect(counts).not.toBeChecked());
+  });
+
+  it('keeps every figure hidden while amounts are', async () => {
+    setHideAmounts(true);
+    await show(there);
+    const main = await openAccount();
+    await fireEvent.click(screen.getByRole('button', { name: /Apple/ }));
+    await screen.findByText('Buys and sells');
+    expect(main.innerHTML).not.toMatch(/8,340|8,198|142\.35|756\.39|712\.40|7,750|37\.32/);
+    expect(screen.getByRole('dialog').innerHTML).not.toMatch(/756\.39|712\.40|0\.84|100\.0/);
+  });
+
+  it('lists the dividends and interest of a year', async () => {
+    await show(there);
+    await openAccount();
+    await fireEvent.click(screen.getByRole('link', { name: 'Dividends and interest' }));
+    expect(await screen.findByRole('heading', { name: 'Received in 2026' })).toBeVisible();
+    expect(location.pathname).toBe('/accounts/i1/dividends');
+    const main = screen.getByRole('main');
+    expect(main).toHaveTextContent('+€21.09');
+    expect(main).toHaveTextContent('Interest on cash +€2.62');
+    await fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2025' } });
+    expect(await screen.findByText('Nothing was received in 2025.')).toBeVisible();
+    await fireEvent.click(screen.getByRole('link', { name: 'Back to the account' }));
+    expect(await screen.findByRole('heading', { name: 'Holdings' })).toBeVisible();
   });
 });

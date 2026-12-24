@@ -15,7 +15,16 @@
   import { t, type MessageKey } from './lib/i18n/index.svelte';
   import { MonthData } from './lib/month/data.svelte';
   import { notifyEnding } from './lib/notify';
-  import { current, go, guard, pathOf, PRIVATE, query, type Place } from './lib/router.svelte';
+  import {
+    current,
+    currentAccount,
+    go,
+    guard,
+    pathOf,
+    PRIVATE,
+    query,
+    type Place,
+  } from './lib/router.svelte';
   import { hostOf, isApp, savedServer, savedToken, saveServer } from './lib/server';
   import ErrorBanner from './lib/ui/ErrorBanner.svelte';
   import Icon from './lib/ui/Icon.svelte';
@@ -28,6 +37,8 @@
   import Analytics from './screens/Analytics.svelte';
   import AddButton from './screens/entry/AddButton.svelte';
   import Toast from './screens/entry/Toast.svelte';
+  import Dividends from './screens/Dividends.svelte';
+  import Investment from './screens/Investment.svelte';
   import Month from './screens/Month.svelte';
   import Plan from './screens/Plan.svelte';
   import Review from './screens/Review.svelte';
@@ -209,6 +220,8 @@
     'review',
     'accounts',
     'card',
+    'investment',
+    'dividends',
     'categories',
   ];
 
@@ -298,8 +311,8 @@
 
   /** Rahvo was opened: the investments are read again, at most once a minute. */
   function refreshValues() {
-    // The accounts screen asks by itself, as it shows them.
-    if (place === 'accounts') return;
+    // The screens that show what they are worth ask by themselves.
+    if (place === 'accounts' || place === 'investment') return;
     api.refreshValues().catch(() => {
       // What they were worth before is still there.
     });
@@ -321,8 +334,15 @@
   const shown = $derived(month.view?.month ?? null);
   const monthTitle = $derived(capital(monthName(shown?.period.month ?? day)));
 
-  /** A card is called by its name. */
-  const cardName = $derived(place === 'card' && desk.accountOf(query('id') ?? '')?.name);
+  /** The investment account on screen. */
+  const account = $derived(currentAccount());
+  const title = $derived.by(() => {
+    if (place === 'month') return monthTitle;
+    // A card and an investment account are called by their name.
+    const shown = place === 'card' ? query('id') : place === 'investment' ? account : null;
+    const name = shown ? desk.accountOf(shown)?.name : null;
+    return name || (place ? t(TITLES[place]) : '');
+  });
 
   const TITLES: Record<Place, MessageKey> = {
     month: 'nav.month',
@@ -332,6 +352,8 @@
     review: 'nav.review',
     accounts: 'nav.accounts',
     card: 'cards.card',
+    investment: 't212.investments',
+    dividends: 'invest.dividends',
     settings: 'nav.settings',
     categories: 'categories.title',
     account: 'account.yours',
@@ -415,7 +437,7 @@
     {me}
     {place}
     questions={desk.questions?.length ?? 0}
-    title={place === 'month' ? monthTitle : cardName || t(TITLES[place])}
+    {title}
     actions={place === 'month' ? monthActions : writeActions}
     onSignOut={signOut}
   >
@@ -441,6 +463,10 @@
       <Accounts {api} {me} {desk} {banks} bind:adding onRetry={load} onWrite={write} />
     {:else if place === 'card'}
       <Card {api} {desk} {banks} onRetry={load} />
+    {:else if place === 'investment' && account}
+      {#key account}<Investment {api} {desk} {account} />{/key}
+    {:else if place === 'dividends' && account}
+      {#key account}<Dividends {api} {account} today={day} />{/key}
     {:else if place === 'categories'}
       <Categories {api} {desk} onRetry={load} onSee={see} />
     {:else if place === 'account'}

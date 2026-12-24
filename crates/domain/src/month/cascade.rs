@@ -70,6 +70,10 @@ pub struct Cascade {
     /// Savings linked to no plan item: they still count as saving.
     pub other_saving_minor: i64,
     pub other_saving: Vec<Uuid>,
+    /// Money taken out of investments to spend: it lowers the Saving line, which
+    /// may go below zero.
+    pub taken_from_savings_minor: i64,
+    pub taken_from_savings: Vec<Uuid>,
     pub unplanned: Vec<Uuid>,
 }
 
@@ -126,6 +130,11 @@ impl Ledger {
         for tx in txs {
             let item = tx.plan_item.and_then(|id| Some((id, *plan.get(&id)?)));
             match (tx.flow, item) {
+                (Flow::Transfer, _) if tx.taken_from_savings => {
+                    // The side that arrived is positive, the one that left isn't.
+                    cascade.taken_from_savings_minor += tx.amount_minor.abs();
+                    cascade.taken_from_savings.push(tx.id);
+                }
                 // Neither income nor spending, whatever it is linked to.
                 (Flow::Transfer | Flow::Ignored, _) => {}
                 // The side that left the checking account counted it already.
@@ -165,7 +174,8 @@ impl Ledger {
                 .sum::<i64>()
         };
         let fixed = counted(PlanItemType::Fixed);
-        let saving = counted(PlanItemType::Saving) + cascade.other_saving_minor;
+        let saving = counted(PlanItemType::Saving) + cascade.other_saving_minor
+            - cascade.taken_from_savings_minor;
         let variable = counted(PlanItemType::Variable);
         cascade.fixed_minor = fixed;
         cascade.saving_minor = saving;
@@ -323,6 +333,47 @@ mod tests {
             Some(1_252)
         );
         sum_holds(c);
+    }
+
+    #[test]
+    fn money_taken_from_savings_lowers_the_saving_line() {
+        // €250.00 from the investments to the checking account on 17 December.
+        let withdrawal = |on, amount_minor| Tx {
+            flow: Flow::Transfer,
+            taken_from_savings: true,
+            ..saving(on, amount_minor)
+        };
+        let mut ledger = normal();
+        ledger.txs.push(withdrawal("2026-12-17", 25_000));
+        let c = december(&ledger).cascade;
+        assert_eq!(c.saving_minor, 5_000);
+        assert_eq!(c.taken_from_savings_minor, 25_000);
+        assert_eq!(c.taken_from_savings.len(), 1);
+        assert_eq!(c.income_minor, 249_500, "it is no income");
+        assert_eq!(c.free_now_minor, 36_270);
+        sum_holds(&c);
+
+        // Put aside and taken back in one month: nothing was saved.
+        ledger.txs.push(saving("2026-12-10", 25_000));
+        let c = december(&ledger).cascade;
+        assert_eq!(c.saving_minor, 30_000);
+        assert_eq!(c.free_now_minor, 11_270);
+
+        // More taken than put aside, known only by the side that arrived.
+        ledger.txs.push(withdrawal("2026-12-18", -40_000));
+        let c = december(&ledger).cascade;
+        assert_eq!(c.saving_minor, -10_000);
+        assert_eq!(c.free_now_minor, 51_270);
+        sum_holds(&c);
+    }
+
+    #[test]
+    fn of_an_investment_account_only_what_is_taken_out_is_seen() {
+        use crate::{month::is_seen, record::AccountKind};
+        assert!(is_seen(AccountKind::Checking, false));
+        assert!(is_seen(AccountKind::Savings, false));
+        assert!(!is_seen(AccountKind::Investment, false));
+        assert!(is_seen(AccountKind::Investment, true));
     }
 
     #[test]

@@ -9,7 +9,7 @@
   import { weekDay } from '../../lib/dates';
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { countsIn, nameOf } from '../../lib/entry/draft';
-  import { historyLines, isRefund, otherSide, whatFor } from '../../lib/entry/text';
+  import { historyLines, isInside, isRefund, otherSide, whatFor } from '../../lib/entry/text';
   import { t } from '../../lib/i18n/index.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import CategoryBlock from '../categories/Block.svelte';
@@ -48,9 +48,11 @@
   const over = $derived(
     t(tx.deleted ? 'entry.deleted_title' : tx.manual ? 'transactions.by_hand' : 'entry.from_bank'),
   );
+  const inside = $derived(isInside(tx, desk.accounts));
   // A credit that counts can be the salary, or money back on something.
   const credit = $derived(
     !tx.deleted &&
+      !inside &&
       !tx.main_income &&
       tx.amount_minor > 0 &&
       (tx.flow === 'income' || tx.flow === 'expense'),
@@ -70,7 +72,7 @@
     [t('entry.date'), weekDay(tx.booked_on)],
     [t('entry.account'), desk.accountOf(tx.account_id)?.name ?? ''],
     ...(other ? [other] : []),
-    [t('entry.plan'), whatFor(tx, desk.items, desk.start)],
+    [t('entry.plan'), inside ? t('invest.not_counted') : whatFor(tx, desk.items, desk.start)],
     ...(tx.transfer ? [[t('entry.matched'), t(matchedBy(tx.transfer))]] : []),
   ]);
 </script>
@@ -167,7 +169,7 @@
         {@render apart()}
         {#if tx.flow !== 'saving'}{@render ignore()}{/if}
       </Actions>
-    {:else if tx.main_income || tx.flow === 'saving'}
+    {:else if tx.main_income || tx.flow === 'saving' || inside}
       <div class="en-pad"></div>
     {:else}
       <Actions {desk}>

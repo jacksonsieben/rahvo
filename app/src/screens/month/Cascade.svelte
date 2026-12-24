@@ -72,7 +72,8 @@
               {row.value === null
                 ? '—'
                 : amount(row.value, currency, {
-                    sign: row.key === 'income' || row.key === 'carried',
+                    // More may be taken from savings than put in.
+                    sign: ['income', 'carried', 'saving'].includes(row.key),
                   })}
             </span>
             <span class="cz__chev" aria-hidden="true"><Icon name="chevron" /></span>

@@ -196,6 +196,7 @@ struct LineRow {
     counterparty_name: Option<String>,
     flow: Option<String>,
     transfer_into: Option<String>,
+    transfer_into_tracked: Option<bool>,
 }
 
 /// A card and all that its statements are worked out from.
@@ -256,7 +257,8 @@ async fn cards(
     }
     let found: Vec<LineRow> = sqlx::query_as(
         "SELECT t.id, t.account_id, d.counts_on, t.booked_on, t.amount_minor, t.description,
-                t.counterparty_name, f.flow, x.kind AS transfer_into
+                t.counterparty_name, f.flow, x.kind AS transfer_into,
+                x.tracked AS transfer_into_tracked
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
          CROSS JOIN LATERAL (SELECT counts_on(a.kind, t.booked_on, t.raw)) d(counts_on)
@@ -269,7 +271,7 @@ async fn cards(
            AND d.counts_on <= $3
          UNION ALL
          SELECT p.transaction_id, p.account_id, p.booked_on, p.booked_on, p.amount_minor,
-                p.description, p.counterparty_name, 'transfer', NULL
+                p.description, p.counterparty_name, 'transfer', NULL, NULL
          FROM card_payments_out p
          WHERE p.user_id = $1 AND p.account_id = ANY($2) AND p.booked_on <= $3
          ORDER BY 3, 4, 1",
@@ -284,7 +286,7 @@ async fn cards(
         let flow = flow_of(
             "credit_card",
             row.flow.as_deref(),
-            row.transfer_into.as_deref(),
+            row.transfer_into.as_deref().zip(row.transfer_into_tracked),
             false,
             row.amount_minor,
         )?;
