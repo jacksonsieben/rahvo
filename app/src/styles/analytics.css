@@ -321,7 +321,7 @@
   min-height: 192px;
   padding: 0;
   border: 0;
-  background: none;
+  background: var(--surface);
   color: var(--ink-2);
   font: 500 10px/1 var(--font-mono);
   cursor: pointer;
@@ -329,8 +329,13 @@
 .an-col:hover {
   background: var(--surface-2);
 }
+/* Over the dashes of the usual, which would strike it through. */
 .an-col__val {
-  margin-bottom: 4px;
+  position: relative;
+  z-index: 1;
+  margin-bottom: 2px;
+  padding: 2px;
+  background: inherit;
   white-space: nowrap;
 }
 .an-col__bar {
@@ -401,6 +406,18 @@
 }
 .an-ytab thead th {
   white-space: normal;
+}
+/* Three columns of amounts fit the narrowest phone. */
+@media (max-width: 699px) {
+  .an-ytab {
+    font-size: 12px;
+  }
+  .an-ytab :is(th, td) {
+    padding: 8px 6px;
+  }
+  .an-ytab th[scope='row'] {
+    white-space: normal;
+  }
 }
 .an-tab__so {
   display: block;
