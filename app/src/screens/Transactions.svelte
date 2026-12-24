@@ -6,7 +6,7 @@
   import type { Api, Transaction } from '../lib/api/client';
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
   import { nameOf } from '../lib/entry/draft';
-  import { dayHeading, movement, shapeOf, whatFor } from '../lib/entry/text';
+  import { dayHeading, isInside, movement, shapeOf, whatFor } from '../lib/entry/text';
   import { locale, t } from '../lib/i18n/index.svelte';
   import { money } from '../lib/money';
   import { amount } from '../lib/month/text';
@@ -39,10 +39,13 @@
   const deleted = $derived(desk.transactions.filter((tx) => tx.deleted).length);
   const none = $derived(deleted === desk.transactions.length);
 
+  const forWhat = (tx: Transaction) =>
+    isInside(tx, desk.accounts) ? t('invest.not_counted') : whatFor(tx, desk.items, desk.start);
+
   const about = (tx: Transaction) =>
     [
       movement(tx, desk.accounts) ??
-        `${desk.accountOf(tx.account_id)?.name ?? ''} · ${whatFor(tx, desk.items, desk.start)}`,
+        `${desk.accountOf(tx.account_id)?.name ?? ''} · ${forWhat(tx)}`,
       tx.deleted && t('transactions.deleted'),
     ]
       .filter(Boolean)
@@ -51,7 +54,7 @@
   function matches(tx: Transaction, wanted: string): boolean {
     // Hidden amounts are dots here too: a search must not reveal them.
     const figure = amount(tx.amount_minor, tx.currency, { sign: true });
-    const what = whatFor(tx, desk.items, desk.start);
+    const what = forWhat(tx);
     const text = `${nameOf(tx)} ${what} ${movement(tx, desk.accounts) ?? ''} ${figure}`;
     return text.toLowerCase().includes(wanted);
   }

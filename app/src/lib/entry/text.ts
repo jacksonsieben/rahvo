@@ -1,5 +1,6 @@
 /* The words of what is written by hand: transactions, plan items, history. */
 import type {
+  AccountKind,
   Cascade,
   MonthItem,
   MonthView,
@@ -42,6 +43,20 @@ export function shapeOf(tx: Transaction, items: readonly PlanItem[]): string {
 export function isRefund(tx: Transaction, items: readonly PlanItem[]): boolean {
   if (tx.amount_minor <= 0) return false;
   return tx.flow === 'expense' || (tx.flow === 'income' && itemOf(tx, items) !== undefined);
+}
+
+/**
+ * Whether it moved inside an investment account: a dividend, interest or a fee
+ * is no income nor expense of the month (spec 08).
+ */
+export function isInside(
+  tx: Transaction,
+  accounts: readonly { id: string; kind: AccountKind }[],
+): boolean {
+  return (
+    (tx.flow === 'income' || tx.flow === 'expense') &&
+    accounts.find(({ id }) => id === tx.account_id)?.kind === 'investment'
+  );
 }
 
 /** What a transaction is for, in the words of the plan. */
@@ -191,6 +206,7 @@ const NOTHING: Cascade = {
   carried_minor: null,
   fixed_minor: 0,
   saving_minor: 0,
+  taken_from_savings_minor: 0,
   variable_minor: 0,
   free_to_spend_minor: 0,
   unplanned_minor: 0,

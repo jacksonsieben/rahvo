@@ -12,7 +12,15 @@
   import { providerErrorText } from './lib/errors';
   import { t, type MessageKey } from './lib/i18n/index.svelte';
   import { MonthData } from './lib/month/data.svelte';
-  import { current, go, guard, pathOf, PRIVATE, type Place } from './lib/router.svelte';
+  import {
+    current,
+    currentAccount,
+    go,
+    guard,
+    pathOf,
+    PRIVATE,
+    type Place,
+  } from './lib/router.svelte';
   import { hostOf, isApp, savedServer, savedToken, saveServer } from './lib/server';
   import ErrorBanner from './lib/ui/ErrorBanner.svelte';
   import Icon from './lib/ui/Icon.svelte';
@@ -22,6 +30,8 @@
   import Accounts from './screens/Accounts.svelte';
   import AddButton from './screens/entry/AddButton.svelte';
   import Toast from './screens/entry/Toast.svelte';
+  import Dividends from './screens/Dividends.svelte';
+  import Investment from './screens/Investment.svelte';
   import Month from './screens/Month.svelte';
   import Plan from './screens/Plan.svelte';
   import Review from './screens/Review.svelte';
@@ -187,7 +197,14 @@
   guard(() => desk.mayLeave());
 
   /** The places that show or change what is written by hand. */
-  const BY_HAND: readonly (Place | null)[] = ['transactions', 'plan', 'review', 'accounts'];
+  const BY_HAND: readonly (Place | null)[] = [
+    'transactions',
+    'plan',
+    'review',
+    'accounts',
+    'investment',
+    'dividends',
+  ];
 
   /** Loads what the place on screen shows, in the open month. */
   function load() {
@@ -232,8 +249,8 @@
 
   /** Rahvo was opened: the investments are read again, at most once a minute. */
   function refreshValues() {
-    // The accounts screen asks by itself, as it shows them.
-    if (place === 'accounts') return;
+    // The screens that show what they are worth ask by themselves.
+    if (place === 'accounts' || place === 'investment') return;
     api.refreshValues().catch(() => {
       // What they were worth before is still there.
     });
@@ -253,12 +270,22 @@
   const shown = $derived(month.view?.month ?? null);
   const monthTitle = $derived(capital(monthName(shown?.period.month ?? day)));
 
+  /** The investment account on screen. */
+  const account = $derived(currentAccount());
+  const title = $derived.by(() => {
+    if (place === 'month') return monthTitle;
+    const name = place === 'investment' && account ? desk.accountOf(account)?.name : null;
+    return name ?? (place ? t(TITLES[place]) : '');
+  });
+
   const TITLES: Record<Place, MessageKey> = {
     month: 'nav.month',
     transactions: 'nav.transactions',
     plan: 'nav.plan',
     review: 'nav.review',
     accounts: 'nav.accounts',
+    investment: 't212.investments',
+    dividends: 'invest.dividends',
     settings: 'nav.settings',
     account: 'account.yours',
     'sign-in': 'sign_in.title',
@@ -339,7 +366,7 @@
     {me}
     {place}
     questions={desk.questions?.length ?? 0}
-    title={place === 'month' ? monthTitle : t(TITLES[place])}
+    {title}
     actions={place === 'month' ? monthActions : writeActions}
     onSignOut={signOut}
   >
@@ -359,6 +386,10 @@
       <Review {api} {desk} onRetry={load} />
     {:else if place === 'accounts'}
       <Accounts {api} {me} {desk} bind:adding onRetry={load} onWrite={write} />
+    {:else if place === 'investment' && account}
+      {#key account}<Investment {api} {desk} {account} />{/key}
+    {:else if place === 'dividends' && account}
+      {#key account}<Dividends {api} {account} today={day} />{/key}
     {:else if place === 'account'}
       <Account {api} {me} onChanged={(next) => (me = next)} onSignOut={signOut} />
     {:else}

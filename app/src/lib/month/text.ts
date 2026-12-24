@@ -224,6 +224,10 @@ function reservedMeta(key: 'fixed' | 'saving', month: Month, currency: string): 
     }
   }
   if (moved > 0) parts.push(t('month.meta_moved', { count: moved }));
+  if (key === 'saving' && month.taken_from_savings.length > 0) {
+    const taken = amount(0 - month.cascade.taken_from_savings_minor, currency);
+    parts.push(t('month.meta_taken', { amount: taken }));
+  }
   return parts.length > 0 ? parts.join(' · ') : t('month.meta_not_planned');
 }
 
@@ -253,14 +257,38 @@ export function itemMeta(item: MonthItem, month: Month, currency: string): strin
   if (item.status === 'paid') {
     const day = item.last_payment_on ? shortDay(item.last_payment_on) : '';
     const paid = t(item.type === 'saving' ? 'month.item_done' : 'month.item_paid', { day }).trim();
-    return item.actual_minor === item.planned_minor
-      ? paid
-      : `${paid} · ${t('month.item_planned', { amount: figures(item.planned_minor) })}`;
+    const parts = [paid];
+    const to = item.type === 'saving' ? item.payments.at(-1)?.other_side : null;
+    if (to) parts.push(t('month.item_to', { account: to.account }));
+    if (item.actual_minor !== item.planned_minor) {
+      parts.push(t('month.item_planned', { amount: figures(item.planned_minor) }));
+    }
+    return parts.join(' · ');
   }
   if (isClosed(month)) return t('month.item_never_paid', { month: monthName(month.period.month) });
   if (!item.due_on) return t('month.item_to_come');
   const day = shortDay(item.due_on);
   return t(item.status === 'missing' ? 'month.item_missing' : 'month.item_due', { day });
+}
+
+/** The two sides of a transfer the month shows, the one that sent first. */
+export interface Sides {
+  from: Side;
+  to: Side;
+}
+export interface Side {
+  account: string;
+  booked_on: string | null;
+  amount_minor: number | null;
+  currency: string;
+}
+
+/** Null when it is no transfer, or its other side isn't known. */
+export function sidesOf(tx: MonthTransaction, currency: string): Sides | null {
+  if (!tx.other_side) return null;
+  const { account, booked_on, amount_minor } = tx;
+  const here: Side = { account, booked_on, amount_minor, currency };
+  return amount_minor < 0 ? { from: here, to: tx.other_side } : { from: tx.other_side, to: here };
 }
 
 /** "2 Dec, 2 Nov and 1 Oct" */
