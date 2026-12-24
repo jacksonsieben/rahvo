@@ -93,9 +93,8 @@ providers yet.
 
 Rahvo reads bank accounts through [Enable Banking](https://enablebanking.com),
 as an application of your own. Without one, Rahvo works in **restricted mode**:
-no bank can be connected, the app says why, and everything else works.
-(Connecting a bank from the app comes in a later version; this is what the
-server needs for it.)
+no bank can be connected, the app says why, and everything else works. With
+one, you connect a bank from the app, under **Accounts**.
 
 1. Register an application in Enable Banking's control panel, with the redirect
    address `https://<domain>/api/connections/callback`, and download its private
@@ -209,6 +208,21 @@ docker compose up -d
 
 Then delete `rahvo.dump`: it is not encrypted. The backup doesn't have
 `secrets/` or `.env`.
+
+**On a schedule**, the image has `rahvo-backup`, the same backup made inside the
+API's container, for a scheduler that runs commands there (Coolify's scheduled
+tasks, or cron with `docker compose exec -T api rahvo-backup`). It writes
+`rahvo-<UTC time>.backup` and keeps the newest few; copy that folder off the
+server (a volume backup to S3, rsync).
+
+| Variable | |
+|---|---|
+| `RAHVO_BACKUP_PUBLIC_KEY` | the `rahvo-backup-public-1:…` line, or a file that has it (required) |
+| `RAHVO_BACKUP_DIR` | where the backups go (`/var/lib/rahvo/backups`; mount a volume there) |
+| `RAHVO_BACKUP_KEEP` | how many to keep (`2`) |
+
+How the production instance runs, and what its operator does by hand, is in
+[docs/production.md](docs/production.md).
 
 ### Post-quantum TLS
 

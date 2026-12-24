@@ -183,3 +183,5 @@ the Release workflow calls the webhook once the image's tags are pushed, and
 Coolify pulls the new `latest` and restarts the app. Without
 `DEPLOY_WEBHOOK_URL` it says *not deployed* in its summary. The previews of
 pull requests are not affected: they still use each PR's own preview image.
+
+The production instance and its setup: [production](production.md).
