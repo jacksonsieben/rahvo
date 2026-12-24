@@ -471,7 +471,7 @@ What the code settles where the text above leaves room: the categories
 (`crates/domain/src/category.rs`, `crates/api/src/categories.rs`,
 `migrations/0014_categories.sql`), then the rules and suggestions
 (`crates/domain/src/categorise/`, `crates/api/src/categorise.rs` and
-`category_rules.rs`, `migrations/0015_category_rules.sql`).
+`category_rules.rs`, `migrations/0017_category_rules.sql`).
 
 - **A category is one string in the API**: a built-in one's key (`groceries`) or
   an own one's id. Built-in names come in the language asked for
