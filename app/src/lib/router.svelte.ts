@@ -20,8 +20,12 @@ export const ROUTES = {
   '/server': 'server',
 } as const;
 
-export type Path = keyof typeof ROUTES;
-export type Place = (typeof ROUTES)[Path];
+type Fixed = keyof typeof ROUTES;
+export type Path = Fixed | `/accounts/${string}`;
+/** The two about one investment account have its id in their path. */
+export type Place = (typeof ROUTES)[Fixed] | 'investment' | 'dividends';
+
+const INVESTMENT = /^\/accounts\/([^/]+)(\/dividends)?$/;
 
 /** The places that need someone signed in. */
 export const PRIVATE: readonly Place[] = [
@@ -31,6 +35,8 @@ export const PRIVATE: readonly Place[] = [
   'plan',
   'review',
   'accounts',
+  'investment',
+  'dividends',
   'settings',
   'categories',
   'category-rules',
@@ -40,7 +46,9 @@ export const PRIVATE: readonly Place[] = [
 
 export function placeOf(pathname: string): Place | null {
   const path = pathname.replace(/\/+$/, '') || '/';
-  return path in ROUTES ? ROUTES[path as Path] : null;
+  const investment = INVESTMENT.exec(path);
+  if (investment) return investment[2] ? 'dividends' : 'investment';
+  return path in ROUTES ? ROUTES[path as Fixed] : null;
 }
 
 export function pathOf(place: Place): Path {
@@ -68,6 +76,11 @@ addEventListener('popstate', () => {
 /** The place on screen; an unknown path shows the month. */
 export function current(): Place {
   return placeOf(state.path) ?? 'month';
+}
+
+/** The investment account the path names, if it names one. */
+export function currentAccount(): string | null {
+  return INVESTMENT.exec(state.path.replace(/\/+$/, ''))?.[1] ?? null;
 }
 
 /** Goes to `path`; `replace` keeps the history entry (redirects). */

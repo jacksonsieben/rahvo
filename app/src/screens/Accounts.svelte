@@ -18,6 +18,8 @@
   import { locale, t, tn, type MessageKey } from '../lib/i18n/index.svelte';
   import { money } from '../lib/money';
   import { mark } from '../lib/month/cascade';
+  import { amount } from '../lib/month/text';
+  import { navigate } from '../lib/router.svelte';
   import { moment, warning } from '../lib/trading212';
   import Amount from '../lib/ui/Amount.svelte';
   import EmptyFigure from '../lib/ui/EmptyFigure.svelte';
@@ -139,6 +141,16 @@
   let investment = $state<Connection | null>(null);
   let connected = $state(false);
   let now = $state(new Date());
+
+  const worthOf = (accounts: Account[]) => {
+    const [first] = accounts;
+    // Rahvo adds no currencies together.
+    if (!first || accounts.some(({ currency }) => currency !== first.currency)) return null;
+    const total = accounts.reduce((sum, { balance_minor }) => sum + (balance_minor ?? 0), 0);
+    return money(total, first.currency);
+  };
+  /** What the investments are worth together. */
+  const invested = $derived(worthOf(desk.accounts.filter(({ investment }) => investment !== null)));
 
   function giveKey(connection: Connection | null) {
     investing = false;
@@ -275,6 +287,26 @@
   </li>
 {/snippet}
 
+{#snippet investmentRow(connection: Connection, account: Account | undefined)}
+  <span class="lrow__lead" aria-hidden="true">T2</span>
+  <span class="lrow__body">
+    <span class="lrow__title d-block">{account?.name ?? connection.institution}</span>
+    <span class="lrow__meta d-block">{aboutInvestment(connection)}</span>
+  </span>
+  <span class="lrow__trail">
+    {#if account?.investment}
+      <span class="num d-block">{amount(account.balance_minor ?? 0, account.currency)}</span>
+    {/if}
+    {#if connection.trading212?.first_sync}
+      <span class="chip chip--warn">{t('t212.syncing')}</span>
+    {:else if connection.status !== 'active'}
+      <span class="chip chip--{chip(connection.status)}">
+        {t(connection.status === 'revoked' ? 't212.key_refused' : STATUS[connection.status])}
+      </span>
+    {/if}
+  </span>
+{/snippet}
+
 <svelte:document onvisibilitychange={visible} />
 
 {#if desk.error}<Failed error={desk.error} {onRetry} />{/if}
@@ -392,7 +424,10 @@
       {#if investments.length > 0 || disconnected.length > 0 || status?.trading212}
         {@const more = investments.length > 0 || disconnected.length > 0}
         <section>
-          <div class="section-title"><h2>{t('t212.investments')}</h2></div>
+          <div class="section-title">
+            <h2>{t('t212.investments')}</h2>
+            {#if invested}<span class="amount"><Amount value={invested} /></span>{/if}
+          </div>
           {#each warnings as { connection, says } (connection.id)}
             <div class="banner banner--{says.tone}" role="status">
               <Icon name="info" />
@@ -412,40 +447,26 @@
               {#each investments as connection (connection.id)}
                 {@const account = investmentOf(connection)}
                 <li>
-                  <button class="lrow" type="button" onclick={() => openInvestment(connection)}>
-                    <span class="lrow__lead" aria-hidden="true">T2</span>
-                    <span class="lrow__body">
-                      <span class="lrow__title d-block">
-                        {account?.name ?? connection.institution}
-                      </span>
-                      <span class="lrow__meta d-block">{aboutInvestment(connection)}</span>
-                    </span>
-                    <span class="lrow__trail">
-                      {#if account?.investment}
-                        <span class="num d-block">
-                          <Amount value={money(account.balance_minor ?? 0, account.currency)} />
-                        </span>
-                      {/if}
-                      {#if connection.trading212?.first_sync}
-                        <span class="chip chip--warn">{t('t212.syncing')}</span>
-                      {:else if connection.status !== 'active'}
-                        <span class="chip chip--{chip(connection.status)}">
-                          {t(
-                            connection.status === 'revoked'
-                              ? 't212.key_refused'
-                              : STATUS[connection.status],
-                          )}
-                        </span>
-                      {/if}
-                    </span>
-                  </button>
+                  {#if account && !connection.trading212?.first_sync}
+                    {@const to = `/accounts/${account.id}` as const}
+                    <a class="lrow" href={to} onclick={(e) => navigate(e, to)}>
+                      {@render investmentRow(connection, account)}
+                    </a>
+                  {:else}
+                    <button class="lrow" type="button" onclick={() => openInvestment(connection)}>
+                      {@render investmentRow(connection, account)}
+                    </button>
+                  {/if}
                 </li>
               {/each}
               {#each disconnected as account (account.id)}
+                {@const to = `/accounts/${account.id}` as const}
                 <li class="lrow">
                   <span class="lrow__lead" aria-hidden="true">T2</span>
                   <span class="lrow__body">
-                    <span class="lrow__title d-block">{account.name}</span>
+                    <a class="lrow__title d-block" href={to} onclick={(e) => navigate(e, to)}>
+                      {account.name}
+                    </a>
                     <span class="lrow__meta d-block">
                       {account.investment
                         ? t('t212.disconnected', { time: moment(account.investment.read_at, now) })

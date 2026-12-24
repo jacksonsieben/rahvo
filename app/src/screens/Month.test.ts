@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.svelte';
-import { Api, type Carry, type Me, type Month } from '../lib/api/client';
+import { Api, type Carry, type Me, type Month, type OtherSide } from '../lib/api/client';
 import { setLocale } from '../lib/i18n/index.svelte';
 import { setHideAmounts } from '../lib/prefs.svelte';
 import { go } from '../lib/router.svelte';
@@ -222,6 +222,86 @@ describe('what is behind a line', () => {
     expect(
       screen.getByRole('dialog', { name: 'December · Carried from November' }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('money in and out of investments', () => {
+  const side = (change: Partial<OtherSide>): OtherSide => ({
+    account_id: 'i1',
+    account: 'Trading 212 Invest',
+    kind: 'investment',
+    booked_on: '2026-12-16',
+    amount_minor: 10000,
+    currency: 'EUR',
+    ...change,
+  });
+  const invested = (taken: number): Month => {
+    const month = december();
+    const cascade = { ...month.cascade, saving_minor: 40000 - taken };
+    return december({
+      cascade: { ...cascade, taken_from_savings_minor: taken },
+      other_saving: [
+        transaction('in', 'Trading 212', -10000, '2026-12-15', false, { other_side: side({}) }),
+      ],
+      taken_from_savings: [
+        transaction('out', 'Withdrawal', -taken, '2026-12-17', false, {
+          account: 'Trading 212 Invest',
+          other_side: side({
+            account_id: 'c1',
+            account: 'Checking',
+            kind: 'checking',
+            booked_on: '2026-12-18',
+            amount_minor: taken,
+          }),
+        }),
+      ],
+      left_invested: [{ account_id: 'i1', account: 'Trading 212 Invest', amount_minor: 2109 }],
+    });
+  };
+
+  it('the Saving line says what was taken, and shows both sides', async () => {
+    await show({ open: invested(25000) });
+    expect(row('Saving')).toHaveTextContent('−€250.00 taken from savings');
+    expect(row('Saving').querySelector('.cz__val')).toHaveTextContent('−€150.00');
+    await fireEvent.click(row('Saving'));
+    const detail = screen.getByRole('dialog');
+    expect(detail).toHaveTextContent('17 Dec · from Trading 212 Invest · to Checking');
+    expect(detail).toHaveTextContent('+€250.00');
+    expect(detail).toHaveTextContent(
+      'Trading 212 Invest · 17 Dec −€250.00 → Checking · 18 Dec +€250.00',
+    );
+    expect(detail).toHaveTextContent(
+      'Everyday · 15 Dec −€100.00 → Trading 212 Invest · 16 Dec +€100.00',
+    );
+    await fireEvent.click(sheet().getByRole('link', { name: 'Open Trading 212 Invest' }));
+    expect(location.pathname).toBe('/accounts/i1');
+  });
+
+  it('more taken than saved adds to what is free', async () => {
+    await show({ open: invested(60000) });
+    expect(row('Saving').querySelector('.cz__val')).toHaveTextContent('+€200.00');
+  });
+
+  it('a planned deposit says where it went', async () => {
+    const month = december();
+    const items = month.items.map((item) =>
+      item.type === 'saving'
+        ? { ...item, payments: item.payments.map((tx) => ({ ...tx, other_side: side({}) })) }
+        : item,
+    );
+    await show({ open: december({ items }) });
+    await fireEvent.click(row('Saving'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Done 28 Nov · to Trading 212 Invest');
+  });
+
+  it('the income says what the investments were paid, and kept', async () => {
+    await show({ open: invested(25000) });
+    await fireEvent.click(row('Income received'));
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'Not here: +€21.09 of dividends and interest in December. They stay in Trading 212 Invest.',
+    );
+    await fireEvent.click(sheet().getByRole('link', { name: 'See them' }));
+    expect(location.pathname).toBe('/accounts/i1/dividends');
   });
 });
 

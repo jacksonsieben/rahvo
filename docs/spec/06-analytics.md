@@ -93,7 +93,9 @@ For a **range of periods** (by default the current one, so far):
     amount and sorts last.
 - **Came in**, split into main income and other income.
 - **Kept**, split by destination account (the savings or investment account
-  the money went to).
+  the money went to). Money taken out of savings to spend
+  ([08](08-investments.md), decision 2) lowers the line, on the account it left,
+  so it can be negative; it counts for the account it arrived on.
 - **Left**, as above.
 
 A range is one period, or several consecutive ones added together (*last 3*,

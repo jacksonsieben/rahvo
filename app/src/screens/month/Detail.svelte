@@ -5,11 +5,12 @@
   in a bottom sheet on a phone.
 -->
 <script lang="ts">
-  import type { Month, MonthItem } from '../../lib/api/client';
+  import type { Month, MonthItem, MonthTransaction } from '../../lib/api/client';
   import { dayOfMonth, daysBetween, listOf, monthName, ordinal, shortDay } from '../../lib/dates';
+  import { TINT } from '../../lib/dm';
   import { t, tn } from '../../lib/i18n/index.svelte';
   import { money } from '../../lib/money';
-  import { dayStrip, lineValue, type LineKey } from '../../lib/month/cascade';
+  import { dayStrip, lineValue, mark, type LineKey } from '../../lib/month/cascade';
   import {
     amount,
     daysLine,
@@ -21,12 +22,14 @@
     lineLabel,
     lineTitle,
     overItems,
+    sidesOf,
     title,
   } from '../../lib/month/text';
   import { navigate } from '../../lib/router.svelte';
   import Amount from '../../lib/ui/Amount.svelte';
   import Svg from '../../lib/ui/Svg.svelte';
   import ItemList from './ItemList.svelte';
+  import SidesPair from './SidesPair.svelte';
   import Sum from './Sum.svelte';
   import TransactionList from './TransactionList.svelte';
 
@@ -71,6 +74,30 @@
     line === 'fixed' || line === 'saving' || line === 'variable' ? itemsOf(month, line) : [],
   );
   const over = $derived(overItems(month));
+
+  /** Every saving of the period, planned or not. */
+  const saved = $derived([
+    ...itemsOf(month, 'saving').flatMap(({ payments }) => payments),
+    ...month.other_saving,
+  ]);
+  const pairs = (transactions: MonthTransaction[]) =>
+    transactions.flatMap((tx) => {
+      const sides = sidesOf(tx, currency);
+      return sides ? [{ id: tx.id, sides }] : [];
+    });
+  /** Money put into investments: both sides of it, and the accounts it is in. */
+  const deposits = $derived(
+    pairs(saved.filter(({ other_side }) => other_side?.kind === 'investment')),
+  );
+  const withdrawals = $derived(pairs(month.taken_from_savings));
+  const invested = $derived.by(() => {
+    const accounts = saved.flatMap(({ other_side }) =>
+      other_side?.kind === 'investment'
+        ? [{ id: other_side.account_id, name: other_side.account }]
+        : [],
+    );
+    return accounts.filter(({ id }, i) => accounts.findIndex((one) => one.id === id) === i);
+  });
 
   const figures = (minor: number, sign = false) => money(minor, currency, { sign });
 
@@ -122,7 +149,9 @@
     {#if value === null}
       —
     {:else}
-      <Amount value={figures(value, line === 'income' || line === 'carried')} />
+      <Amount
+        value={figures(value, line === 'income' || line === 'carried' || line === 'saving')}
+      />
     {/if}
   </p>
   <p class="mo-detail__why">{why}</p>
@@ -165,6 +194,17 @@
         {t('month.move_start')}
       </button>
     </p>
+    {#each month.left_invested as left (left.account_id)}
+      {@const to = `/accounts/${left.account_id}/dividends` as const}
+      <p class="mo-detail__foot">
+        {t('month.left_invested', {
+          amount: amount(left.amount_minor, currency, { sign: true }),
+          month: monthName(month.period.month),
+          account: left.account,
+        })}
+        <a href={to} onclick={(e) => navigate(e, to)}>{t('month.see_them')}</a>
+      </p>
+    {/each}
   {:else if line === 'carried'}
     {#if previous}
       <Sum
@@ -205,8 +245,62 @@
     {/if}
     {#if line === 'saving' && month.other_saving.length > 0}
       <TransactionList transactions={month.other_saving} {currency} />
-    {:else if items.length === 0}
+    {:else if items.length === 0 && month.taken_from_savings.length === 0}
       <p class="mo-detail__foot">{t('month.meta_not_planned')}.</p>
+    {/if}
+    {#if line === 'saving'}
+      {#if month.taken_from_savings.length > 0}
+        <ul class="list">
+          {#each month.taken_from_savings as tx (tx.id)}
+            {@const sides = sidesOf(tx, currency)}
+            <li class="lrow">
+              <span class="lrow__lead mo-lead"><Svg svg={mark('vbar', TINT.vbar)} /></span>
+              <span class="lrow__body">
+                <span class="lrow__title d-block">{t('month.taken_from_savings')}</span>
+                <span class="lrow__meta d-block">
+                  {#if sides}
+                    {t('month.taken_meta', {
+                      day: shortDay(tx.booked_on),
+                      from: sides.from.account,
+                      to: sides.to.account,
+                    })}
+                  {:else}
+                    {shortDay(tx.booked_on)}
+                  {/if}
+                </span>
+              </span>
+              <span class="lrow__trail amount amount--in">
+                <Amount value={figures(Math.abs(tx.amount_minor), true)} />
+              </span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#each withdrawals as { id, sides } (id)}
+        <p class="overline mo-detail__sub">{t('month.withdrawal_sides')}</p>
+        <SidesPair {sides} />
+      {/each}
+      {#if withdrawals.length > 0}
+        <p class="mo-detail__foot">{t('month.withdrawal_foot')}</p>
+      {/if}
+      {#each deposits as { id, sides } (id)}
+        <p class="overline mo-detail__sub">{t('month.deposit_sides')}</p>
+        <SidesPair {sides} />
+      {/each}
+      {#if deposits.length > 0}
+        <p class="mo-detail__foot">
+          {t('month.deposit_foot', {
+            account: listOf([...new Set(deposits.map(({ sides }) => sides.to.account))]),
+          })}
+        </p>
+      {/if}
+      {#each invested as { id, name } (id)}
+        <p class="mo-detail__foot">
+          <a href="/accounts/{id}" onclick={(e) => navigate(e, `/accounts/${id}`)}>
+            {t('month.open_account', { account: name })}
+          </a>
+        </p>
+      {/each}
     {/if}
     {#if line === 'variable' && items.length > 0}
       <p class="cz__key">{t('month.envelope_key')}</p>

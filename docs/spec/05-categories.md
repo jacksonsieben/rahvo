@@ -529,7 +529,9 @@ What the code settles where the text above leaves room: the categories
   given before, and the rule that was kept or changed.
 - **A question about categories is a group of one payee.** They are under the
   questions about transfers; the badge in the navigation counts only the
-  latter, and the section has a count of its own.
+  latter, and the section has a count of its own. What moves inside an
+  investment account, or on one that isn't tracked, is not asked about: the
+  month doesn't see it ([08](08-investments.md)).
 - **Unplanned by category** is of the open month, by top-level category.
 
 ## Decided

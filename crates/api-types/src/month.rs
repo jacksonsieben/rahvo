@@ -43,6 +43,12 @@ pub struct Month {
     pub items: Vec<MonthItem>,
     /// Savings linked to no plan item: they count on the Saving line.
     pub other_saving: Vec<MonthTransaction>,
+    /// Money taken out of investments to spend: it lowers the Saving line. One
+    /// side of each transfer, the one that left when Rahvo has it.
+    pub taken_from_savings: Vec<MonthTransaction>,
+    /// The dividends and interest that stayed in each investment account. Not in
+    /// any figure here.
+    pub left_invested: Vec<LeftInvested>,
     /// Expenses linked to no plan item.
     pub unplanned: Vec<MonthTransaction>,
     /// The categories that count something this month.
@@ -66,6 +72,18 @@ pub struct MonthGap {
     pub from: NaiveDate,
     #[ts(type = "string")]
     pub to: NaiveDate,
+}
+
+/// What an investment account was paid in a period, and kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct LeftInvested {
+    pub account_id: Uuid,
+    /// The account's name.
+    pub account: String,
+    /// Dividends and interest.
+    #[ts(type = "number")]
+    pub amount_minor: i64,
 }
 
 /// From one arrival of the main income to the day before the next, or a
@@ -178,8 +196,12 @@ pub struct Cascade {
     pub carried_minor: Option<i64>,
     #[ts(type = "number")]
     pub fixed_minor: i64,
+    /// What was taken from savings is already off it: it may be negative.
     #[ts(type = "number")]
     pub saving_minor: i64,
+    /// Taken out of investments to spend, positive.
+    #[ts(type = "number")]
+    pub taken_from_savings_minor: i64,
     #[ts(type = "number")]
     pub variable_minor: i64,
     #[ts(type = "number")]
@@ -219,6 +241,24 @@ pub struct MonthTransaction {
     pub main_income: bool,
     /// The category it counts in.
     pub category: Option<String>,
+    /// The other side of a transfer; null when it is none.
+    pub other_side: Option<OtherSide>,
+}
+
+/// Where the money of a transfer went, or came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct OtherSide {
+    pub account_id: Uuid,
+    /// The account's name.
+    pub account: String,
+    pub kind: AccountKind,
+    /// When it was booked there and how much; null while it isn't seen there.
+    #[ts(type = "string | null")]
+    pub booked_on: Option<NaiveDate>,
+    #[ts(type = "number | null")]
+    pub amount_minor: Option<i64>,
+    pub currency: String,
 }
 
 /// A plan item in one period.

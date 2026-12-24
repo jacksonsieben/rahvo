@@ -28,6 +28,7 @@ pub struct Spending {
     pub other_income_minor: i64,
     /// Expenses, less what came back.
     pub spent_minor: i64,
+    /// Savings, less what was taken out of them.
     pub kept_minor: i64,
     /// The usual spending: by this day of the period while it is open, of a
     /// whole period once closed. `None` until enough periods have closed.
@@ -155,7 +156,7 @@ impl<'a> Analysis<'a> {
                     spending.income.push(tx.id);
                 }
                 Line::Kept => {
-                    spending.kept_minor -= tx.amount_minor;
+                    spending.kept_minor += kept_minor(tx);
                     spending.kept.push(tx.id);
                 }
                 Line::Spent => {
@@ -292,15 +293,27 @@ fn empty(category: Option<CategoryId>) -> CategorySpending {
 }
 
 /// Whether a transaction counts when looking at where the money went, whatever
-/// plan item it is linked to: one in another currency is only listed.
+/// plan item it is linked to: one in another currency is only listed. Money taken
+/// out of savings may have its other side among those counted, so it is not.
 pub fn counts(tx: &Tx) -> bool {
-    line_of(tx, None).is_some()
+    !tx.taken_from_savings && line_of(tx, None).is_some()
+}
+
+/// What a transaction of the kept line adds to it. Money taken out of savings
+/// lowers it, whichever side says so.
+pub fn kept_minor(tx: &Tx) -> i64 {
+    if tx.taken_from_savings {
+        -tx.amount_minor.abs()
+    } else {
+        -tx.amount_minor
+    }
 }
 
 /// As the cascade counts it: what is linked to a plan item is a payment of it or
 /// money back on it, and a saving counts once, where it left from.
 fn line_of(tx: &Tx, item: Option<PlanItemType>) -> Option<Line> {
     match (tx.flow, item) {
+        (Flow::Transfer, _) if tx.taken_from_savings => Some(Line::Kept),
         (Flow::Transfer | Flow::Ignored, _) => None,
         (Flow::Saving, _) if tx.on_savings_account => None,
         (_, Some(PlanItemType::Fixed | PlanItemType::Variable)) => Some(Line::Spent),

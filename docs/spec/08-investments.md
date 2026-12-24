@@ -19,8 +19,9 @@ worth**, not investment performance. It reads; it never places an order.
   currency. Its transactions are the **cash movements**: deposits,
   withdrawals, fees, interest and dividends. Buys and sells are kept in the
   record, apart, not as transactions.
-- **Deposits are savings, withdrawals are transfers back** (spec 03). A
-  deposit fills saving plan items like a Wise Jar does.
+- **Deposits are savings, withdrawals count by where they land** (spec 03). A
+  deposit fills saving plan items like a Wise Jar does; a withdrawal to an
+  account that isn't for savings is taken from savings.
 - **Dividends and interest are income on the investment account.** They do
   not count in the cascade, but they count in the account's **growth** and in
   **net worth**.
@@ -246,10 +247,16 @@ The **flow** follows spec 01: a transfer **into** an `investment` account is
 `saving`. A deposit therefore fills a saving plan item ("Invest 300") and
 counts on the cascade's Saving line once, on the bank side's booked date.
 
-A **withdrawal** is a transfer **out of** an investment account. Decided
-(decision 2): it is a `transfer` and counts nowhere, so money taken out of
-savings does not raise **Free now** on its own (the user plans for it, or
-skips the saving item).
+A **withdrawal** is a transfer **out of** an investment account. Its flow is
+`transfer`. Decided (decision 2): it counts by where it lands.
+
+- Into checking, or any account that is not of kind `savings` or `investment`:
+  **taken from savings**. It lowers the Saving line by its amount, once, on the
+  date it left Trading 212 (the debit side), so **Free now** rises. The Saving
+  line can go below zero. A deposit and a withdrawal in the same month cancel
+  out.
+- Into a savings account such as a Wise Jar, or another investment account:
+  counted nowhere. The money is still saved.
 
 ## The month
 
@@ -259,13 +266,15 @@ What reaches the cascade ([04](04-month.md)) from an investment account:
 |---|---|
 | Deposit (paired) | Saving line, on the bank side's date. Fills saving items |
 | Deposit not yet paired | The bank side is an expense until the queue answers (the honest state, spec 03, with the queue badge); the Trading 212 side counts nowhere, by the rule below |
-| Withdrawal (paired) | Nowhere (decision 2) |
+| Withdrawal (paired) to an account that isn't for savings | Taken off the Saving line, on the date it left Trading 212 (decision 2) |
+| Withdrawal (paired) to a savings or investment account | Nowhere (decision 2) |
+| Withdrawal not yet paired | The bank side is income until the queue answers; the Trading 212 side counts nowhere |
 | Dividends, interest | Nowhere; they count in the account's growth and in net worth (decision 3, [below](#growth-and-net-worth)) |
 | Fees on the account | Nowhere; they reduce growth (decision 5) |
 | Buys, sells, value changes | Never: they are not transactions |
 
 In short, **the cascade sees an investment
-account only through the money you move in.** Everything that happens inside
+account only through the money you move in and out.** Everything that happens inside
 it shows on the account and on the investments screen.
 
 To make that hold without a special case in the month, investment accounts
@@ -274,9 +283,9 @@ get a rule in the domain: income and expenses booked **on an account of kind
 to and from it follow spec 03 as usual.
 
 `tracked` keeps its meaning: an untracked investment account is still synced
-and still matched as a transfer side (spec 02), but its deposits do not fill
-the Saving line. Spec 03 lists only tracked accounts as candidates; that
-contradicts spec 02 and is fixed in spec 03 with this one (decision 10).
+and still matched as a transfer side (spec 02, spec 03), so money to it is not
+an expense, but its deposits do not fill the Saving line and its withdrawals
+are not taken from savings (decision 10).
 
 ### Currency
 
@@ -303,7 +312,8 @@ contradicts spec 02 and is fixed in spec 03 with this one (decision 10).
 
 ### Growth and net worth
 
-Decided (decision 3): dividends and interest stay out of the cascade but
+Not built yet: they come with [09](09-net-worth.md). Decided (decision 3):
+dividends and interest stay out of the cascade but
 count in what the account has grown and in net worth. Both are derived at read
 time, from transactions and snapshots; nothing is stored.
 
@@ -331,6 +341,29 @@ time, from transactions and snapshots; nothing is stored.
 **Net worth** is specified in [09 — Net worth](09-net-worth.md). An investment
 account enters it at its last `total` snapshot, so dividends and interest are
 in it.
+
+### As built
+
+`crates/api/src/investments.rs` answers, read-only, for the user's own synced
+investment accounts:
+
+- **`GET /api/investments/{account}`**: the last value and its time, the cash
+  check, what was put in and taken out, one value a week for the last 52 weeks,
+  the holdings and the movements.
+- **`GET /api/investments/{account}/holdings/{ticker}`**: a holding's fills and
+  dividends. **`…/dividends?year=`**: the dividends of a year, by holding.
+
+Where the text above leaves room:
+
+- The line over time has a point a week: the last snapshot of that week. A week
+  without one is a gap, and nothing is drawn before the first.
+- **Put in** and **taken out** add up the account's `DEPOSIT`, `WITHDRAW` and
+  `TRANSFER` items, paired or not.
+- When the cash is off, the account lists what moved since it last matched, so
+  the sum can be checked. The holdings' value is never part of it.
+- The month says how much came in as dividends and interest on investment
+  accounts and stayed there, beside Income received and never inside it.
+- The value is all Rahvo shows next to what was put in: no growth until 09.
 
 ## Credentials on a self-hosted instance
 
@@ -374,7 +407,7 @@ When this spec is approved, these follow:
 - **01:** `investment_fill` and `position_snapshot` in the record layer;
   `balance_snapshot` gains the types `cash`, `investments`, `total`; the
   investment-account rule in the month; a withdrawal from an investment
-  account is a plain `transfer` (decision 2).
+  account counts by where it lands (decision 2).
 - **03:** untracked accounts as candidates (decision 10); no new signal.
 - **04:** the cascade table gains the investment rows above.
 - **09** ([net worth](09-net-worth.md)): uses the value and growth defined
@@ -401,8 +434,10 @@ the spec changes if another is chosen.
 
 1. **Where the key lives — decided:** per connection, in Postgres, sealed
    ([Credentials](#credentials-on-a-self-hosted-instance)).
-2. **How a withdrawal counts in the month — decided:** a plain transfer,
-   counted nowhere. Taking money out of savings does not raise Free now.
+2. **How a withdrawal counts in the month — decided:** by where it lands. To
+   an account that isn't for savings, it is taken from savings: it lowers the
+   Saving line and raises Free now. To a savings or investment account, it
+   counts nowhere.
 3. **Dividends and interest — decided:** not in the cascade; they count in
    the account's growth and in net worth
    ([Growth and net worth](#growth-and-net-worth)).

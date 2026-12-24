@@ -30,6 +30,8 @@ use rahvo_domain::{
         rule::{Conditions, place},
     },
     category::{Categories, CategoryId, CategoryKind, Refused},
+    month::is_seen,
+    record::AccountKind,
 };
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -150,8 +152,10 @@ struct Row {
     merchant_code: Option<String>,
     flow: Option<String>,
     transfer_into: Option<String>,
+    transfer_into_tracked: Option<bool>,
     saves: bool,
-    in_month: bool,
+    kind: String,
+    tracked: bool,
     #[sqlx(flatten)]
     given: Given,
 }
@@ -162,7 +166,7 @@ pub(crate) struct Sorted {
     /// The one it counts in.
     pub counted: Option<CategoryId>,
     pub rule: Option<Uuid>,
-    /// Whether the month looks at its account.
+    /// Whether the month looks at what is spent and earned on its account.
     in_month: bool,
     given: Given,
 }
@@ -177,12 +181,11 @@ pub(crate) async fn load(
         "SELECT t.id, t.account_id, t.booked_on, t.amount_minor, t.currency, t.description,
                 t.counterparty_name, t.counterparty_iban,
                 t.raw #>> '{transaction,merchant_category_code}' AS merchant_code,
-                f.flow, x.kind AS transfer_into, COALESCE(i.type = 'saving', false) AS saves,
-                (a.tracked AND k.provider IS DISTINCT FROM 'trading212') AS in_month, ",
+                f.flow, x.kind AS transfer_into, x.tracked AS transfer_into_tracked,
+                COALESCE(i.type = 'saving', false) AS saves, a.kind, a.tracked, ",
         given_columns!(),
         " FROM transactions t
          JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
-         LEFT JOIN connections k ON k.id = a.connection_id AND k.user_id = a.user_id
          LEFT JOIN transaction_flows f
              ON f.transaction_id = t.id AND f.user_id = t.user_id AND f.source <> 'suggestion'
          LEFT JOIN transaction_plan_items l
@@ -203,15 +206,17 @@ pub(crate) async fn load(
         .map(|row| {
             let flow = flow_of(
                 row.flow.as_deref(),
-                row.transfer_into.as_deref(),
+                row.transfer_into.as_deref().zip(row.transfer_into_tracked),
                 row.saves,
                 row.amount_minor,
             )?;
             let counted = row.given.category()?;
+            let kind = AccountKind::parse(&row.kind)
+                .ok_or_else(|| unexpected("account kind", &row.kind))?;
             Ok(Sorted {
                 counted: counted.and_then(|given| categories.counted(given, flow)),
                 rule: row.given.rule(),
-                in_month: row.in_month,
+                in_month: row.tracked && is_seen(kind, false),
                 tx: Tx {
                     id: row.id,
                     account: row.account_id,

@@ -84,3 +84,101 @@
   flex-wrap: wrap;
   gap: var(--s-2) var(--s-4);
 }
+
+/* The account's screen */
+/* Clear of the circle in the corner. */
+.iv-hero .overline {
+  padding-right: 64px;
+}
+.iv-hero .mo-hero__btn {
+  cursor: default;
+}
+
+.iv-ok {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 0;
+  color: var(--ink-2);
+  font: 500 12px/1.4 var(--font-mono);
+}
+
+.iv-ok svg {
+  flex: none;
+}
+
+.iv-worth {
+  margin-top: var(--s-3);
+}
+
+.iv-worth .mo-sum {
+  border-top-style: dashed;
+}
+
+.iv-tk.lrow__lead {
+  width: auto;
+  min-width: 48px;
+  padding: 0 4px;
+  color: var(--ink);
+  font: 700 10px/1 var(--font-mono);
+  letter-spacing: 0.04em;
+}
+
+.iv-share {
+  color: var(--ink-3);
+  font: 500 11px/1.4 var(--font-mono);
+}
+
+.iv-foot {
+  margin: var(--s-2) 0 0;
+}
+
+.iv-year {
+  width: auto;
+}
+
+.iv-conn .list {
+  border-top: 1px solid var(--line);
+}
+
+/* A year of values, a cell a week */
+.ch-plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  margin: 0;
+}
+
+.ch-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 2px 0;
+  color: var(--ink-3);
+  font: 500 10px/1 var(--font-mono);
+  text-align: right;
+}
+
+.ch__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.ch-key {
+  grid-column: 2;
+  margin-top: 12px;
+  color: var(--ink-3);
+  font: 500 11px/1.5 var(--font-mono);
+}
+
+/* Both sides of a deposit, in the narrow detail of the Saving line */
+.mo-detail .rv-pair {
+  grid-template-columns: 1fr;
+}
+
+.mo-detail .rv-pair__to {
+  justify-self: center;
+  transform: rotate(90deg);
+}

@@ -9,8 +9,19 @@ export function transaction(
   amount_minor: number,
   booked_on: string,
   main_income = false,
+  change: Partial<MonthTransaction> = {},
 ): MonthTransaction {
-  return { id, name, amount_minor, booked_on, account: 'Everyday', main_income, category: null };
+  return {
+    id,
+    name,
+    amount_minor,
+    booked_on,
+    account: 'Everyday',
+    main_income,
+    category: null,
+    other_side: null,
+    ...change,
+  };
 }
 
 export function item(id: string, type: MonthItem['type'], rest: Partial<MonthItem>): MonthItem {
@@ -57,6 +68,7 @@ export function december(change: Partial<Month> = {}): Month {
       carried_minor: -8000,
       fixed_minor: 120000,
       saving_minor: 30000,
+      taken_from_savings_minor: 0,
       variable_minor: 60000,
       free_to_spend_minor: 82000,
       unplanned_minor: 25030,
@@ -105,6 +117,8 @@ export function december(change: Partial<Month> = {}): Month {
       }),
     ],
     other_saving: [],
+    taken_from_savings: [],
+    left_invested: [],
     unplanned: [transaction('shoes', 'Shoe Shop', -25030, '2026-12-12')],
     categories: [],
     signals: { heavier: null, missing: [], suggestion: null },

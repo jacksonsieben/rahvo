@@ -409,6 +409,28 @@ async fn a_sure_suggestion_counts_and_another_is_asked(pool: PgPool) {
     assert_eq!(alex.category(&sure).await, "groceries");
 }
 
+/// The month doesn't see it, so nothing is asked (spec 08).
+#[sqlx::test(migrations = "../../migrations")]
+async fn what_moves_inside_an_investment_account_is_not_asked_about(pool: PgPool) {
+    let app = server(&pool);
+    let alex = alex(&app, &pool).await;
+    let account = json!({ "name": "Broker", "kind": "investment", "currency": "EUR" });
+    let made = alex.post("/api/accounts", account).await;
+    let broker = User {
+        app: &app,
+        pool: &pool,
+        cookie: alex.cookie.clone(),
+        account: made["id"].as_str().unwrap().to_owned(),
+    };
+    broker.paid("2026-12-10", 1_640, "Dividend").await;
+    broker.paid("2026-12-11", -70, "Fee").await;
+    alex.paid("2026-12-12", -350, "Kiosk").await;
+    alex.synced().await;
+    let questions = alex.questions().await;
+    assert_eq!(questions.len(), 1);
+    assert_eq!(questions[0]["rules"][0]["payee"], "Kiosk");
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn one_answer_covers_a_payee(pool: PgPool) {
     let app = server(&pool);

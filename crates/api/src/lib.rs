@@ -18,6 +18,7 @@ pub mod enable_banking;
 pub mod error;
 mod health;
 pub mod https;
+mod investments;
 mod json;
 mod month;
 pub mod open_banking;
@@ -163,6 +164,7 @@ fn money(state: AppState) -> Router<AppState> {
         .merge(connections::routes())
         .merge(sync::routes())
         .merge(trading212::routes())
+        .merge(investments::routes())
         .merge(transfers::routes())
         .merge(review::routes())
         .merge(rules::routes())
