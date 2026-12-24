@@ -7,7 +7,7 @@
   import type { Transaction } from '../../lib/api/client';
   import { TINT } from '../../lib/dm';
   import type { Desk } from '../../lib/entry/desk.svelte';
-  import { nameOf, versionOf } from '../../lib/entry/draft';
+  import { countsIn, nameOf, versionOf } from '../../lib/entry/draft';
   import { isRefund } from '../../lib/entry/text';
   import { t } from '../../lib/i18n/index.svelte';
   import { mark } from '../../lib/month/cascade';
@@ -36,7 +36,7 @@
       svg: mark('quarter', TINT.quarter),
     },
   ]);
-  const now = (id: string | null) => refund && tx.plan_item_id === id;
+  const now = (id: string | null) => refund && countsIn(tx) === id;
 </script>
 
 <div class="en-form">

@@ -1,0 +1,26 @@
+<!-- A category as a chip: its mark and name. Without one, "Uncategorised". -->
+<script lang="ts">
+  import type { Category } from '../../lib/api/client';
+  import { markOf } from '../../lib/categories';
+  import { t } from '../../lib/i18n/index.svelte';
+  import Svg from '../../lib/ui/Svg.svelte';
+
+  let {
+    category,
+    off = false,
+  }: {
+    category: Category | undefined;
+    /** Kept, but it doesn't count. */
+    off?: boolean;
+  } = $props();
+</script>
+
+{#if category}
+  <span class="ca-chip" class:ca-chip--off={off}>
+    <Svg svg={markOf(category, 10)} />
+    <span>{category.name}</span>
+    {#if category.archived_at}<i>{t('categories.archived_tag')}</i>{/if}
+  </span>
+{:else}
+  <span class="ca-chip ca-chip--none"><span>{t('category.none')}</span></span>
+{/if}

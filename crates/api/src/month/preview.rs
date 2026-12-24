@@ -9,6 +9,7 @@ use super::{Today, load::load, view};
 use crate::{
     ApiError, AppState,
     auth::CurrentUser,
+    categories,
     json::{JsonBody, QueryParams},
     plan, record, review, transfers,
 };
@@ -39,8 +40,15 @@ pub(super) async fn preview(
         api::Change::SetFlow { id, flow } => {
             record::set_flow_of(&mut db, user.id, id, flow).await?
         }
-        api::Change::LinkPlanItem { id, plan_item_id } => {
-            record::link_to(&mut db, user.id, id, plan_item_id).await?;
+        api::Change::LinkPlanItem {
+            id,
+            plan_item_id,
+            outside_plan,
+        } => {
+            record::link_to(&mut db, user.id, id, plan_item_id, outside_plan).await?;
+        }
+        api::Change::SetCategory { id, category } => {
+            categories::categorise(&mut db, user.id, id, category.as_deref()).await?;
         }
         api::Change::SkipPlanItem { id, day } => {
             plan::skip_in(&mut db, user.id, id, today, day).await?;

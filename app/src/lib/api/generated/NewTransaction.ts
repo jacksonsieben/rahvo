@@ -11,7 +11,15 @@ export type NewTransaction = { account_id: string, booked_on: string,
  */
 amount_minor: number, description: string, counterparty_name: string | null, plan_item_id: string | null, 
 /**
+ * It counts against no plan item, even if one covers its category.
+ */
+outside_plan?: boolean, 
+/**
  * What it is, when it is not the default (out: expense, in: income);
  * `saving` is refused.
  */
-flow: Flow | null, };
+flow: Flow | null, 
+/**
+ * Null for none. Left out, an edited transaction keeps the one it had.
+ */
+category?: string | null, };

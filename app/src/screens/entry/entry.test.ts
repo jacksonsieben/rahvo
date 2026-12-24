@@ -64,6 +64,10 @@ function tx(id: string, name: string, amount_minor: number, rest: Partial<Transa
     counterparty_name: null,
     flow: amount_minor > 0 ? 'income' : 'expense',
     plan_item_id: null,
+    outside_plan: false,
+    category_item_id: null,
+    category: null,
+    idle_category: null,
     transfer: null,
     ...rest,
   };
@@ -75,7 +79,9 @@ function planned(id: string, type: PlanItem['type'], amount_minor: number): Plan
   return {
     id,
     type,
-    versions: [{ applies_from: '2026-08-27', name: id, amount_minor, due_day, active: true }],
+    versions: [
+      { applies_from: '2026-08-27', name: id, amount_minor, due_day, active: true, categories: [] },
+    ],
   };
 }
 
@@ -127,6 +133,7 @@ function server(change: Partial<State> = {}) {
       if (place === 'month') return Response.json(view);
       if (place === 'accounts') return Response.json(state.accounts);
       if (place === 'plan-items') return Response.json(state.items);
+      if (place === 'categories') return Response.json([]);
       if (place === 'transactions' && action === 'history') return Response.json([]);
       if (place === 'transactions') {
         // Either the ones that count or the deleted ones, never both.
@@ -231,7 +238,8 @@ describe('transactions by hand', () => {
 
     await type('Amount', '12.50');
     await type('Description', 'Lunch');
-    await choose('Envelope or plan item', 'Groceries');
+    await submit('Change');
+    await choose('Counts against', 'Groceries');
     await submit('Add transaction');
 
     await closed();
@@ -534,6 +542,7 @@ describe('the plan', () => {
         name: 'Pets',
         amount_minor: 4000,
         due_day: null,
+        categories: [],
       },
     });
     expect(await button(/^Pets/)).toBeInTheDocument();

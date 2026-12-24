@@ -3,7 +3,7 @@
   import type { Api, Transaction } from '../../lib/api/client';
   import { monthName } from '../../lib/dates';
   import type { Desk } from '../../lib/entry/desk.svelte';
-  import { nameOf } from '../../lib/entry/draft';
+  import { countsIn, nameOf } from '../../lib/entry/draft';
   import { t } from '../../lib/i18n/index.svelte';
   import Actions from './Actions.svelte';
   import Effects from './Effects.svelte';
@@ -30,7 +30,7 @@
   />
   <Figure {tx} />
   <p class="small muted">{t(ignored ? 'entry.count_again_text' : 'entry.ignore_text')}</p>
-  <Effects {api} change={desk.change} today={desk.today()} {note} envelopes={[tx.plan_item_id]} />
+  <Effects {api} change={desk.change} today={desk.today()} {note} envelopes={[countsIn(tx)]} />
   <Actions {desk}>
     <div class="en-acts__row">
       <button class="btn btn--secondary" type="button" onclick={() => desk.show('tx', tx.id)}>

@@ -63,7 +63,7 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 
 BEGIN;
 
-TRUNCATE connections, connection_starts, accounts, plan_items, income_sources, declined_payers,
+TRUNCATE categories, hidden_categories, connections, connection_starts, accounts, plan_items, income_sources, declined_payers,
     declined_ibans,
     period_starts, period_carries, transfer_passes, reference_rates CASCADE;
 
@@ -357,6 +357,82 @@ BEGIN
 END;
 $$;
 
+-- Alex's categories. Groceries and Eating out are linked to their envelopes only
+-- through their category, which leaves the month as it is; the other items say
+-- what they cover too. Rahvo's list, with four of Alex's own:
+--
+--   Gym      inside Health, in use
+--   Pets     never used, so it can be deleted
+--   Hobbies  archived, still on last month's concert
+--   Snacks   merged into Eating out
+--
+-- Bookshop and Parking have no category, and the cash withdrawal had one before
+-- it was called a transfer. Alex hid Education.
+CREATE OR REPLACE FUNCTION pg_temp.fake_categories(who uuid) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    gym uuid;
+    hobbies uuid;
+    snacks uuid;
+BEGIN
+    INSERT INTO categories (user_id, name, kind, parent_key, mark)
+    VALUES (who, 'Gym', 'expense', 'health', 'circle') RETURNING id INTO gym;
+    INSERT INTO categories (user_id, name, kind, mark)
+    VALUES (who, 'Pets', 'expense', 'half');
+    INSERT INTO categories (user_id, name, kind, mark, archived_at)
+    VALUES (who, 'Hobbies', 'expense', 'quarter', now()) RETURNING id INTO hobbies;
+    INSERT INTO categories (user_id, name, kind, mark, archived_at, merged_into_key)
+    VALUES (who, 'Snacks', 'expense', 'triangle', now(), 'eating_out') RETURNING id INTO snacks;
+    INSERT INTO hidden_categories (user_id, category_key) VALUES (who, 'education');
+
+    INSERT INTO transaction_categories
+        (transaction_id, user_id, category_id, category_key, source)
+    SELECT t.id, who, given.id, given.key, 'user'
+    FROM (VALUES
+        ('Northwind Ltd', NULL::uuid, 'salary'),
+        ('Marketplace sale', NULL, 'sales'),
+        ('Example Homes', NULL, 'rent'),
+        ('City Utilities', NULL, 'utilities'),
+        ('Example Mobile', NULL, 'phone_internet'),
+        ('City Transport', NULL, 'public_transport'),
+        ('Example Gym', gym, NULL),
+        ('Example Video', NULL, 'subscriptions'),
+        ('Example Insurance', NULL, 'insurance'),
+        ('Corner Market', NULL, 'groceries'),
+        ('Blue Cafe', NULL, 'eating_out'),
+        ('Example Shop', NULL, 'shopping'),
+        ('Pharmacy', NULL, 'health'),
+        ('Dentist', NULL, 'health'),
+        ('Birthday gift', NULL, 'gifts'),
+        ('Train tickets', NULL, 'travel'),
+        ('Weekend trip', NULL, 'travel'),
+        ('Shoes', NULL, 'clothes'),
+        ('Concert', hobbies, NULL),
+        ('Cash withdrawal', NULL, 'shopping')
+    ) AS given (party, id, key)
+    JOIN transactions t ON t.user_id = who AND t.counterparty_name = given.party;
+    -- One of them was a snack.
+    UPDATE transaction_categories SET category_id = snacks, category_key = NULL
+    WHERE transaction_id = (SELECT id FROM transactions
+                            WHERE user_id = who AND counterparty_name = 'Blue Cafe'
+                            ORDER BY booked_on, id LIMIT 1);
+
+    INSERT INTO plan_item_categories
+        (plan_item_id, applies_from, user_id, category_key)
+    SELECT v.plan_item_id, v.applies_from, who, covers.key
+    FROM (VALUES
+        ('Rent', 'rent'), ('Electricity and water', 'utilities'), ('Phone', 'phone_internet'),
+        ('Streaming', 'subscriptions'), ('Home insurance', 'insurance'),
+        ('Groceries', 'groceries'), ('Eating out', 'eating_out'), ('Transport', 'transport'),
+        ('Personal', 'shopping')
+    ) AS covers (item, key)
+    JOIN plan_item_versions v ON v.user_id = who AND v.name = covers.item;
+    DELETE FROM transaction_plan_items l
+    USING plan_item_versions v
+    WHERE l.user_id = who AND v.plan_item_id = l.plan_item_id AND v.user_id = who
+      AND v.name IN ('Groceries', 'Eating out');
+END;
+$$;
+
 DO $$
 DECLARE
     alex CONSTANT uuid := '00000000-0000-4000-8000-000000000001';
@@ -377,6 +453,7 @@ BEGIN
     PERFORM pg_temp.fake_spending(alex, start + 6, 2200, 3, 'Transport', 'City Transport');
     PERFORM pg_temp.fake_spending(alex, start + 9, 3500, 2, 'Personal', 'Example Shop');
     PERFORM pg_temp.fake_cash(alex);
+    PERFORM pg_temp.fake_categories(alex);
 
     start := current_date - 25;
     PERFORM pg_temp.fake_history(olive, start, start, 6);

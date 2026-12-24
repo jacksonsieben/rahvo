@@ -3,9 +3,12 @@ import {
   ApiError,
   type Account,
   type Api,
+  type Category,
   type Change,
+  type ChildrenGo,
   type Flow,
   type MonthItem,
+  type NewTransaction,
   type PlanItem,
   type PlanItemVersion,
   type RejectedTransfer,
@@ -16,7 +19,14 @@ import {
 } from '../api/client';
 import { addDays, monthName, nextMonth } from '../dates';
 import { errorText } from '../errors';
-import { t } from '../i18n/index.svelte';
+import {
+  categoryBody,
+  categoryDraft,
+  coveredElsewhere,
+  emptyCategory,
+  type CategoryDraft,
+} from '../categories';
+import { locale, t } from '../i18n/index.svelte';
 import { parseMoney } from '../money';
 import type { MonthData } from '../month/data.svelte';
 import { amount } from '../month/text';
@@ -46,6 +56,7 @@ export type Mode =
   | 'new-tx'
   | 'edit-tx'
   | 'tx'
+  | 'pick-category'
   | 'delete-tx'
   | 'ignore-tx'
   | 'refund-tx'
@@ -55,7 +66,12 @@ export type Mode =
   | 'edit-item'
   | 'delete-item'
   | 'skip-item'
-  | 'new-account';
+  | 'new-account'
+  | 'new-category'
+  | 'edit-category'
+  | 'merge-category'
+  | 'archive-category'
+  | 'delete-category';
 
 /** Where the focus goes when the panel changes. */
 export type Focus = 'field' | 'panel' | 'error';
@@ -69,6 +85,13 @@ export class Desk {
   accounts = $state.raw<Account[]>([]);
   transactions = $state.raw<Transaction[]>([]);
   items = $state.raw<PlanItem[]>([]);
+  categories = $state.raw<Category[]>([]);
+  /** The expenses and income without a category. */
+  uncategorised = $state.raw<Transaction[]>([]);
+  /** What the list of transactions shows: 'all', 'none' (no category) or a category. */
+  filter = $state('all');
+  /** The transactions of the category filtered by; null until they are known. */
+  inCategory = $state.raw<Transaction[] | null>(null);
   loaded = $state(false);
   error = $state<unknown>(null);
 
@@ -84,6 +107,8 @@ export class Desk {
   tx = $state<TransactionDraft>(emptyTransaction('', ''));
   item = $state<ItemDraft>(emptyItem());
   account = $state<AccountDraft>(emptyAccount());
+  category = $state<CategoryDraft>(emptyCategory());
+  merge = $state<{ into: string; children: ChildrenGo }>({ into: '', children: 'top_level' });
   rule = $state<RuleDraft>(emptyRule());
   errors = $state.raw<Errors>({});
   /** Why the last request failed, with what was typed still there. */
@@ -147,10 +172,33 @@ export class Desk {
     return this.accounts.find((account) => account.id === id);
   }
   get transaction(): Transaction | undefined {
-    return this.transactions.find(({ id }) => id === this.id);
+    const wanted = ({ id }: Transaction) => id === this.id;
+    return this.transactions.find(wanted) ?? this.listed.find(wanted);
   }
   get planItem(): PlanItem | undefined {
     return this.items.find(({ id }) => id === this.id);
+  }
+  /** The transactions the filter leaves; none while they load. */
+  get listed(): Transaction[] {
+    if (this.filter === 'all') return this.transactions;
+    return this.filter === 'none' ? this.uncategorised : (this.inCategory ?? []);
+  }
+  categoryOf(id: string | null): Category | undefined {
+    return this.categories.find((category) => category.id === id);
+  }
+  /** The category the panel is about. */
+  get openCategory(): Category | undefined {
+    return this.categoryOf(this.id);
+  }
+  /** The plan item that covers a category in the open month. */
+  itemOfCategory(id: string | null): string | null {
+    return this.categoryOf(id)?.plan_item_id ?? null;
+  }
+  /** The plan item the transaction form counts against. */
+  get draftItem(): string | null {
+    const { what, category } = this.tx;
+    if (category === 'transfer' || what === 'none') return null;
+    return what ?? this.itemOfCategory(category);
   }
   get openRule(): Rule | undefined {
     return this.rules.find(({ id }) => id === this.id);
@@ -175,13 +223,21 @@ export class Desk {
   async load(): Promise<void> {
     const asked = ++this.#asked;
     const api = this.api();
+    const { filter } = this;
     try {
-      const [accounts, transactions, items] = await Promise.all([
-        api.accounts(),
-        api.transactions(),
-        api.planItems(),
-      ]);
+      const [accounts, transactions, items, categories, uncategorised, inCategory] =
+        await Promise.all([
+          api.accounts(),
+          api.transactions(),
+          api.planItems(),
+          api.categories(locale(), this.today()),
+          api.transactionsIn('none'),
+          filter === 'all' || filter === 'none' ? null : api.transactionsIn(filter),
+        ]);
       if (asked !== this.#asked) return;
+      this.categories = categories;
+      this.uncategorised = uncategorised;
+      if (filter === this.filter) this.inCategory = inCategory;
       this.accounts = accounts;
       this.transactions = transactions;
       this.items = items;
@@ -189,6 +245,19 @@ export class Desk {
       this.loaded = true;
     } catch (error) {
       if (asked === this.#asked) this.error = error;
+    }
+  }
+
+  /** Shows the transactions of a category, 'none' of any, or 'all'. */
+  async showOnly(filter: string): Promise<void> {
+    this.filter = filter;
+    this.inCategory = null;
+    if (filter === 'all' || filter === 'none') return;
+    try {
+      const found = await this.api().transactionsIn(filter);
+      if (filter === this.filter) this.inCategory = found;
+    } catch (error) {
+      if (filter === this.filter) this.error = error;
     }
   }
 
@@ -223,6 +292,10 @@ export class Desk {
     this.accounts = [];
     this.transactions = [];
     this.items = [];
+    this.categories = [];
+    this.uncategorised = [];
+    this.filter = 'all';
+    this.inCategory = null;
     this.loaded = false;
     this.error = null;
     this.mode = null;
@@ -247,6 +320,9 @@ export class Desk {
         return JSON.stringify(this.account);
       case 'edit-rule':
         return JSON.stringify(this.rule);
+      case 'new-category':
+      case 'edit-category':
+        return JSON.stringify(this.category);
       default:
         return '';
     }
@@ -283,14 +359,28 @@ export class Desk {
       this.rule = ruleDraft(this.openRule);
     } else if (mode === 'new-account') {
       this.account = emptyAccount(this.currency);
+    } else if (mode === 'new-category') {
+      this.category = emptyCategory();
+    } else if (mode === 'edit-category' && this.openCategory) {
+      this.category = categoryDraft(this.openCategory);
+    } else if (mode === 'merge-category') {
+      this.merge = { into: '', children: 'top_level' };
     }
     this.#enter(mode, /^(new|edit)-/.test(mode) && before !== id ? 'field' : 'panel');
-    if (mode === 'edit-tx') this.focus = { on: 'field' };
+    if (mode === 'edit-tx' || mode === 'pick-category') this.focus = { on: 'field' };
   }
 
   /** A new transaction starts in this account. */
   startIn(account: string): void {
     this.tx = { ...this.tx, account };
+    this.#was = this.#typed();
+  }
+
+  /** A new category of this kind, inside another one or at the top level. */
+  addCategory(kind: CategoryDraft['kind'], parent = ''): void {
+    this.show('new-category');
+    if (this.mode !== 'new-category') return;
+    this.category = emptyCategory(kind, parent);
     this.#was = this.#typed();
   }
 
@@ -357,7 +447,7 @@ export class Desk {
         const old = this.mode === 'edit-tx' ? (this.transaction ?? null) : null;
         // The name changes no figure, and may not be there yet.
         const draft = { ...this.tx, name: '—' };
-        const transaction = transactionBody(draft, this.txCurrency, this.items, old);
+        const transaction = this.#body(draft, old);
         return old
           ? { change: 'edit_transaction', id: old.id, transaction }
           : { change: 'add_transaction', transaction };
@@ -409,7 +499,12 @@ export class Desk {
       amount_minor: last?.amount_minor ?? 0,
       due_day: last?.due_day ?? null,
       active: false,
+      categories: [],
     });
+  }
+
+  #body(draft: TransactionDraft, old: Transaction | null): NewTransaction {
+    return transactionBody(draft, this.txCurrency, this.items, old, this.categories);
   }
 
   /* ------------------------------------------------------------- saving */
@@ -429,6 +524,12 @@ export class Desk {
     } catch (error) {
       const lost = error instanceof ApiError && (error.status === undefined || error.status >= 500);
       this.failed = lost ? t('entry.no_answer') : errorText(error);
+      // What is wrong with the name goes under it, not above the form.
+      const named = this.mode === 'new-category' || this.mode === 'edit-category';
+      if (named && error instanceof ApiError && error.code === 'category_name_taken') {
+        this.#valid({ name: this.failed });
+        this.failed = '';
+      }
       // Signed out: asking for the month again leads to the sign-in.
       if (error instanceof ApiError && error.status === 401) await this.#refresh();
       // Answered on another device: the queue has other questions by now.
@@ -484,14 +585,16 @@ export class Desk {
     if (!this.#valid(checkTransaction(this.tx, currency, this.today()))) return;
     const { date, account } = this.tx;
     const old = this.mode === 'edit-tx' ? this.transaction : undefined;
-    const body = transactionBody(this.tx, currency, this.items, old ?? null);
+    const body = this.#body(this.tx, old ?? null);
     const saved = await this.#run((api) =>
       old ? api.editTransaction(old.id, body) : api.addTransaction(body),
     );
     if (!saved) return;
     const { id } = saved.done;
     if (old) {
-      this.#say(t('entry.saved'), (api) => api.editTransaction(id, bodyOf(old)));
+      this.#say(t('entry.saved'), (api) =>
+        api.editTransaction(id, bodyOf(old, body.category !== undefined)),
+      );
       this.id = id;
       this.#enter('tx', 'panel');
       return;
@@ -560,6 +663,22 @@ export class Desk {
     this.focus = { on: 'panel' };
   }
 
+  /** Gives the open transaction a category, or takes away the one it has. */
+  async setCategory(category: string | null): Promise<void> {
+    const old = this.transaction;
+    if (!old) return;
+    const { id } = old;
+    if (!(await this.#run((api) => api.setCategory(id, category)))) return;
+    const name = this.categoryOf(category)?.name;
+    // One that was only kept aside isn't one it could be given now.
+    this.#say(
+      name ? t('category.said', { name }) : t('category.said_none'),
+      (api) => api.setCategory(id, old.category),
+      false,
+    );
+    this.#enter('tx', 'panel');
+  }
+
   /**
    * Money back on a plan item, or on something outside the plan (`item`
    * null): it lowers that line instead of adding to the income.
@@ -577,10 +696,13 @@ export class Desk {
     const old = this.transaction;
     if (!old || old.flow === 'saving') return;
     const { id, flow: back, plan_item_id: was } = old;
-    const set = (api: Api, link: string | null, to: typeof back) =>
-      api.linkPlanItem(id, link).then(() => api.setFlow(id, to));
-    if (!(await this.#run((api) => set(api, item, flow)))) return;
-    this.#say(said, (api) => set(api, was, back));
+    const set = (api: Api, link: string | null, outside: boolean, to: typeof back) =>
+      api.linkPlanItem(id, link, outside).then(() => api.setFlow(id, to));
+    // "Outside the plan" has to say so when its category would put it in.
+    const covered = this.itemOfCategory(old.category ?? old.idle_category) !== null;
+    const outside = flow === 'expense' && item === null && covered;
+    if (!(await this.#run((api) => set(api, item, outside, flow)))) return;
+    this.#say(said, (api) => set(api, was, old.outside_plan, back));
     this.id = id;
     this.#enter('tx', 'panel');
   }
@@ -691,6 +813,92 @@ export class Desk {
     this.shut();
   }
 
+  /** What stops the plan item form from covering a category; null if nothing does. */
+  coverRefused(id: string): string | null {
+    const except = this.mode === 'edit-item' ? this.id : null;
+    const other = coveredElsewhere(id, except, this.items, this.categories, this.start);
+    if (!other) return null;
+    return t('plan.covered', {
+      category: this.categoryOf(id)?.name ?? '',
+      item: versionOf(other, this.start)?.name ?? '',
+    });
+  }
+
+  async saveCategory(): Promise<void> {
+    const old = this.mode === 'edit-category' ? this.openCategory : undefined;
+    const body = categoryBody(this.category);
+    if (!this.#valid(body.name ? {} : { name: t('plan.name_missing') })) return;
+    const language = locale();
+    // A child is drawn with its parent's mark: what it had of its own stays.
+    const changes = (one: typeof body) => ({
+      name: one.name,
+      parent: one.parent,
+      ...(one.parent === null && { mark: one.mark }),
+    });
+    if (old) {
+      const { id } = old;
+      const before = categoryBody(categoryDraft(old));
+      if (!(await this.#run((api) => api.changeCategory(language, id, changes(body))))) return;
+      this.#say(
+        t('categories.saved'),
+        (api) => api.changeCategory(language, id, changes(before)),
+        false,
+      );
+    } else {
+      const saved = await this.#run((api) => api.addCategory(language, body));
+      if (!saved) return;
+      const { id } = saved.done;
+      this.#say(t('categories.added'), (api) => api.deleteCategory(id), false);
+    }
+    this.shut();
+  }
+
+  /**
+   * Takes the open category out of the pickers, or brings it back: archived if
+   * it is the person's own, hidden if it is Rahvo's.
+   */
+  async putAway(away: boolean): Promise<void> {
+    const old = this.openCategory;
+    if (!old) return;
+    const { id, built_in } = old;
+    const send = (api: Api, out: boolean) => {
+      if (built_in) return out ? api.hideCategory(id) : api.unhideCategory(id);
+      return out ? api.archiveCategory(id) : api.unarchiveCategory(id);
+    };
+    if (!(await this.#run((api) => send(api, away)))) return;
+    const said = built_in
+      ? away
+        ? 'categories.hidden'
+        : 'categories.shown'
+      : away
+        ? 'categories.archived'
+        : 'categories.unarchived';
+    // Bringing back a merged one takes the merge back: archiving isn't its undo.
+    const undo = old.merged_into === null ? (api: Api) => send(api, !away) : null;
+    this.#say(t(said), undo, false);
+    this.shut();
+  }
+
+  async mergeCategory(): Promise<void> {
+    const old = this.openCategory;
+    const { into, children } = this.merge;
+    const target = this.categoryOf(into);
+    if (!old || !this.#valid(target ? {} : { into: t('categories.into_missing') })) return;
+    const { id, name } = old;
+    if (!(await this.#run((api) => api.mergeCategory(id, { into, children })))) return;
+    const values = { name, into: target?.name ?? '' };
+    this.#say(t('categories.merged', values), (api) => api.unarchiveCategory(id), false);
+    this.shut();
+  }
+
+  async deleteCategory(): Promise<void> {
+    const old = this.openCategory;
+    if (!old || !(await this.#run((api) => api.deleteCategory(old.id)))) return;
+    const body = categoryBody(categoryDraft(old));
+    this.#say(t('categories.deleted'), (api) => api.addCategory(locale(), body), false);
+    this.shut();
+  }
+
   async saveAccount(): Promise<void> {
     if (!this.#valid(checkAccount(this.account))) return;
     const body = accountBody(this.account);
@@ -701,11 +909,11 @@ export class Desk {
 }
 
 function emptyTransaction(date: string, account: string): TransactionDraft {
-  return { direction: 'out', amount: '', name: '', what: 'none', date, account };
+  return { direction: 'out', amount: '', name: '', category: 'none', what: null, date, account };
 }
 
 function emptyItem(): ItemDraft {
-  return { kind: 'fixed', name: '', amount: '', due: '', when: 'now' };
+  return { kind: 'fixed', name: '', amount: '', due: '', when: 'now', categories: [] };
 }
 
 /** The currencies an account kept by hand can be in. */
@@ -717,6 +925,6 @@ function emptyAccount(currency = 'EUR'): AccountDraft {
 }
 
 function versionFrom(body: ReturnType<typeof itemBody>): PlanItemVersion {
-  const { applies_from, name, amount_minor, due_day } = body;
-  return { applies_from, name, amount_minor, due_day, active: true };
+  const { applies_from, name, amount_minor, due_day, categories } = body;
+  return { applies_from, name, amount_minor, due_day, active: true, categories };
 }

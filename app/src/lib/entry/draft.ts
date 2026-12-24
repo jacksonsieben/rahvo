@@ -5,6 +5,8 @@
 import type {
   Account,
   AccountKind,
+  Category,
+  CategoryKind,
   MonthTransaction,
   NewAccount,
   NewPlanItem,
@@ -21,8 +23,13 @@ export interface TransactionDraft {
   direction: 'out' | 'in';
   amount: string;
   name: string;
-  /** "none", "transfer", or the id of a plan item. */
-  what: string;
+  /** "none", "transfer" (no spending nor income), or the id of a category. */
+  category: string;
+  /**
+   * What was chosen to count it against: the id of a plan item, or "none" for
+   * outside the plan. Null follows the category.
+   */
+  what: string | null;
   date: string;
   account: string;
 }
@@ -36,6 +43,8 @@ export interface ItemDraft {
   amount: string;
   due: string;
   when: When;
+  /** The categories it covers. */
+  categories: string[];
 }
 
 export interface AccountDraft {
@@ -46,7 +55,7 @@ export interface AccountDraft {
 }
 
 export type Errors = Partial<
-  Record<'amount' | 'name' | 'date' | 'account' | 'due' | 'balance' | 'text', string>
+  Record<'amount' | 'name' | 'date' | 'account' | 'due' | 'balance' | 'text' | 'into', string>
 >;
 
 /** What a transaction is called on screen. */
@@ -62,14 +71,36 @@ export function transactionDraft(tx: Transaction): TransactionDraft {
     direction: tx.amount_minor < 0 ? 'out' : 'in',
     amount: typedMoney(Math.abs(tx.amount_minor), tx.currency),
     name: nameOf(tx),
-    what: tx.flow === 'transfer' ? 'transfer' : (tx.plan_item_id ?? 'none'),
+    category: tx.flow === 'transfer' ? 'transfer' : (tx.category ?? 'none'),
+    what: tx.plan_item_id ?? (tx.outside_plan ? 'none' : null),
     date: tx.booked_on,
     account: tx.account_id,
   };
 }
 
-/** A transaction as it would be written again: what undoing an edit sends. */
-export function bodyOf(tx: Transaction): NewTransaction {
+/** The plan item a transaction counts against: linked to it, or by its category. */
+export function countsIn(tx: Transaction): string | null {
+  return tx.plan_item_id ?? tx.category_item_id;
+}
+
+/** The kind of category a form takes, which goes with what the money is. */
+export function draftKind(
+  draft: Pick<TransactionDraft, 'direction' | 'category' | 'what'>,
+  items: readonly PlanItem[],
+  categories: readonly Category[],
+): CategoryKind {
+  if (draft.direction === 'out') return 'expense';
+  // Money back on a plan item is a spending undone, not an income.
+  const type = items.find(({ id }) => id === draft.what)?.type;
+  if (type === 'fixed' || type === 'variable') return 'expense';
+  return categories.find(({ id }) => id === draft.category)?.kind ?? 'income';
+}
+
+/**
+ * A transaction as it would be written again: what undoing an edit sends. A
+ * category kept aside can't be sent: it stays unless `given` replaced it.
+ */
+export function bodyOf(tx: Transaction, given = false): NewTransaction {
   return {
     account_id: tx.account_id,
     booked_on: tx.booked_on,
@@ -77,17 +108,23 @@ export function bodyOf(tx: Transaction): NewTransaction {
     description: tx.description,
     counterparty_name: tx.counterparty_name,
     plan_item_id: tx.plan_item_id,
+    ...(tx.outside_plan && { outside_plan: true }),
+    ...((given || !tx.idle_category) && { category: tx.category }),
     // A saving is worked out from its plan item, never asked for.
     flow: tx.flow === 'saving' ? null : tx.flow,
   };
 }
 
-/** The transaction a form describes; `old` is the one being edited. */
+/**
+ * The transaction a form describes; `old` is the one being edited. The category
+ * is only there when it was chosen: an edit keeps the one there was.
+ */
 export function transactionBody(
   draft: TransactionDraft,
   currency: string,
   items: readonly PlanItem[],
   old: Transaction | null = null,
+  categories: readonly Category[] = [],
 ): NewTransaction {
   const minor = parseMoney(draft.amount, currency) ?? 0;
   const name = draft.name.trim();
@@ -98,20 +135,22 @@ export function transactionBody(
   const named = old?.counterparty_name
     ? { description: old.description, counterparty_name: same ? old.counterparty_name : name }
     : { description: name, counterparty_name: null };
+  const moved = draft.category === 'transfer';
   let flow: NewTransaction['flow'];
-  if (draft.what === 'transfer') flow = 'transfer';
+  if (moved) flow = 'transfer';
   else if (item?.type === 'saving') flow = null;
-  // Money back on a plan item is a spending undone, not an income.
-  else if (draft.direction === 'out' || item?.type === 'fixed' || item?.type === 'variable')
-    flow = 'expense';
-  else flow = 'income';
+  else flow = draftKind(draft, items, categories);
+  const before = old ? transactionDraft(old).category : 'none';
+  const chosen = !moved && item?.type !== 'saving' && draft.category !== before;
   return {
     account_id: draft.account,
     booked_on: draft.date,
     amount_minor: draft.direction === 'out' ? 0 - minor : minor,
     ...named,
-    plan_item_id: item?.id ?? null,
+    plan_item_id: moved ? null : (item?.id ?? null),
+    ...(!moved && draft.what === 'none' && { outside_plan: true }),
     flow,
+    ...(chosen && { category: draft.category === 'none' ? null : draft.category }),
   };
 }
 
@@ -184,6 +223,7 @@ export function itemDraft(item: PlanItem, start: string, currency: string): Item
     amount: version ? typedMoney(version.amount_minor, currency) : '',
     due: version?.due_day ? String(version.due_day) : '',
     when: state?.now ? 'now' : 'next',
+    categories: [...(version?.categories ?? [])],
   };
 }
 
@@ -199,6 +239,7 @@ export function itemBody(draft: ItemDraft, from: string, currency: string): NewP
     name: draft.name.trim(),
     amount_minor: parseMoney(draft.amount, currency) ?? 0,
     due_day: dueDay(draft),
+    categories: [...draft.categories],
   };
 }
 

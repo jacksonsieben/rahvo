@@ -1,0 +1,233 @@
+/*
+ * Categories: ported from the approved mockups (docs/design/categorias), on
+ * top of base.css, piste.css, month.css and entry.css.
+ */
+
+/* The chip: a cell of the matrix in its shape's colour, and the name */
+.ca-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 8px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-full);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--surface);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.ca-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ca-chip i {
+  font: 600 10px/1 var(--font-mono);
+  font-style: normal;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  padding-left: 5px;
+  border-left: 1px solid var(--line);
+}
+.ca-chip .dm {
+  flex: none;
+}
+.ca-chip--none {
+  border-style: dashed;
+  color: var(--ink-3);
+  padding-left: 8px;
+}
+.ca-chip--off {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.lrow__meta .ca-chip {
+  margin-right: 4px;
+}
+.ca-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+/* A transaction's category, in its panel */
+.ca-block {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.ca-big {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  align-items: center;
+  font-size: var(--t-md);
+  font-weight: 600;
+  margin: 0;
+}
+.ca-big .ca-chip {
+  height: 30px;
+  font-size: var(--t-sm);
+  padding: 0 12px 0 10px;
+}
+.ca-path {
+  font-size: var(--t-sm);
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.ca-was {
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+  margin: 0;
+}
+.ca-sub {
+  display: block;
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+.ca-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+/* Filters above the list */
+.ca-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  align-items: center;
+}
+.ca-filter-cat select {
+  min-height: var(--tap);
+  height: var(--tap);
+  font-size: var(--t-sm);
+  width: auto;
+  min-width: 160px;
+  max-width: 100%;
+}
+.ca-filter-cat.is-on select {
+  border-color: var(--ink);
+  background-color: var(--surface-2);
+}
+
+/* The picker */
+.ca-picklist {
+  max-height: 52vh;
+  overflow-y: auto;
+}
+.ca-pick--child .lrow__lead {
+  padding-left: 20px;
+}
+.ca-pick--child .lrow__title {
+  font-weight: 450;
+}
+.ca-pick--none .lrow__body {
+  padding-left: calc(var(--s-3) + 16px);
+}
+.ca-pick[aria-current='true'] {
+  background: var(--surface-2);
+}
+.ca-nothing {
+  padding: var(--s-3);
+}
+
+/* The list: children are indented under their parent */
+.ca-child .lrow__lead {
+  padding-left: 22px;
+}
+.ca-child .lrow__title {
+  font-weight: 450;
+}
+.ca-tag {
+  font: 500 11px/1 var(--font-mono);
+  color: var(--ink-3);
+  margin-left: 4px;
+}
+.ca-away {
+  margin-top: var(--s-2);
+}
+
+/* The marks a category may take */
+.ca-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.ca-marks label {
+  position: relative;
+}
+.ca-marks input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+}
+.ca-marks span {
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.ca-marks input:checked + span {
+  border: 2px solid var(--ink);
+  background: var(--surface-2);
+}
+.ca-marks input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.ca-list {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+}
+
+/* The plan item follows the category */
+.ca-follow {
+  display: flex;
+  gap: var(--s-3);
+  align-items: flex-start;
+  padding: var(--s-3);
+  border: 1px dashed var(--line);
+  font-size: var(--t-sm);
+}
+.ca-follow > span {
+  flex: 1;
+}
+.ca-follow .dm {
+  margin-top: 3px;
+  flex: none;
+}
+
+/* The categories a plan item covers */
+.ca-covers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-2);
+  padding: 0;
+  list-style: none;
+}
+.ca-cover {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+.ca-cover .icon-btn {
+  position: static;
+  width: 32px;
+  height: 32px;
+}

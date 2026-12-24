@@ -22,6 +22,7 @@ fn tx(on: &str, amount_minor: i64, flow: Flow, payer: &str) -> Tx {
         amount_minor,
         flow,
         plan_item: None,
+        category: None,
         on_savings_account: false,
         payer: Payer {
             name: Some(payer.to_owned()),
@@ -86,6 +87,7 @@ fn plan() -> Vec<PlanItem> {
             amount_minor,
             due_day,
             active: true,
+            categories: Vec::new(),
         }],
     })
     .collect()

@@ -20,6 +20,7 @@
   import Icon from '../lib/ui/Icon.svelte';
   import Svg from '../lib/ui/Svg.svelte';
   import Failed from './entry/Failed.svelte';
+  import Chip from './categories/Chip.svelte';
   import Panel from './entry/Panel.svelte';
   import Sum from './month/Sum.svelte';
 
@@ -141,6 +142,13 @@
                           next: desk.nextName,
                         })}
                       </span>
+                      {#if version && version.categories.length > 0}
+                        <span class="ca-chips">
+                          {#each version.categories as id (id)}
+                            <Chip category={desk.categoryOf(id)} />
+                          {/each}
+                        </span>
+                      {/if}
                       {#if kind === 'variable' && now}<Svg svg={envelopeCells(now)} />{/if}
                     </span>
                     <span class="lrow__trail">

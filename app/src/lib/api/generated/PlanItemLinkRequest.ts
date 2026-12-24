@@ -3,4 +3,8 @@
 /**
  * Body of `PUT /api/transactions/{id}/plan-item`; null unlinks it.
  */
-export type PlanItemLinkRequest = { plan_item_id: string | null, };
+export type PlanItemLinkRequest = { plan_item_id: string | null, 
+/**
+ * Without a plan item: in none, even if one covers its category.
+ */
+outside_plan?: boolean, };

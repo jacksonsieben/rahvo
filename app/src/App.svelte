@@ -20,6 +20,7 @@
   import Shell from './lib/ui/Shell.svelte';
   import Account from './screens/Account.svelte';
   import Accounts from './screens/Accounts.svelte';
+  import Categories from './screens/Categories.svelte';
   import AddButton from './screens/entry/AddButton.svelte';
   import Toast from './screens/entry/Toast.svelte';
   import Month from './screens/Month.svelte';
@@ -187,7 +188,13 @@
   guard(() => desk.mayLeave());
 
   /** The places that show or change what is written by hand. */
-  const BY_HAND: readonly (Place | null)[] = ['transactions', 'plan', 'review', 'accounts'];
+  const BY_HAND: readonly (Place | null)[] = [
+    'transactions',
+    'plan',
+    'review',
+    'accounts',
+    'categories',
+  ];
 
   /** Loads what the place on screen shows, in the open month. */
   function load() {
@@ -206,11 +213,23 @@
     go('/transactions');
   }
 
+  /** The category whose transactions to show once they are on screen. */
+  let seeOnly: string | null = null;
+
+  function see(category: string) {
+    seeOnly = category;
+    go('/transactions');
+    // It didn't go: a form still has something typed.
+    if (current() !== 'transactions') seeOnly = null;
+  }
+
   // Coming to a place shows it as it is now, without what was open in the last one.
   $effect(() => {
     if (!me || !place) return;
     untrack(() => {
       desk.close();
+      desk.filter = seeOnly ?? 'all';
+      seeOnly = null;
       load();
       if (writeIn) {
         desk.show('new-tx');
@@ -260,6 +279,7 @@
     review: 'nav.review',
     accounts: 'nav.accounts',
     settings: 'nav.settings',
+    categories: 'categories.title',
     account: 'account.yours',
     'sign-in': 'sign_in.title',
     setup: 'setup.title',
@@ -304,6 +324,8 @@
     <AddButton label={t('accounts.add_title')} onclick={() => (adding = true)} />
   {:else if place === 'transactions' && desk.handAccounts.length > 0}
     <AddButton label={t('transactions.new')} onclick={() => desk.show('new-tx')} />
+  {:else if place === 'categories'}
+    <AddButton label={t('categories.add')} onclick={() => desk.show('new-category')} />
   {/if}
 {/snippet}
 
@@ -359,6 +381,8 @@
       <Review {api} {desk} onRetry={load} />
     {:else if place === 'accounts'}
       <Accounts {api} {me} {desk} bind:adding onRetry={load} onWrite={write} />
+    {:else if place === 'categories'}
+      <Categories {api} {desk} onRetry={load} onSee={see} />
     {:else if place === 'account'}
       <Account {api} {me} onChanged={(next) => (me = next)} onSignOut={signOut} />
     {:else}

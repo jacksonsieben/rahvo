@@ -11,10 +11,15 @@ pub mod plan;
 pub mod salary;
 pub mod signals;
 
+use std::collections::HashMap;
+
 use chrono::{Days, NaiveDate};
 use uuid::Uuid;
 
-use crate::flow::Flow;
+use crate::{
+    category::{Categories, CategoryId},
+    flow::Flow,
+};
 use carry::{Carry, CarryChoice};
 use cascade::Cascade;
 use period::{Period, StartOverride};
@@ -33,6 +38,8 @@ pub struct Tx {
     pub flow: Flow,
     /// The plan item it is linked to.
     pub plan_item: Option<Uuid>,
+    /// The category it counts in ([`Categories::counted`]).
+    pub category: Option<CategoryId>,
     /// Booked on a savings or investment account: the receiving side of a saving
     /// whose other side already counted it.
     pub on_savings_account: bool,
@@ -46,6 +53,7 @@ pub struct Ledger {
     pub today: NaiveDate,
     pub txs: Vec<Tx>,
     pub plan: Vec<PlanItem>,
+    pub categories: Categories,
     pub skips: Vec<Skip>,
     /// Until there is one, periods are calendar months.
     pub main_income: Option<MainIncome>,
@@ -75,12 +83,50 @@ impl Ledger {
             today,
             txs: Vec::new(),
             plan: Vec::new(),
+            categories: Categories::default(),
             skips: Vec::new(),
             main_income: None,
             start_overrides: Vec::new(),
             carry_choices: Vec::new(),
             pending: Vec::new(),
         }
+    }
+
+    /// The plan item each transaction linked to none counts against, because one
+    /// covers its category in that month (spec 05, "Categories and plan items").
+    pub fn items_by_category(&self) -> HashMap<Uuid, Uuid> {
+        let mut found = HashMap::new();
+        for period in self.periods() {
+            let coverage = self.categories.coverage(&self.plan, &period);
+            for tx in &self.txs {
+                if tx.plan_item.is_some() || !period.contains(tx.booked_on) {
+                    continue;
+                }
+                if let Some(item) = tx
+                    .category
+                    .and_then(|category| coverage.item(&self.categories, category))
+                {
+                    found.insert(tx.id, item);
+                }
+            }
+        }
+        found
+    }
+
+    /// What each category amounts to in `period`, without its children: spent,
+    /// less what came back, or received.
+    pub fn category_totals(&self, period: &Period) -> HashMap<CategoryId, i64> {
+        let mut totals = HashMap::new();
+        for tx in self.booked_by(self.today) {
+            let Some(category) = tx.category.filter(|_| period.contains(tx.booked_on)) else {
+                continue;
+            };
+            *totals.entry(category).or_default() += match tx.flow {
+                Flow::Income => tx.amount_minor,
+                _ => -tx.amount_minor,
+            };
+        }
+        totals
     }
 
     /// Every month from the first data to today, oldest first; the last one is
@@ -142,7 +188,7 @@ fn day_before(date: NaiveDate) -> NaiveDate {
 }
 
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 
 #[cfg(test)]
 mod tests {
