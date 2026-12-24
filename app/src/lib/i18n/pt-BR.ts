@@ -1751,6 +1751,8 @@ export const ptBR: Messages = {
   'cards.so_far': 'até agora',
   'cards.purchases_count_one': '{count} compra',
   'cards.purchases_count_other': '{count} compras',
+  'cards.instalments_count_one': '{count} parcela',
+  'cards.instalments_count_other': '{count} parcelas',
   'cards.purchases_one': 'Compras · {count}',
   'cards.purchases_other': 'Compras · {count}',
   'cards.refunds': 'Estornos',

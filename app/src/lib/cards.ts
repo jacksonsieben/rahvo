@@ -65,7 +65,10 @@ export function statementMeta(statement: Statement): string {
   return [
     dayRange(statement.from, statement.closes_on),
     statement.status === 'open' && t('cards.so_far'),
-    tn('cards.purchases_count', statement.purchases),
+    // Only instalments: no need to say that nothing else was bought.
+    (statement.purchases > 0 || statement.instalments === 0) &&
+      tn('cards.purchases_count', statement.purchases),
+    statement.instalments > 0 && tn('cards.instalments_count', statement.instalments),
   ]
     .filter(Boolean)
     .join(' · ');

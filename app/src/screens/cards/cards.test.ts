@@ -561,6 +561,15 @@ describe('purchases in instalments', () => {
     expect((await dialog()).getByText('3 to come · €300.00')).toBeInTheDocument();
   });
 
+  it('counts the instalments of the other statements', async () => {
+    const november = { ...DUE, month: '2026-11-01', instalments: 2 };
+    const october = { ...DUE, month: '2026-10-01', purchases: 0, instalments: 1 };
+    await card({ statements: [OPEN, DUE, november, october] });
+    expect(await button(/^November statement/)).toHaveTextContent('2 purchases · 2 instalments');
+    expect(await button(/^October statement/)).toHaveTextContent(/ · 1 instalment /);
+    expect(await button(/^October statement/)).not.toHaveTextContent('purchase');
+  });
+
   it('lists its plans, and ends one on a statement', async () => {
     const { writes } = await card({ plans: [LAPTOP] });
     const row = await button(/€600.00 in 6 · 2 billed · split by you/);

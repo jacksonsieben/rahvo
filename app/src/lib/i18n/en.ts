@@ -1732,6 +1732,8 @@ export const en = {
   'cards.so_far': 'so far',
   'cards.purchases_count_one': '{count} purchase',
   'cards.purchases_count_other': '{count} purchases',
+  'cards.instalments_count_one': '{count} instalment',
+  'cards.instalments_count_other': '{count} instalments',
   'cards.purchases_one': 'Purchases · {count}',
   'cards.purchases_other': 'Purchases · {count}',
   'cards.refunds': 'Refunds',
