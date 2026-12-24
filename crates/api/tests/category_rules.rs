@@ -63,7 +63,8 @@ impl User<'_> {
              SELECT user_id, id, currency, 'import', gen_random_uuid()::text, $2::date, $3,
                     'Card payment', $4, $5,
                     jsonb_build_object('transaction',
-                                       jsonb_build_object('merchant_category_code', $6::text))
+                                       jsonb_build_object('merchant_category_code', $6::text,
+                                                          'transaction_date', $7::text))
              FROM accounts WHERE id = $1::uuid RETURNING id",
         )
         .bind(&self.account)
@@ -72,6 +73,7 @@ impl User<'_> {
         .bind(name)
         .bind(more["iban"].as_str())
         .bind(more["code"].as_str())
+        .bind(more["bought"].as_str())
         .fetch_one(self.pool)
         .await
         .unwrap();
@@ -429,6 +431,33 @@ async fn what_moves_inside_an_investment_account_is_not_asked_about(pool: PgPool
     let questions = alex.questions().await;
     assert_eq!(questions.len(), 1);
     assert_eq!(questions[0]["rules"][0]["payee"], "Kiosk");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_card_purchase_goes_by_the_day_it_was_made_and_a_refund_is_an_expense(pool: PgPool) {
+    let app = server(&pool);
+    let alex = alex(&app, &pool).await;
+    let account = json!({ "name": "Gold", "kind": "credit_card", "currency": "EUR" });
+    let made = alex.post("/api/accounts", account).await;
+    let gold = User {
+        app: &app,
+        pool: &pool,
+        cookie: alex.cookie.clone(),
+        account: made["id"].as_str().unwrap().to_owned(),
+    };
+    let bought = json!({ "bought": "2026-11-30" });
+    let shoes = gold.bank("2026-12-02", -6_000, "Shoe shop", bought).await;
+    let back = gold.paid("2026-12-10", 1_500, "Shoe shop").await;
+    let when = json!({ "payee": "Shoe shop", "days": { "from": 28, "to": 31 } });
+    alex.rule(when, "shopping").await;
+    assert_eq!(alex.category(&shoes).await, "shopping");
+
+    let questions = alex.questions().await;
+    assert_eq!(questions.len(), 1);
+    assert_eq!(questions[0]["kind"], "expense");
+    assert_eq!(questions[0]["transactions"][0]["id"], back.as_str());
+    alex.choose(&back, json!("shopping"), Value::Null).await;
+    assert_eq!(alex.category(&back).await, "shopping");
 }
 
 #[sqlx::test(migrations = "../../migrations")]

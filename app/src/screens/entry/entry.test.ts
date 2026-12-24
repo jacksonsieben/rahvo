@@ -43,6 +43,7 @@ const CASH: Account = {
   shared: true,
   gaps: [],
   investment: null,
+  card: null,
 };
 const BANK: Account = {
   ...CASH,

@@ -749,6 +749,63 @@ async fn an_account_is_renamed_retyped_and_untracked(pool: PgPool) {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// The bank shares a credit card: its limit and the end of its number come with
+/// it, and nothing more of the number.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_card_comes_as_a_credit_card(pool: PgPool) {
+    let (app, shared) = server(pool.clone()).await;
+    let (alex, _) = two_users(&app).await;
+    let new = json!({ "name": "Gold by hand", "kind": "credit_card", "currency": "EUR",
+                      "card": { "credit_limit_minor": 100, "closing_day": 27, "due_day": 10,
+                                "pays_from": null } });
+    let (status, by_hand) = alex.try_to(Method::POST, "/api/accounts", Some(new)).await;
+    assert_eq!(status, StatusCode::CREATED, "{by_hand}");
+
+    let uid = "aaaaaaaa-0000-4000-8000-000000000004";
+    shared.lock().unwrap().session = Some(session(json!([{
+        "uid": uid,
+        "identification_hash": "aW52ZW50ZWQtY2FyZA",
+        "account_id": { "other": { "identification": "522185******4021",
+                                   "scheme_name": "CPAN" } },
+        "product": "Gold",
+        "currency": "EUR",
+        "cash_account_type": "CARD",
+        "credit_limit": { "currency": "EUR", "amount": "2000.00" },
+    }])));
+    let mut bought = sent(Some("C-1"), "BOOK", 1, "-12.40", "Pharmacy");
+    bought["transaction_date"] = json!(days_ago(3));
+    shared
+        .lock()
+        .unwrap()
+        .transactions
+        .insert(uid.to_owned(), vec![bought]);
+    let state = alex.start(&shared).await;
+    connected(&alex.back(&format!("code=c&state={state}")).await);
+    settle(&shared).await;
+
+    let accounts = alex.accounts().await;
+    let gold = accounts.iter().find(|a| a["name"] == "Gold").unwrap();
+    assert_eq!(gold["kind"], "credit_card");
+    assert_eq!(gold["by_hand"], false);
+    assert_eq!(gold["card"]["number_end"], "4021");
+    assert_eq!(gold["card"]["settings"]["credit_limit_minor"], 200_000);
+    assert_eq!(gold["card"]["settings"]["closing_day"], Value::Null);
+    let month = format!("/api/month?today={}", today());
+    let (_, month) = alex.try_to(Method::GET, &month, None).await;
+    let spent = &month["month"]["unplanned"][0];
+    assert_eq!(spent["booked_on"], days_ago(3), "the day of the purchase");
+
+    // The one kept by hand until now takes it in, and keeps its days.
+    let merge = format!("/api/accounts/{}/merge", gold["id"].as_str().unwrap());
+    let body = json!({ "manual_account_id": by_hand["id"] });
+    let (status, merged) = alex.try_to(Method::POST, &merge, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{merged}");
+    assert_eq!(merged["name"], "Gold by hand");
+    assert_eq!(merged["card"]["number_end"], "4021");
+    assert_eq!(merged["card"]["settings"]["credit_limit_minor"], 200_000);
+    assert_eq!(merged["card"]["settings"]["closing_day"], 27);
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn an_account_kept_by_hand_merges_into_the_connected_one(pool: PgPool) {
     let (app, shared) = server(pool.clone()).await;

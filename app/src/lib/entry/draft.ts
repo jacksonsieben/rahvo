@@ -5,6 +5,8 @@
 import type {
   Account,
   AccountKind,
+  CardEntry,
+  CardSettings,
   Category,
   CategoryKind,
   MonthTransaction,
@@ -54,6 +56,20 @@ export interface AccountDraft {
   balance: string;
 }
 
+export interface CardDraft {
+  name: string;
+  currency: string;
+  limit: string;
+  /** Days of the month, "1" to "31"; empty while not known. */
+  closing: string;
+  due: string;
+  /** The id of the account that usually pays it, or "" to say each time. */
+  payer: string;
+  /** What is owed on it today, for a new one. */
+  owed: string;
+  entry: CardEntry;
+}
+
 export type Errors = Partial<
   Record<
     | 'amount'
@@ -71,7 +87,9 @@ export type Errors = Partial<
     | 'above'
     | 'below'
     | 'days'
-    | 'shown',
+    | 'shown'
+    | 'limit'
+    | 'closing',
     string
   >
 >;
@@ -101,17 +119,23 @@ export function countsIn(tx: Transaction): string | null {
   return tx.plan_item_id ?? tx.category_item_id;
 }
 
-/** The kind of category a form takes, which goes with what the money is. */
+/**
+ * The kind of category a form takes, which goes with what the money is. Money
+ * in on a credit card (`onCard`) is a refund unless something else is said.
+ */
 export function draftKind(
   draft: Pick<TransactionDraft, 'direction' | 'category' | 'what'>,
   items: readonly PlanItem[],
   categories: readonly Category[],
+  onCard = false,
 ): CategoryKind {
   if (draft.direction === 'out') return 'expense';
   // Money back on a plan item is a spending undone, not an income.
   const type = items.find(({ id }) => id === draft.what)?.type;
   if (type === 'fixed' || type === 'variable') return 'expense';
-  return categories.find(({ id }) => id === draft.category)?.kind ?? 'income';
+  return (
+    categories.find(({ id }) => id === draft.category)?.kind ?? (onCard ? 'expense' : 'income')
+  );
 }
 
 /**
@@ -143,6 +167,7 @@ export function transactionBody(
   items: readonly PlanItem[],
   old: Transaction | null = null,
   categories: readonly Category[] = [],
+  onCard = false,
 ): NewTransaction {
   const minor = parseMoney(draft.amount, currency) ?? 0;
   const name = draft.name.trim();
@@ -157,7 +182,7 @@ export function transactionBody(
   let flow: NewTransaction['flow'];
   if (moved) flow = 'transfer';
   else if (item?.type === 'saving') flow = null;
-  else flow = draftKind(draft, items, categories);
+  else flow = draftKind(draft, items, categories, onCard);
   const before = old ? transactionDraft(old).category : 'none';
   const chosen = !moved && item?.type !== 'saving' && draft.category !== before;
   return {
@@ -295,6 +320,73 @@ export function checkAccount(draft: AccountDraft): Errors {
   if (!draft.name.trim()) errors.name = t('plan.name_missing');
   if (draft.balance.trim() && parseMoney(draft.balance, draft.currency) === null)
     errors.balance = t('accounts.balance_wrong', { example: typedMoney(5000, draft.currency) });
+  return errors;
+}
+
+/* ----------------------------------------------------------- credit cards */
+
+export function emptyCard(currency: string): CardDraft {
+  return {
+    name: '',
+    currency,
+    limit: '',
+    closing: '',
+    due: '',
+    payer: '',
+    owed: '',
+    entry: 'purchases',
+  };
+}
+
+export function cardDraft({ name, currency, card }: Account): CardDraft {
+  const of = card?.settings;
+  const limit = of?.credit_limit_minor ?? null;
+  return {
+    ...emptyCard(currency),
+    name,
+    limit: limit === null ? '' : typedMoney(limit, currency),
+    closing: String(of?.closing_day ?? ''),
+    due: String(of?.due_day ?? ''),
+    payer: of?.pays_from ?? '',
+    entry: of?.entry ?? 'purchases',
+  };
+}
+
+export function cardSettings(draft: CardDraft): CardSettings {
+  return {
+    credit_limit_minor: draft.limit.trim() ? parseMoney(draft.limit, draft.currency) : null,
+    closing_day: Number(draft.closing) || null,
+    due_day: Number(draft.due) || null,
+    pays_from: draft.payer || null,
+    entry: draft.entry,
+  };
+}
+
+export function cardBody(draft: CardDraft): NewAccount {
+  const owed = draft.owed.trim() ? parseMoney(draft.owed, draft.currency) : null;
+  return {
+    name: draft.name.trim(),
+    kind: 'credit_card',
+    currency: draft.currency,
+    // What is owed is a balance below zero; `0 - 0` and not `-0`.
+    balance_minor: owed === null ? null : 0 - owed,
+    card: cardSettings(draft),
+  };
+}
+
+export function checkCard(draft: CardDraft): Errors {
+  const errors: Errors = {};
+  const wrong = (text: string) =>
+    text.trim() !== '' && parseMoney(text, draft.currency) === null
+      ? t('accounts.balance_wrong', { example: typedMoney(5000, draft.currency) })
+      : null;
+  const limit = wrong(draft.limit);
+  const owed = wrong(draft.owed);
+  if (!draft.name.trim()) errors.name = t('plan.name_missing');
+  if (limit) errors.limit = limit;
+  if (!draft.closing) errors.closing = t('cards.day_missing');
+  if (!draft.due) errors.due = t('cards.day_missing');
+  if (owed) errors.balance = owed;
   return errors;
 }
 

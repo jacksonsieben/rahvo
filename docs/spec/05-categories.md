@@ -511,6 +511,8 @@ What the code settles where the text above leaves room: the categories
   amount and days of the month (the last day may be before the first: 28 to 5).
   The weekday is not one yet: the approved mockup has no field for it. Amounts are strict:
   "above 15.00" leaves 15.00 out. The side alone is not a rule (`rule_empty`).
+  On a credit card the day is the one of the purchase, as in the month, and
+  money in is a refund: it takes an expense category ([07](07-credit-cards.md)).
 - **Where a kept rule goes.** When another of the same kind has the same
   conditions, that one sets the new category instead. Otherwise it goes above the
   first rule that would give the chosen transactions another category, or it

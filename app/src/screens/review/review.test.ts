@@ -37,6 +37,7 @@ function account(id: string, name: string): Account {
     shared: true,
     gaps: [],
     investment: null,
+    card: null,
   };
 }
 

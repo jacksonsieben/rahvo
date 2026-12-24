@@ -37,7 +37,8 @@ export function nextMonth(month: string): string {
     .slice(0, 10);
 }
 
-function shortMonth(day: string): string {
+/** "Dec" */
+export function shortMonth(day: string): string {
   return new Intl.DateTimeFormat(locale(), { month: 'short', timeZone: 'UTC' })
     .format(utc(day))
     .replace('.', '');

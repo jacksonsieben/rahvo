@@ -4,6 +4,17 @@ import type { AccountKind } from './generated/AccountKind';
 import type { AccountMerge } from './generated/AccountMerge';
 import type { AccountUpdate } from './generated/AccountUpdate';
 import type { Bank } from './generated/Bank';
+import type { CardEntry } from './generated/CardEntry';
+import type { CardSettings } from './generated/CardSettings';
+import type { CardSignal } from './generated/CardSignal';
+import type { CardSummary } from './generated/CardSummary';
+import type { CardView } from './generated/CardView';
+import type { ClosingDate } from './generated/ClosingDate';
+import type { ClosingPreview } from './generated/ClosingPreview';
+import type { Statement } from './generated/Statement';
+import type { StatementDetail } from './generated/StatementDetail';
+import type { StatementLine } from './generated/StatementLine';
+import type { StatementStatus } from './generated/StatementStatus';
 import type { Connection } from './generated/Connection';
 import type { ConnectionProvider } from './generated/ConnectionProvider';
 import type { ConnectionStarted } from './generated/ConnectionStarted';
@@ -50,6 +61,10 @@ import type { MergeCategory } from './generated/MergeCategory';
 import type { NewCategory } from './generated/NewCategory';
 import type { TransactionCategoryRequest } from './generated/TransactionCategoryRequest';
 import type { CategorySpending } from './generated/CategorySpending';
+import type { ProjectionView } from './generated/ProjectionView';
+import type { ProjectedClose } from './generated/ProjectedClose';
+import type { Projection } from './generated/Projection';
+import type { TrendsView } from './generated/TrendsView';
 import type { PeriodRef } from './generated/PeriodRef';
 import type { Spending } from './generated/Spending';
 import type { SpendingView } from './generated/SpendingView';
@@ -103,7 +118,16 @@ import type { TransferSignal } from './generated/TransferSignal';
 import type { TransferUndone } from './generated/TransferUndone';
 import type { TokenStore } from '../server';
 
-export type { CategorySpending, PeriodRef, Spending, SpendingView };
+export type {
+  CategorySpending,
+  PeriodRef,
+  ProjectedClose,
+  Projection,
+  ProjectionView,
+  Spending,
+  SpendingView,
+  TrendsView,
+};
 export type {
   ConnectionProvider,
   FirstSync,
@@ -177,6 +201,18 @@ export type {
   CategoryUpdate,
   ChildrenGo,
   NewCategory,
+};
+export type {
+  CardEntry,
+  CardSettings,
+  CardSignal,
+  CardSummary,
+  CardView,
+  ClosingPreview,
+  Statement,
+  StatementDetail,
+  StatementLine,
+  StatementStatus,
 };
 export type { Bank, Connection, ConnectionStatus, SyncRun, SyncTrigger };
 export type {
@@ -319,18 +355,33 @@ export class Api {
 
   /**
    * Where the money went in the period holding the day `from`, or in the open
-   * one; in these accounts, or in all with none. `language` names the categories.
+   * one; with `to`, in all from the one to the other, added up. In these
+   * accounts, or in all with none. `language` names the categories.
    */
   spending(
     today: string,
     language: string,
     from: string | null = null,
     accounts: readonly string[] = [],
+    to: string | null = null,
   ): Promise<SpendingView> {
     const query = new URLSearchParams({ today, language });
     if (from) query.set('from', from);
+    if (to) query.set('to', to);
     for (const account of accounts) query.append('account', account);
     return this.json('GET', `/api/analytics/spending?${query}`);
+  }
+
+  /** The last twelve periods, in these accounts, or in all with none. */
+  trends(today: string, language: string, accounts: readonly string[] = []): Promise<TrendsView> {
+    const query = new URLSearchParams({ today, language });
+    for (const account of accounts) query.append('account', account);
+    return this.json('GET', `/api/analytics/trends?${query}`);
+  }
+
+  /** Where the open period and its year will land, over every account. */
+  projection(today: string): Promise<ProjectionView> {
+    return this.json('GET', `/api/analytics/projection?${new URLSearchParams({ today })}`);
   }
 
   /** "Yes, it is my salary": periods start on its arrivals from now on. */
@@ -410,6 +461,43 @@ export class Api {
 
   addAccount(today: string, body: NewAccount): Promise<Account> {
     return this.json('POST', `/api/accounts?today=${today}`, body);
+  }
+
+  /*
+   * Credit cards (spec 07). A statement is known by the 1st of the month it
+   * usually closes in ("2026-12-01").
+   */
+
+  /** Every card, with the statement to look at. */
+  cards(today: string): Promise<CardSummary[]> {
+    return this.json('GET', `/api/cards?today=${today}`);
+  }
+
+  /** A card with one of its statements, or the one to look at. */
+  card(today: string, id: string, statement: string | null = null): Promise<CardView> {
+    const query = new URLSearchParams({ today, ...(statement && { statement }) });
+    return this.json('GET', `/api/cards/${encodeURIComponent(id)}?${query}`);
+  }
+
+  changeCard(id: string, body: CardSettings): Promise<Account> {
+    return this.json('PUT', `/api/cards/${id}`, body);
+  }
+
+  /** That statement closed on another day; its usual one takes the move back. */
+  async moveClosing(today: string, id: string, statement: string, day: string): Promise<void> {
+    const body: ClosingDate = { closes_on: day };
+    await this.send('PUT', `/api/cards/${id}/closings/${statement}?today=${today}`, body);
+  }
+
+  /** What moving it would change; nothing is saved. */
+  previewClosing(
+    today: string,
+    id: string,
+    statement: string,
+    day: string,
+  ): Promise<ClosingPreview> {
+    const body: ClosingDate = { closes_on: day };
+    return this.json('POST', `/api/cards/${id}/closings/${statement}/preview?today=${today}`, body);
   }
 
   /** The newest transactions of every account, the deleted ones too. */

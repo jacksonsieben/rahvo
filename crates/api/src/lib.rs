@@ -8,6 +8,7 @@ mod analytics;
 pub mod auth;
 mod background;
 pub mod backup;
+mod cards;
 mod categories;
 mod categorise;
 mod category_rules;
@@ -156,6 +157,7 @@ fn money(state: AppState) -> Router<AppState> {
         .merge(month::routes())
         .merge(record::routes())
         .merge(plan::routes())
+        .merge(cards::routes())
         .merge(categories::routes())
         .merge(categorise::routes())
         .merge(category_rules::routes())

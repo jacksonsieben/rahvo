@@ -22,6 +22,7 @@
     guard,
     pathOf,
     PRIVATE,
+    query,
     type Place,
   } from './lib/router.svelte';
   import { hostOf, isApp, savedServer, savedToken, saveServer } from './lib/server';
@@ -31,6 +32,7 @@
   import Shell from './lib/ui/Shell.svelte';
   import Account from './screens/Account.svelte';
   import Accounts from './screens/Accounts.svelte';
+  import Card from './screens/Card.svelte';
   import Categories from './screens/Categories.svelte';
   import CategoryRules from './screens/CategoryRules.svelte';
   import Analytics from './screens/Analytics.svelte';
@@ -219,6 +221,7 @@
     'plan',
     'review',
     'accounts',
+    'card',
     'investment',
     'dividends',
     'categories',
@@ -231,7 +234,7 @@
     const byHand = BY_HAND.includes(place);
     if (place === 'month' || byHand) void openMonth(null);
     // The accounts screen loads them itself: it waits for them.
-    if (place === 'month') void banks.load(api);
+    if (place === 'month' || place === 'card') void banks.load(api);
     if (byHand) void desk.load();
     if (place === 'analytics') void analytics.load(api, day);
     // Its count is in the navigation, wherever one is.
@@ -329,7 +332,7 @@
     refreshValues();
     if (day !== dayItIs()) load();
     // Maybe back from the bank's tab, where an access was renewed.
-    else if (place === 'month') void banks.load(api);
+    else if (place === 'month' || place === 'card') void banks.load(api);
   }
 
   const shown = $derived(month.view?.month ?? null);
@@ -339,8 +342,10 @@
   const account = $derived(currentAccount());
   const title = $derived.by(() => {
     if (place === 'month') return monthTitle;
-    const name = place === 'investment' && account ? desk.accountOf(account)?.name : null;
-    return name ?? (place ? t(TITLES[place]) : '');
+    // A card and an investment account are called by their name.
+    const shown = place === 'card' ? query('id') : place === 'investment' ? account : null;
+    const name = shown ? desk.accountOf(shown)?.name : null;
+    return name || (place ? t(TITLES[place]) : '');
   });
 
   const TITLES: Record<Place, MessageKey> = {
@@ -350,6 +355,7 @@
     plan: 'nav.plan',
     review: 'nav.review',
     accounts: 'nav.accounts',
+    card: 'cards.card',
     investment: 't212.investments',
     dividends: 'invest.dividends',
     settings: 'nav.settings',
@@ -468,6 +474,8 @@
       <Review {api} {desk} onRetry={load} />
     {:else if place === 'accounts'}
       <Accounts {api} {me} {desk} {banks} bind:adding onRetry={load} onWrite={write} />
+    {:else if place === 'card'}
+      <Card {api} {desk} {banks} onRetry={load} />
     {:else if place === 'investment' && account}
       {#key account}<Investment {api} {desk} {account} />{/key}
     {:else if place === 'dividends' && account}

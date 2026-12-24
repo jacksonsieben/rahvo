@@ -164,8 +164,8 @@ struct Code {
     code: String,
 }
 
-/// The accounts allowed: a current account, a savings account and a wallet in
-/// two currencies, the same ones at each connection, as a bank does.
+/// The accounts allowed: a current account, a savings account, a wallet in two
+/// currencies and a credit card, the same ones at each connection, as a bank does.
 async fn session(Json(Code { code }): Json<Code>) -> Response {
     let accounts = match code.as_str() {
         ALLOW => accounts(),
@@ -212,6 +212,17 @@ fn accounts() -> Value {
             "currency": "XXX",
             "cash_account_type": "OTHR",
         },
+        {
+            "uid": "preview-card",
+            "identification_hash": "cHJldmlldy1jYXJk",
+            "account_id": {
+                "other": { "identification": "400000******0777", "scheme_name": "CPAN" },
+            },
+            "product": "Cartão Azul",
+            "currency": "EUR",
+            "cash_account_type": "CARD",
+            "credit_limit": { "currency": "EUR", "amount": "1500.00" },
+        },
     ])
 }
 
@@ -257,6 +268,10 @@ async fn balances(Path(uid): Path<String>) -> Json<Value> {
             balance("EUR", "1242.27", "ITAV"),
         ],
         "preview-savings" => vec![balance("EUR", "5300.00", "CLBD")],
+        "preview-card" => vec![
+            balance("EUR", "-131.30", "CLBD"),
+            balance("EUR", "1368.70", "ITAV"),
+        ],
         "preview-main" => vec![balance("EUR", "1130.00", "CLBD")],
         "preview-joint" => vec![balance("EUR", "640.00", "CLBD")],
         _ => vec![
@@ -369,6 +384,12 @@ fn movements(uid: &str) -> Vec<Tx> {
                 DAILY_IBAN,
             ),
         ],
+        // Each is booked two days after the purchase.
+        "preview-card" => vec![
+            with_id(tx(24, "-64.90", "Sapataria Lima", "Shoes"), "pv-c-001"),
+            with_id(tx(11, "-52.40", "Restaurante Mar", "Dinner"), "pv-c-002"),
+            with_id(tx(1, "-14.00", "Cinema Central", "Cinema"), "pv-c-003"),
+        ],
         // What came while the access was over.
         "preview-main" => vec![
             with_id(tx(1, "-23.40", "Corner Market", "Groceries"), "pv-m-001"),
@@ -389,7 +410,8 @@ fn movements(uid: &str) -> Vec<Tx> {
     }
 }
 
-fn as_sent(tx: &Tx) -> Value {
+fn as_sent(uid: &str, tx: &Tx) -> Value {
+    let bought = tx.days_ago + if uid == "preview-card" { 2 } else { 0 };
     let (sign, amount) = match tx.amount.strip_prefix('-') {
         Some(amount) => ("DBIT", amount),
         None => ("CRDT", tx.amount),
@@ -402,7 +424,7 @@ fn as_sent(tx: &Tx) -> Value {
         "status": tx.status,
         "booking_date": (tx.status == "BOOK").then(|| day(tx.days_ago)),
         "value_date": day(tx.days_ago),
-        "transaction_date": day(tx.days_ago),
+        "transaction_date": day(bought),
         "remittance_information": [tx.text],
     });
     sent[if sign == "DBIT" { "creditor" } else { "debtor" }] = party;
@@ -441,7 +463,7 @@ async fn transactions(Path(uid): Path<String>, Query(window): Query<Window>) -> 
             let on = today - chrono::Duration::days(tx.days_ago);
             from <= on && on <= to
         })
-        .map(as_sent)
+        .map(|tx| as_sent(&uid, tx))
         .collect();
     let page = match window.continuation_key.as_deref() {
         Some("page-2") => all.split_off(all.len().min(10)),

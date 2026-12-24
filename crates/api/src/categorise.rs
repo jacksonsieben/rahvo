@@ -143,7 +143,7 @@ impl Given {
 struct Row {
     id: Uuid,
     account_id: Uuid,
-    booked_on: NaiveDate,
+    counts_on: NaiveDate,
     amount_minor: i64,
     currency: String,
     description: String,
@@ -178,7 +178,7 @@ pub(crate) async fn load(
     categories: &Categories,
 ) -> Result<Vec<Sorted>, ApiError> {
     let rows: Vec<Row> = sqlx::query_as(concat!(
-        "SELECT t.id, t.account_id, t.booked_on, t.amount_minor, t.currency, t.description,
+        "SELECT t.id, t.account_id, d.counts_on, t.amount_minor, t.currency, t.description,
                 t.counterparty_name, t.counterparty_iban,
                 t.raw #>> '{transaction,merchant_category_code}' AS merchant_code,
                 f.flow, x.kind AS transfer_into, x.tracked AS transfer_into_tracked,
@@ -186,6 +186,8 @@ pub(crate) async fn load(
         given_columns!(),
         " FROM transactions t
          JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
+         -- The day the month counts it on: a card purchase, when it was made.
+         CROSS JOIN LATERAL (SELECT counts_on(a.kind, t.booked_on, t.raw)) d(counts_on)
          LEFT JOIN transaction_flows f
              ON f.transaction_id = t.id AND f.user_id = t.user_id AND f.source <> 'suggestion'
          LEFT JOIN transaction_plan_items l
@@ -205,6 +207,7 @@ pub(crate) async fn load(
     rows.into_iter()
         .map(|row| {
             let flow = flow_of(
+                &row.kind,
                 row.flow.as_deref(),
                 row.transfer_into.as_deref().zip(row.transfer_into_tracked),
                 row.saves,
@@ -220,7 +223,7 @@ pub(crate) async fn load(
                 tx: Tx {
                     id: row.id,
                     account: row.account_id,
-                    booked_on: row.booked_on,
+                    booked_on: row.counts_on,
                     amount_minor: row.amount_minor,
                     currency: row.currency,
                     description: row.description,

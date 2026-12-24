@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     category::{Mark, Merged, Own, Refused},
-    record::Invalid,
+    record::{AccountKind, Invalid},
 };
 
 const GROCERIES: CategoryId = CategoryId::BuiltIn("groceries");
@@ -57,7 +57,7 @@ impl Tx {
     }
     fn of(mut self, amount_minor: i64) -> Self {
         self.amount_minor = amount_minor;
-        self.flow = Flow::by_default(amount_minor);
+        self.flow = Flow::by_default(AccountKind::Checking, amount_minor);
         self
     }
 }

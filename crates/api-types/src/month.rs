@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::{
     bank::AccountGap,
+    card::{CardAccount, CardSettings, CardSignal},
     category::{CategorySuggestion, CategoryTotal, given},
     review::{ReviewAnswer, ReviewTransaction},
 };
@@ -326,6 +327,8 @@ pub struct Signals {
     pub missing: Vec<Uuid>,
     /// A payer that looks like a salary, while no main income is confirmed.
     pub suggestion: Option<IncomeSuggestion>,
+    /// The credit cards with something to pay; none in a closed period.
+    pub cards: Vec<CardSignal>,
 }
 
 /// More was spent outside the plan than usual by this day.
@@ -396,6 +399,7 @@ pub enum AccountKind {
     Checking,
     Savings,
     Investment,
+    CreditCard,
 }
 
 /// A place where money sits.
@@ -414,7 +418,8 @@ pub struct Account {
     pub tracked: bool,
     /// As the bank gives it, or null.
     pub iban: Option<String>,
-    /// What it holds now; null while no balance was ever given.
+    /// What it holds now; null while no balance was ever given. Below zero is
+    /// what is owed on a credit card.
     #[ts(type = "number | null")]
     pub balance_minor: Option<i64>,
     /// How many transactions it has, without the deleted ones.
@@ -437,6 +442,8 @@ pub struct Account {
     pub gaps: Vec<AccountGap>,
     /// What a Trading 212 account is worth, once read. Null for any other.
     pub investment: Option<InvestmentValue>,
+    /// Only for a credit card.
+    pub card: Option<CardAccount>,
 }
 
 /// What an investment account is worth, in the account's currency.
@@ -470,6 +477,10 @@ pub struct NewAccount {
     #[serde(default)]
     #[ts(optional)]
     pub iban: Option<String>,
+    /// Only for a credit card.
+    #[serde(default)]
+    #[ts(optional)]
+    pub card: Option<CardSettings>,
 }
 
 /// What a transaction is.

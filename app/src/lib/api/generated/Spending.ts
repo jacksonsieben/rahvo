@@ -8,15 +8,25 @@ import type { PeriodRef } from "./PeriodRef";
 import type { RecentPeriod } from "./RecentPeriod";
 
 /**
- * One period: what came in, was spent and was kept, and what is behind each.
+ * One period, or several added up: what came in, was spent and was kept, and
+ * what is behind each.
  */
-export type Spending = { period: Period, 
+export type Spending = { 
+/**
+ * The last one when several are added up.
+ */
+period: Period, 
+/**
+ * The periods added up, oldest first; empty for a single one.
+ */
+added: Array<PeriodRef>, 
 /**
  * The history starts after the period did: it is in no usual.
  */
 partial: boolean, previous: PeriodRef | null, next: PeriodRef | null, 
 /**
- * The last twelve, newest first, to pick one from.
+ * The last twelve, or all of this year when they are more, newest first, to
+ * pick from.
  */
 periods: Array<PeriodRef>, came_in_minor: number, main_income_minor: number, other_income_minor: number, 
 /**
@@ -29,7 +39,8 @@ spent_minor: number, kept_minor: number,
 left_minor: number, 
 /**
  * The usual spending: by this day of the period while it is open, of a
- * whole one once closed. Null until enough periods have closed.
+ * whole one once closed. Null until enough periods have closed, and for
+ * several periods.
  */
 usual_minor: number | null, 
 /**

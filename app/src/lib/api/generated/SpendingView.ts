@@ -2,7 +2,7 @@
 import type { Spending } from "./Spending";
 
 /**
- * Body of `GET /api/analytics/spending?from=<period>&account=<id>…`.
+ * Body of `GET /api/analytics/spending?from=<period>&to=<period>&account=<id>…`.
  */
 export type SpendingView = { 
 /**

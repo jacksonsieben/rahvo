@@ -48,6 +48,7 @@ const BANK: Account = {
   history_start: null,
   balance_off_minor: null,
   investment: null,
+  card: null,
 };
 
 const category = (id: string, name: string, rest: Partial<Category> = {}): Category => ({

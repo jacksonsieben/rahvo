@@ -4,12 +4,15 @@
 
 use api_types::month as api;
 use axum::{Json, extract::State};
+use chrono::NaiveDate;
+use sqlx::PgConnection;
+use uuid::Uuid;
 
 use super::{Today, load::load, view};
 use crate::{
     ApiError, AppState,
     auth::CurrentUser,
-    categorise,
+    cards, categorise,
     json::{JsonBody, QueryParams},
     plan, record, review, transfers,
 };
@@ -22,7 +25,7 @@ pub(super) async fn preview(
 ) -> Result<Json<api::MonthPreview>, ApiError> {
     let today = query.day()?;
     let mut db = state.pool.begin().await?;
-    let before = view::view(&load(&mut db, user.id, today, None).await?, None)?;
+    let before = open_month(&mut db, user.id, today).await?;
     match change {
         api::Change::AddTransaction { transaction } => {
             record::add(&mut db, user.id, &transaction).await?;
@@ -63,7 +66,17 @@ pub(super) async fn preview(
             transfers::undo_in(&mut db, user.id, id).await?;
         }
     }
-    let after = view::view(&load(&mut db, user.id, today, None).await?, None)?;
+    let after = open_month(&mut db, user.id, today).await?;
     db.rollback().await?;
     Ok(Json(api::MonthPreview { before, after }))
+}
+
+async fn open_month(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    today: NaiveDate,
+) -> Result<api::MonthView, ApiError> {
+    let loaded = load(db, user_id, today, None).await?;
+    let cards = cards::signals(db, user_id, today, &loaded.currency).await?;
+    view::view(&loaded, cards, None)
 }

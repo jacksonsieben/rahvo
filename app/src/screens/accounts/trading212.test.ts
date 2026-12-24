@@ -76,6 +76,7 @@ const ACCOUNT: Account = {
     invested_minor: 819_828,
     holdings: 4,
   },
+  card: null,
 };
 
 const FIRST: FirstSync = {

@@ -6,6 +6,7 @@
 
 pub mod analytics;
 pub mod bank;
+pub mod card;
 pub mod category;
 pub mod investment;
 pub mod month;

@@ -36,6 +36,7 @@ use uuid::Uuid;
 use crate::{
     ApiError, AppState,
     auth::CurrentUser,
+    cards,
     categories::{self, id_of, known},
     categorise::{self, changed, choose, count, recompute},
     json::{JsonBody, PathParam, QueryParams},
@@ -584,6 +585,8 @@ async fn preview(
 
     let loaded_after = ledger::load(&mut db, user.id, today, None).await?;
     let sorted_after = categorise::load(&mut db, user.id, &loaded.ledger.categories).await?;
+    // What is owed on a card is the same whatever the categories.
+    let cards = cards::signals(&mut db, user.id, today, &loaded.currency).await?;
     db.rollback().await?;
 
     let others: Vec<_> = changed(&sorted, &sorted_after)
@@ -635,8 +638,8 @@ async fn preview(
             })
             .collect(),
         closed,
-        before: view::view(&loaded, None)?,
-        after: view::view(&loaded_after, None)?,
+        before: view::view(&loaded, cards.clone(), None)?,
+        after: view::view(&loaded_after, cards, None)?,
         narrows,
     }))
 }

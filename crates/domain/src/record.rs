@@ -16,10 +16,17 @@ pub enum AccountKind {
     Checking,
     Savings,
     Investment,
+    /// A debt: its balance is below zero when something is owed (spec 07).
+    CreditCard,
 }
 
 impl AccountKind {
-    pub const ALL: [Self; 3] = [Self::Checking, Self::Savings, Self::Investment];
+    pub const ALL: [Self; 4] = [
+        Self::Checking,
+        Self::Savings,
+        Self::Investment,
+        Self::CreditCard,
+    ];
 
     /// The value stored and sent.
     pub fn as_str(self) -> &'static str {
@@ -27,6 +34,7 @@ impl AccountKind {
             Self::Checking => "checking",
             Self::Savings => "savings",
             Self::Investment => "investment",
+            Self::CreditCard => "credit_card",
         }
     }
 
@@ -50,6 +58,7 @@ pub enum Invalid {
     IbanInvalid,
     DateInvalid,
     DueDayInvalid,
+    ClosingDayInvalid,
     RuleInvalid,
     RuleEmpty,
     RuleDaysInvalid,
@@ -66,6 +75,7 @@ impl Invalid {
             Self::IbanInvalid => "iban_invalid",
             Self::DateInvalid => "date_invalid",
             Self::DueDayInvalid => "due_day_invalid",
+            Self::ClosingDayInvalid => "closing_day_invalid",
             Self::RuleInvalid => "rule_invalid",
             Self::RuleEmpty => "rule_empty",
             Self::RuleDaysInvalid => "rule_days_invalid",
@@ -81,6 +91,7 @@ impl Invalid {
             Self::IbanInvalid => "The IBAN is not valid",
             Self::DateInvalid => "The date must be between 1970 and 2199",
             Self::DueDayInvalid => "The due day must be between 1 and 31",
+            Self::ClosingDayInvalid => "The closing day must be between 1 and 31",
             Self::RuleInvalid => {
                 "A rule needs either an IBAN or at least 3 letters of the description"
             }
@@ -179,6 +190,10 @@ pub fn due_day(value: Option<u32>) -> Result<Option<u32>, Invalid> {
     }
 }
 
+pub fn closing_day(value: Option<u32>) -> Result<Option<u32>, Invalid> {
+    due_day(value).map_err(|_| Invalid::ClosingDayInvalid)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +247,8 @@ mod tests {
         assert!(date("2026-12-18".parse().unwrap()).is_ok());
         assert_eq!(due_day(Some(32)), Err(Invalid::DueDayInvalid));
         assert_eq!(due_day(None), Ok(None));
+        assert_eq!(closing_day(Some(0)), Err(Invalid::ClosingDayInvalid));
+        assert_eq!(closing_day(Some(31)), Ok(Some(31)));
     }
 
     #[test]
@@ -239,6 +256,7 @@ mod tests {
         assert!(AccountKind::Savings.holds_savings());
         assert!(AccountKind::Investment.holds_savings());
         assert!(!AccountKind::Checking.holds_savings());
+        assert!(!AccountKind::CreditCard.holds_savings());
         for kind in AccountKind::ALL {
             assert_eq!(AccountKind::parse(kind.as_str()), Some(kind));
         }

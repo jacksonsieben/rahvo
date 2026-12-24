@@ -44,6 +44,7 @@
     categories: 'settings',
     'category-rules': 'settings',
     unplanned: 'month',
+    card: 'accounts',
     investment: 'accounts',
     dividends: 'accounts',
   };
@@ -55,6 +56,7 @@
     if (place === 'plan' || place === 'unplanned') return { to: '/', label: 'plan.back' };
     if (place === 'categories' || place === 'category-rules')
       return { to: '/settings', label: 'categories.back' };
+    if (place === 'card') return { to: '/accounts', label: 'cards.back' };
     if (place === 'investment') return { to: '/accounts', label: 'invest.back_accounts' };
     if (place === 'dividends')
       return { to: `/accounts/${currentAccount()}`, label: 'invest.back_account' };

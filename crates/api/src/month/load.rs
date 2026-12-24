@@ -87,7 +87,7 @@ pub(crate) struct Kept {
 #[derive(sqlx::FromRow)]
 struct TxRow {
     id: Uuid,
-    booked_on: NaiveDate,
+    counts_on: NaiveDate,
     amount_minor: i64,
     currency: String,
     description: String,
@@ -196,10 +196,11 @@ pub(crate) fn place(kind: &str, tracked: bool) -> Result<Place, ApiError> {
     })
 }
 
-/// [`Flow::of`] from what the database holds: the flow the user or a rule stated,
-/// and the account a transfer that counts went into (its kind, and whether it is
-/// tracked).
+/// [`Flow::of`] from what the database holds: the kind of account it is on, the
+/// flow the user or a rule stated, and the account a transfer that counts went
+/// into (its kind, and whether it is tracked).
 pub(crate) fn flow_of(
+    on: &str,
     stated: Option<&str>,
     into: Option<(&str, bool)>,
     saves: bool,
@@ -211,7 +212,13 @@ pub(crate) fn flow_of(
     let into = into
         .map(|(kind, tracked)| place(kind, tracked))
         .transpose()?;
-    Ok(Flow::of(stated, into, saves, amount_minor))
+    Ok(Flow::of(
+        account_kind(on)?,
+        stated,
+        into,
+        saves,
+        amount_minor,
+    ))
 }
 
 /// The ledger of `user_id` as of `today`, in `currency` if it is given.
@@ -230,7 +237,7 @@ pub(crate) async fn load(
     .fetch_optional(&mut *db)
     .await?;
     let rows: Vec<TxRow> = sqlx::query_as(
-        "SELECT t.id, t.booked_on, t.amount_minor, t.currency, t.description,
+        "SELECT t.id, d.counts_on, t.amount_minor, t.currency, t.description,
                 t.counterparty_name, t.counterparty_iban, t.account_id, a.name AS account,
                 a.kind, f.flow, l.plan_item_id, x.kind AS transfer_into, x.name AS transfer_to,
                 x.tracked AS transfer_into_tracked, o.id AS other_account_id,
@@ -242,6 +249,8 @@ pub(crate) async fn load(
                 c.category_id, c.category_key
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
+         -- What is bought with a credit card counts on the day it was bought.
+         CROSS JOIN LATERAL (SELECT counts_on(a.kind, t.booked_on, t.raw)) d(counts_on)
          LEFT JOIN transaction_flows f
              ON f.transaction_id = t.id AND f.user_id = t.user_id AND f.source <> 'suggestion'
          LEFT JOIN transaction_plan_items l
@@ -256,8 +265,8 @@ pub(crate) async fn load(
          LEFT JOIN transaction_categories c
              ON c.transaction_id = t.id AND c.user_id = t.user_id
                  AND (c.source <> 'suggestion' OR c.accepted)
-         WHERE t.user_id = $1 AND t.voided_at IS NULL AND a.tracked AND t.booked_on <= $2
-         ORDER BY t.booked_on, t.id",
+         WHERE t.user_id = $1 AND t.voided_at IS NULL AND a.tracked AND d.counts_on <= $2
+         ORDER BY d.counts_on, t.id",
     )
     .bind(user_id)
     .bind(today)
@@ -268,6 +277,7 @@ pub(crate) async fn load(
     let mut seen = Vec::with_capacity(rows.len());
     for row in rows {
         let flow = flow_of(
+            &row.kind,
             row.flow.as_deref(),
             row.transfer_into.as_deref().zip(row.transfer_into_tracked),
             row.saves,
@@ -329,7 +339,7 @@ pub(crate) async fn load(
         }
         let tx = Tx {
             id: row.id,
-            booked_on: row.booked_on,
+            booked_on: row.counts_on,
             amount_minor: row.amount_minor,
             flow,
             plan_item: row.plan_item_id,

@@ -27,6 +27,7 @@
   import CategoryRuleForm from '../categories/RuleForm.svelte';
   import PickForSeveral from '../categories/PickForSeveral.svelte';
   import GroupForm from '../review/GroupForm.svelte';
+  import CardForm from '../cards/CardForm.svelte';
   import RuleForm from '../review/RuleForm.svelte';
 
   let {
@@ -105,6 +106,8 @@
     <ItemSkip {api} {desk} item={desk.planItem} />
   {:else if mode === 'new-account'}
     <AccountForm {desk} />
+  {:else if mode === 'new-card' || mode === 'edit-card'}
+    <CardForm {desk} />
   {:else if mode === 'new-category' || (mode === 'edit-category' && desk.openCategory)}
     <CategoryForm {desk} {onSee} />
   {:else if mode === 'merge-category' && desk.openCategory}
