@@ -79,8 +79,8 @@ closing days, and the amount due by the next due day.
   bank reports it (Enable Banking: "for card transaction: date of the
   transaction"), otherwise `booked_on`: the day the purchase shows on the
   statement. *Decided* (decision 2). A purchase in instalments is the
-  exception: its instalments count in the statements that bill them
-  ([Instalments in the month](#instalments-in-the-month)).
+  exception: each statement has only the instalment it bills
+  ([On the statement](#on-the-statement)).
 - **Closing dates** come from `closing_day`. When the bank closes on a
   different day one month (a weekend, a holiday), the user can move that
   statement's closing date; the override is stored, like a period override in
@@ -141,6 +141,8 @@ card credit are an ordinary candidate pair. What is different:
   answer becomes a rule, as in spec 03. *Decided* (decisions 7 and 12): these
   weights are the defaults, and each user can adjust them in the card
   account's settings.
+- **Why it matched is shown:** a payment matched by its score lists the
+  signals that made it, what each was worth, and the statement it equals.
 - **Date window.** This window is for pairing the two sides of one payment.
   It counts from the day the money left checking (the debit's `booked_on`)
   to the day the card books the money in. The statement's due date plays no
@@ -156,9 +158,14 @@ there is no credit side. The card account still exists (kept by hand,
 account** (spec 03, shape 2): the debit is paired with the card account as
 `counter_account_id`.
 
-- A debit is proposed as a card payment when its description matches the
-  card wording for its bank, or a rule says so. The first answer becomes a
-  rule ("payments from BPI with 'PAG CARTAO' are a transfer to BPI Gold").
+- A debit is proposed as a card payment when its description says that a
+  card was paid ("PAG CARTAO", "Liquidação cartão crédito"), or a rule says so.
+  Review asks "Did this pay BPI Gold?" once for all the debits with the same
+  words. The first answer becomes a rule ("payments from BPI with 'PAG CARTAO'
+  are a transfer to BPI Gold"), and so does "No, it's something else".
+- Only debits since the card is in Rahvo are proposed: from the day it was
+  added, or from its first balance or line when that is earlier. A payment
+  before that is for purchases Rahvo never had, so it stays an expense.
 - **Without a card account the payment is an expense**, for good, on the
   day it leaves checking (*Decided*, decision 5). The card is then just a way
   of paying: Rahvo never sees its purchases one by one, and does not ask the
@@ -183,28 +190,36 @@ Two shapes, both seen in practice, and Rahvo must handle each:
 ### The model
 
 An **instalment plan** is an interpretation row (it can be undone, principle
-2):
+2). It holds only what the user said (`instalment_plans`):
 
 | Field | Notes |
 |---|---|
-| `account_id` | The card account |
-| `purchase_tx_id` | Shape B: the full-amount purchase. Shape A: the first instalment seen |
-| `total_minor` | The whole purchase |
-| `count` | Number of instalments |
-| `first_statement` | Closing date of the first statement that bills one |
-| `instalment_minor` | Derived: `total / count`, the rounding difference on the first one (the way issuers do it) |
-| `source` | `user` · `rule` · `suggestion` (spec 01) |
+| `transaction_id` | Shape B: the full-amount purchase. Shape A: any one of its instalments. The card is this transaction's account |
+| `count` | Shape B: number of instalments, 2 to 99. Shape A: empty, the lines say it |
+| `total_minor` | Shape B: what is paid in the end; more than the purchase with [interest](#interest-on-instalments) inside. Shape A: empty |
+| `first_month` | Shape B: the month of the first statement that bills one: the purchase's own, or one of the next two. Shape A: empty |
+| `ended_month`, `ended_why` | The statement it ends at, and `paid_off` or `refunded`. Empty while it runs |
 
-In shape A, each later instalment transaction is **linked** to the plan (an
-annotation, like a plan-item link), so the plan knows which instalments have
-arrived and which are still to come.
+The rest is **derived, never stored** (principle 3): each instalment is
+`total / count`, with the rounding difference on the first one (the way
+issuers do it); which statement bills it, and whether it was billed, is on the
+open statement or is still to come, follow from the closing dates.
+
+In shape A, the lines of one purchase are found by what they say: the same
+merchant and `count`, about the same amount, and numbers that fit their
+months. So a later instalment joins its plan on its own, and the plan knows
+which ones have arrived and which are still to come.
 
 How a plan is found:
 
 - **Shape A:** a suggestion when a card transaction's description ends with
   `NN/MM` or `PARC NN/MM` (and the bank's own variants): `MM` is `count`,
-  `NN` places it. Later instalments of the same merchant, amount and `MM` link
-  to the same plan.
+  `NN` places it. Review asks it once for the purchase ("Is this instalment 2
+  of 4?"); until then its lines count like any purchase. "Not instalments" is
+  kept (`declined_instalments`), covers the purchase's other lines, and can be
+  taken back from any of them. Nothing is asked of a purchase whose last
+  instalment is already in the past, nor of a lone line whose `NN/MM` may be
+  its date.
 - **Shape B:** the split is often decided after the purchase, in the bank's
   app, so the purchase line itself may not say it. *Decided* (decision 4):
   Rahvo takes the plan from the bank's data wherever the bank gives it (the
@@ -212,6 +227,25 @@ How a plan is found:
   interest). Where that is checked is part of the validation in
   [At the banks of spec 02](#at-the-banks-of-spec-02). When the bank does not
   give the plan, the user says how many instalments: "Split in 6".
+
+### On the statement
+
+*Decided* (decision D1): **a split purchase is on each statement as the
+instalment that statement bills, never whole.**
+
+- Shape B: the statement of the month it was bought in does not have the 600.
+  It has the first instalment, 100, if it bills one; each of the next
+  statements has its own. So a statement's total is what the bank asks for,
+  and "equals a statement total" ([Paying the statement](#paying-the-statement))
+  works.
+- Each one says **where it came from**: the original purchase, the day it was
+  bought and its place ("Laptop · Instalment 3 of 6 · bought 8 Oct"). It is
+  dated on the statement's closing date.
+- The statement's total tells purchases from "Instalments billed".
+- What is owed on the card does not change: the purchase stays whole in the
+  record and in the card's balance.
+- Shape A needs nothing: the bank's lines are the instalments, each on the
+  statement of its own day.
 
 ### Instalments in the month
 
@@ -224,17 +258,21 @@ day.
 - Shape A already behaves this way on its own: each instalment is a
   transaction. The plan only adds the instalments still to come.
 - Shape B needs the plan: the full-amount purchase is replaced in the month by
-  its instalments. The purchase transaction stays in the record (and in the
-  card's statement and balance); the month and analytics count the plan's
+  its instalments. The purchase transaction stays in the record and in the
+  card's balance; the statements, the month and analytics count the plan's
   instalments instead of it, so the 600 is never counted on top of the six
   100s.
+- Each instalment is a **fixed** amount of the month that bills it: *Free*
+  already has it discounted, like any bill on Fixed (decision D1).
 - **Future instalments are committed.** For every open plan, the instalments
   due in later periods are shown in those periods as committed, on the
   **Fixed** line of the cascade, and in a line on the month screen: "Already
   committed next month: 240.00 in 3 card instalments." When a period opens,
   its instalments are already there; nothing is typed.
 - **Paying off early** (the bank lets you settle the rest at once): the user
-  ends the plan at that statement; the remaining amount counts there.
+  ends the plan at that statement; the remaining amount counts there. In shape
+  A the bank's own line for the rest does, and no instalment is expected after
+  it.
 - **Refund of a split purchase:** the refund is an expense with a positive
   amount on its day, as any refund; the user ends the plan at that statement.
 
@@ -361,3 +399,10 @@ open decisions; 12 came up on the way.
     statement as one line (the total, on the closing day).
 12. **Who adjusts the card signals:** each user, in the card account's
     settings.
+
+And one that the design raised (`docs/design/cards/`), answered on issue #89:
+
+- **D1. A split purchase on the statement (shape B):** each instalment is a
+  fixed amount in the months of the split, so *Free* counts with it, and each
+  statement bills only its own instalment, saying which purchase it came from.
+  The whole purchase is on no statement.

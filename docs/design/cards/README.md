@@ -18,20 +18,28 @@ English and in Brazilian Portuguese.
 
 ## Open decisions
 
+All of them are answered now, in [spec 07](../../spec/07-credit-cards.md#decided).
+Two answers differ from what the spec assumed when these pages were drawn:
+
+- **5:** a card payment with no card account is an expense for good, and
+  nothing is asked. In `no-card.html` that is the second option, not the marked
+  one.
+- **D1:** each statement bills its instalment, as this design proposed.
+
 | # | Decision | Options shown | Spec assumes | Page |
 |---|---|---|---|---|
 | 1 | Instalments in the month | (a) each in its statement's month · (b) the whole on the purchase day · (c) chosen per purchase | a | `month-instalments.html` |
 | 2 | Which date puts a card purchase in a month | purchase date · booking date | purchase date | `closed.html` |
 | 3 | Which line an instalment counts on | Fixed · the item's own line | Fixed | `month.html` |
 | 4 | Spotting shape B | you mark it · Rahvo suggests it from the bank's statement balance | you mark it | `split.html` |
-| 5 | A card payment with no card account | ask "Add the card?" · an expense for good | ask | `no-card.html` |
+| 5 | A card payment with no card account | ask "Add the card?" · an expense for good | ask; **decided: an expense for good** | `no-card.html` |
 | 6 | Date window for a card payment | −1/+5 · up to +10 for credits on a card | −1/+5 | `payment.html` |
 | 7 | Card signals in the matcher | "paid from" 0.20 + "equals a statement" 0.20 · none | the two signals | `payment.html` |
 | 8 | Revolving credit | supported, the rest rolls over · only a flag | supported | `partial.html` |
 | 9 | What BPI and ActivoBank share | to be checked; a synced card and one by hand are both drawn | — | `accounts.html` |
 | 10 | Two cards on one statement | one account per statement · one per card, shared statement | one account | `card.html` |
 | 11 | A card kept by hand | each purchase or each statement · only each purchase | both | `card-new.html` |
-| D1 | Shape B on the statement (raised here) | each statement bills its instalment · the whole purchase where it was made | the whole purchase (as written) | `instalments.html` |
+| D1 | Shape B on the statement (raised here) | each statement bills its instalment · the whole purchase where it was made | the whole purchase (as written); **decided: each statement bills its instalment** | `instalments.html` |
 
 D1: spec 07 keeps a shape B purchase in full on the statement it was made in.
 The bank, though, asks for one instalment a statement, so for six months the

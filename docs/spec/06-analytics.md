@@ -380,8 +380,8 @@ by [01](01-domain.md) (recomputable, never a fact); not before it is measured.
 - **Net worth**, its growth and its projection: spec 09 (#74).
 - **Budgets per category.** Envelopes are `variable` plan items, in the month.
 - **Credit cards** (M5): purchases are expenses on the day of purchase
-  ([01](01-domain.md)), so they will appear here without a change; instalments
-  are for spec 07.
+  ([01](01-domain.md)), so they appear here without a change; one split in
+  instalments counts as its instalments ([07](07-credit-cards.md)).
 - **Export** (CSV, PDF) and shared reports.
 - Tags, several categories per transaction, custom date ranges that cut a
   period in two.
