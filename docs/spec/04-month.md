@@ -83,7 +83,13 @@ For every plan item in the period, Rahvo compares **planned** with **actual**
 - **Unplanned** is every `expense` not linked to a plan item.
 - **Refunds** reduce the line their transaction belongs to.
 - **Transfers** count nowhere, except `saving` flows, which fill saving items
-  (a saving transfer linked to no item still counts on the Saving line).
+  (a saving transfer linked to no item still counts on the Saving line), and
+  what is **taken from savings**: a transfer out of a tracked `investment`
+  account into a tracked account that isn't for savings comes off the Saving
+  line, once, on the date it left. The line can go below zero; Free now
+  rises by the amount.
+- **On an investment account**, income and expenses (dividends, interest, fees)
+  count nowhere: they stay inside it ([08](08-investments.md#the-month)).
 - **Free now** can be negative. That is the point: it says the month is over
   budget, by how much.
 

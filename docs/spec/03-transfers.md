@@ -41,7 +41,9 @@ A transaction can take part in matching when:
 
 - it is **booked** (pending transactions are never matched: they are replaced
   on every sync, spec 01);
-- it is on an account with `tracked = true`, or on an external own account;
+- it is on an account of the user's, tracked or not, or on an external own
+  account. An untracked account is still a side: money to it is not an expense
+  (spec 08, decision 10);
 - it is not already in a `user` transfer;
 - it has no `user` flow other than `transfer` (if the user said "this is an
   expense", it is one);
