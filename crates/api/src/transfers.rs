@@ -324,8 +324,8 @@ pub(crate) async fn recompute_user(pool: &PgPool, user_id: Uuid) -> Result<(), A
 }
 
 /// Works out the transfers, and the categories, of every user whose last pass was
-/// by another matcher or suggester, or never ran, and once a day of the ones with money on its way: it may be
-/// late by now. Says how many users it did.
+/// by another matcher or suggester, or never ran, and once a day of the ones with
+/// money on its way: it may be late by now. Says how many users it did.
 pub async fn recompute_stale(pool: &PgPool) -> Result<usize, sqlx::Error> {
     let users: Vec<Uuid> = sqlx::query_scalar(
         "SELECT u.id FROM users u
