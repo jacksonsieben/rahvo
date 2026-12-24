@@ -1,8 +1,7 @@
 <!-- What one of the four lines is made of, or what is in no total. -->
 <script lang="ts">
-  import { categoryName, isOpen, type LineName } from '../../lib/analytics.svelte';
+  import { categoryName, periodSoFar, type LineName } from '../../lib/analytics.svelte';
   import type { MonthTransaction, Spending } from '../../lib/api/client';
-  import { capital, monthName } from '../../lib/dates';
   import { t, tn } from '../../lib/i18n/index.svelte';
   import { money } from '../../lib/money';
   import Amount from '../../lib/ui/Amount.svelte';
@@ -15,7 +14,6 @@
     currency,
   }: { line: LineName | 'left_out'; spending: Spending; currency: string } = $props();
 
-  const month = $derived(capital(monthName(spending.period.month)));
   const plus = (minor: number) => money(minor, currency, { sign: true });
   const minus = (minor: number) => money(0 - minor, currency);
 
@@ -70,7 +68,7 @@
   });
 </script>
 
-<p class="overline">{isOpen(spending) ? t('analytics.month_so_far', { month }) : month}</p>
+<p class="overline">{periodSoFar(spending)}</p>
 <h2 class="an-d__h" id="analytics-panel">{t(`analytics.${line}`)}</h2>
 {#if behind}
   <p class="mo-detail__fig amount"><Amount value={behind.total} /></p>

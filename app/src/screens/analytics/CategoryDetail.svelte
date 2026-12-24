@@ -7,12 +7,13 @@
     BAR_ROWS,
     categoryName,
     isOpen,
+    isRange,
     percent,
+    periodSoFar,
     recentBars,
     shareCells,
   } from '../../lib/analytics.svelte';
   import type { CategorySpending, MonthTransaction, Spending } from '../../lib/api/client';
-  import { capital, monthName } from '../../lib/dates';
   import { TINT } from '../../lib/dm';
   import { t, tn } from '../../lib/i18n/index.svelte';
   import { money } from '../../lib/money';
@@ -36,12 +37,12 @@
   } = $props();
 
   const open = $derived(isOpen(spending));
-  const month = $derived(capital(monthName(spending.period.month)));
 
   const why = $derived.by(() => {
     const share = t('analytics.of_spending', {
       share: percent(category.spent_minor, spending.spent_minor),
     });
+    if (isRange(spending)) return share;
     if (category.usual_minor === null) return `${share} · ${t('analytics.no_usual_yet')}`;
     const usual = { amount: amount(category.usual_minor, currency) };
     const compared = open
@@ -66,7 +67,7 @@
   {/if}
 {/snippet}
 
-<p class="overline">{open ? t('analytics.month_so_far', { month }) : month}</p>
+<p class="overline">{periodSoFar(spending)}</p>
 <h2 class="an-d__h" id="analytics-panel">
   {categoryName(category)}
   {#if category.above_usual}

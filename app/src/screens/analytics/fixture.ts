@@ -1,5 +1,12 @@
 /* An invented December for the tests of analytics, 22 days in. */
-import type { CategorySpending, MonthTransaction, Spending } from '../../lib/api/client';
+import type {
+  CategorySpending,
+  MonthTransaction,
+  ProjectedClose,
+  Projection,
+  Spending,
+  TrendsView,
+} from '../../lib/api/client';
 import { december as month, transaction } from '../month/fixture';
 
 export function category(
@@ -15,6 +22,7 @@ export function category(
     spent_minor,
     usual_minor: spent_minor,
     above_usual: false,
+    below_usual: false,
     parts: [],
     counterparties: transactions.map((tx) => ({ name: tx.name, amount_minor: -tx.amount_minor })),
     others_minor: null,
@@ -33,6 +41,7 @@ export function december(change: Partial<Spending> = {}): Spending {
   }));
   return {
     period: month().period,
+    added: [],
     partial: false,
     previous: { start: '2026-10-27', month: '2026-11-01' },
     next: null,
@@ -102,5 +111,94 @@ export function november(change: Partial<Spending> = {}): Spending {
     next: { start: '2026-11-27', month: '2026-12-01' },
     left_minor: -8000,
     ...change,
+  });
+}
+
+/** July to December, July partial. */
+export function trends(change: Partial<TrendsView> = {}): TrendsView {
+  const spent = [40000, 110000, 105000, 115000, 110000, 120000];
+  const { recent, categories } = december();
+  return {
+    currency: 'EUR',
+    usual_minor: 110000,
+    periods: recent.map((period, i) => ({
+      ...period,
+      open: i === 5,
+      lines: {
+        came_in_minor: 300000,
+        spent_minor: spent[i] ?? 0,
+        kept_minor: 30000,
+        left_minor: 270000 - (spent[i] ?? 0),
+      },
+    })),
+    categories: categories.map(({ category, name, recent_minor, above_usual }) => ({
+      category,
+      name,
+      periods: recent_minor.map((spent_minor, i) => ({
+        spent_minor,
+        above_usual: above_usual && i === 5,
+      })),
+    })),
+    ...change,
+  };
+}
+
+export function atClose(change: Partial<ProjectedClose> = {}): ProjectedClose {
+  return {
+    method: 'usual',
+    spent_so_far_minor: 120000,
+    fixed_to_come_minor: 12000,
+    variable_to_come_minor: 5000,
+    unplanned_so_far_minor: 8800,
+    unplanned_to_come_minor: 6000,
+    spent_minor: 143000,
+    saving_to_come_minor: 10000,
+    free_now_minor: 11270,
+    free_minor: 5270,
+    ...change,
+  };
+}
+
+/** December at close, the last period of its year. */
+export function projection(change: Partial<Projection> = {}): Projection {
+  return {
+    period: month().period,
+    from_day: 5,
+    close: atClose(),
+    year: {
+      year: 2026,
+      start: '2026-06-27',
+      end: '2026-12-26',
+      started: 6,
+      to_come: 0,
+      so_far: {
+        came_in_minor: 1800000,
+        spent_minor: 600000,
+        kept_minor: 180000,
+        left_minor: 1020000,
+      },
+      projected: {
+        came_in_minor: 1800000,
+        spent_minor: 623000,
+        kept_minor: 190000,
+        left_minor: 987000,
+      },
+      projected_to_come: { came_in_minor: 0, spent_minor: 0, kept_minor: 0, left_minor: 0 },
+    },
+    ...change,
+  };
+}
+
+/** The year so far, added up. */
+export function year(): Spending {
+  const { recent } = december();
+  return december({
+    added: recent.map(({ start, month }) => ({ start, month })),
+    previous: null,
+    came_in_minor: 1800000,
+    spent_minor: 600000,
+    kept_minor: 180000,
+    left_minor: 1020000,
+    usual_minor: null,
   });
 }

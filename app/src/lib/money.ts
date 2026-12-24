@@ -3,13 +3,20 @@ import { locale } from './i18n/index.svelte';
 /** `sign: true` writes "+" before money that came in. */
 export interface MoneyOptions {
   sign?: boolean;
+  /** How many decimals, when not the currency's own. */
+  decimals?: number;
 }
 
 /** A real minus, as wide as the digits. */
 const MINUS = '−';
 
-function formatter(currency: string): Intl.NumberFormat {
-  return new Intl.NumberFormat(locale(), { style: 'currency', currency });
+function formatter(currency: string, decimals?: number): Intl.NumberFormat {
+  return new Intl.NumberFormat(locale(), {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
 }
 
 /** How many minor units make one: 100 for EUR, 1 for JPY. */
@@ -18,9 +25,18 @@ export function minorPerUnit(currency: string): number {
 }
 
 /** Minor units as the language writes them: "−€1,232.40", "+€45.00". */
-export function money(minor: number, currency: string, { sign = false }: MoneyOptions = {}) {
-  const text = formatter(currency).format(Math.abs(minor) / minorPerUnit(currency));
+export function money(
+  minor: number,
+  currency: string,
+  { sign = false, decimals }: MoneyOptions = {},
+) {
+  const text = formatter(currency, decimals).format(Math.abs(minor) / minorPerUnit(currency));
   return (minor < 0 ? MINUS : sign && minor > 0 ? '+' : '') + text;
+}
+
+/** Without its cents: "€1,232". */
+export function wholeMoney(minor: number, currency: string): string {
+  return money(minor, currency, { decimals: 0 });
 }
 
 /** The pieces of a figure, for drawing each at its own size. */

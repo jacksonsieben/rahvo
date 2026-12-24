@@ -154,8 +154,8 @@ A category is **above its usual** when its spending so far is more than
 **1.5 times** its usual at the same day **and** at least **50.00** above it: the
 thresholds of 04's signal, so the two never disagree on what "heavy" means.
 Such categories are listed first in the trend view ("Restaurants: 180.00 so
-far, usually 90.00 by now"). Categories **below** their usual are shown too,
-without colour: spending less is not an alarm, nor a reward.
+far, usually 90.00 by now"). Categories **below** their usual (by 10.00 or more)
+are shown too, without colour: spending less is not an alarm, nor a reward.
 
 ### History changes with interpretation
 
@@ -174,7 +174,7 @@ a fact: when the period closes, the actual figures replace it.
 
 ```
   Spent so far                                          what is booked
-+ Plan still to come                                    fixed and saving items not done yet: planned
++ Plan still to come                                    fixed items not done yet: planned
                                                         variable items: planned − actual, at least 0
 + Usual unplanned for the rest of the period            median, over the last 6 closed periods, of
                                                         unplanned spending from day n+1 to their end
@@ -185,6 +185,8 @@ and from it **projected free at close**: the month's *free now* if the rest of
 the period goes as planned plus the usual unplanned. This is the figure the
 phone shows ("At this pace: −40.00 at close").
 
+- **Saving still to come** goes to Kept, never to spending: it is left out of
+  the projected spending, and the month's *free now* already sets it aside.
 - **Plan still to come** uses the plan version of the period and the rules of
   [04](04-month.md) (an item paid counts its actual, a skipped item nothing),
   so the projection never counts a plan item twice.
@@ -197,6 +199,8 @@ phone shows ("At this pace: −40.00 at close").
 - A **late salary** ([04](04-month.md)) stretches the period: days left are
   counted to the expected next start and, once it has passed, the projection
   says the date is unknown and projects to today.
+- It is always about **every account**: the plan belongs to none, so with a
+  filter by account there is no projection.
 
 Per category there is no projection; variable plan items already show how far
 each envelope has gone in the month screen. The projection is one figure,
@@ -224,7 +228,13 @@ far: Came in, Spent, Kept, Left, and Spent by category.
 
 using the plan as it stands, including any version already set to begin in a
 later period ([01](01-domain.md): plan items are versioned by period). The
-current period counts its own projection to close.
+current period counts its own projection to close, so while there is none (its
+first days) the year has none either. With fewer than 3 closed periods, the
+unplanned of each remaining period is the current one's pace over its length,
+labelled *rough*. Without a main income nothing says what the remaining periods
+bring in, and the year is projected only in its last period. An
+`expected_income` item that the main income itself is linked to is not added
+again.
 
 The result: **projected year** (Came in, Spent, Kept, Left) and its headline,
 **kept this year**: Kept plus Left, what the year adds to your tracked
@@ -343,8 +353,8 @@ over the rows the API loads), with no cache. One request per screen:
 
 | Request | Returns |
 |---|---|
-| `GET /api/analytics/spending?from=<period>&to=<period>&account=<id>…` | The four lines, Spent by category and sub-category, Kept by account, left-out currencies |
-| `GET /api/analytics/trends?category=<id>` | 12 periods of series, the usual, this period at the same day |
+| `GET /api/analytics/spending?from=<period>&to=<period>&account=<id>…` (one period without `to`) | The four lines, Spent by category and sub-category, Kept by account, left-out currencies |
+| `GET /api/analytics/trends?account=<id>…` | 12 periods of the four lines and of each top-level category, and the usual of a whole period; `spending` has this period at the same day |
 | `GET /api/analytics/projection` | Projection to close and for the year, with the method used |
 
 Bodies typed in `api-types`. If it ever gets slow, a projection cache is allowed

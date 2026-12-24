@@ -1,5 +1,6 @@
-<!-- Which period to look at, and in which accounts. -->
+<!-- Which period to look at, or several added up, and in which accounts. -->
 <script lang="ts">
+  import { inRange, span, type Choice, type Range } from '../../lib/analytics.svelte';
   import type { Account, PeriodRef, Spending } from '../../lib/api/client';
   import { capital, monthName, shortDay } from '../../lib/dates';
   import { t } from '../../lib/i18n/index.svelte';
@@ -7,16 +8,18 @@
   let {
     spending,
     accounts,
+    range,
     chosen,
     onShow,
     onCancel,
   }: {
     spending: Spending;
     accounts: Account[];
+    /** The periods added up now, if they are. */
+    range: Range | null;
     /** The accounts looked at now; none for all of them. */
     chosen: string[];
-    /** `from` is null for the open period. */
-    onShow: (from: string | null, accounts: string[]) => void;
+    onShow: (choice: Choice, accounts: string[]) => void;
     onCancel: () => void;
   } = $props();
 
@@ -30,16 +33,35 @@
 
   // The form starts from what is on screen, and is drawn anew each time.
   // svelte-ignore state_referenced_locally
-  let period = $state(spending.period.start);
+  let period = $state<string>(range ?? spending.period.start);
   // svelte-ignore state_referenced_locally
   let ticked = $state(chosen.length > 0 ? [...chosen] : accounts.map(({ id }) => id));
 
   const name = ({ month }: PeriodRef) => `${capital(monthName(month))} ${month.slice(0, 4)}`;
 
+  /** Those that add up more than the one before them would. */
+  const ranges = $derived.by(() => {
+    const offered: Range[] = ['year'];
+    if (spending.periods.length > 3) offered.unshift('last_6');
+    if (spending.periods.length > 1) offered.unshift('last_3');
+    return offered.map((one) => {
+      const added = [...inRange(one, spending.periods)].reverse();
+      const text =
+        one === 'year'
+          ? t('analytics.year_text', { year: added[0]?.month.slice(0, 4) ?? '' })
+          : t('analytics.range_text', { span: span(added) });
+      return { range: one, text };
+    });
+  });
+
   function show(event: SubmitEvent) {
     event.preventDefault();
     const all = ticked.length === accounts.length;
-    onShow(period === newest ? null : period, all ? [] : [...ticked]);
+    const several = ranges.find((one) => one.range === period);
+    onShow(
+      several ? { range: several.range } : { from: period === newest ? null : period },
+      all ? [] : [...ticked],
+    );
   }
 </script>
 
@@ -62,6 +84,17 @@
             {/if}
           </span>
         </label>
+        {#if one.start === newest}
+          {#each ranges as { range: several, text } (several)}
+            <label>
+              <input type="radio" name="period" value={several} bind:group={period} />
+              <span>
+                <b>{t(`analytics.${several}`)}</b>
+                <span>{text}</span>
+              </span>
+            </label>
+          {/each}
+        {/if}
       {/each}
     </div>
   </fieldset>

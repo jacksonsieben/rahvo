@@ -48,6 +48,10 @@ import type { MergeCategory } from './generated/MergeCategory';
 import type { NewCategory } from './generated/NewCategory';
 import type { TransactionCategoryRequest } from './generated/TransactionCategoryRequest';
 import type { CategorySpending } from './generated/CategorySpending';
+import type { ProjectionView } from './generated/ProjectionView';
+import type { ProjectedClose } from './generated/ProjectedClose';
+import type { Projection } from './generated/Projection';
+import type { TrendsView } from './generated/TrendsView';
 import type { PeriodRef } from './generated/PeriodRef';
 import type { Spending } from './generated/Spending';
 import type { SpendingView } from './generated/SpendingView';
@@ -101,7 +105,16 @@ import type { TransferSignal } from './generated/TransferSignal';
 import type { TransferUndone } from './generated/TransferUndone';
 import type { TokenStore } from '../server';
 
-export type { CategorySpending, PeriodRef, Spending, SpendingView };
+export type {
+  CategorySpending,
+  PeriodRef,
+  ProjectedClose,
+  Projection,
+  ProjectionView,
+  Spending,
+  SpendingView,
+  TrendsView,
+};
 export type {
   ConnectionProvider,
   FirstSync,
@@ -318,18 +331,33 @@ export class Api {
 
   /**
    * Where the money went in the period holding the day `from`, or in the open
-   * one; in these accounts, or in all with none. `language` names the categories.
+   * one; with `to`, in all from the one to the other, added up. In these
+   * accounts, or in all with none. `language` names the categories.
    */
   spending(
     today: string,
     language: string,
     from: string | null = null,
     accounts: readonly string[] = [],
+    to: string | null = null,
   ): Promise<SpendingView> {
     const query = new URLSearchParams({ today, language });
     if (from) query.set('from', from);
+    if (to) query.set('to', to);
     for (const account of accounts) query.append('account', account);
     return this.json('GET', `/api/analytics/spending?${query}`);
+  }
+
+  /** The last twelve periods, in these accounts, or in all with none. */
+  trends(today: string, language: string, accounts: readonly string[] = []): Promise<TrendsView> {
+    const query = new URLSearchParams({ today, language });
+    for (const account of accounts) query.append('account', account);
+    return this.json('GET', `/api/analytics/trends?${query}`);
+  }
+
+  /** Where the open period and its year will land, over every account. */
+  projection(today: string): Promise<ProjectionView> {
+    return this.json('GET', `/api/analytics/projection?${new URLSearchParams({ today })}`);
   }
 
   /** "Yes, it is my salary": periods start on its arrivals from now on. */
