@@ -10,7 +10,18 @@ import type { ConnectionStarted } from './generated/ConnectionStarted';
 import type { ConnectionStatus } from './generated/ConnectionStatus';
 import type { FirstSync } from './generated/FirstSync';
 import type { FirstSyncStep } from './generated/FirstSyncStep';
+import type { CashChange } from './generated/CashChange';
+import type { CashCheck } from './generated/CashCheck';
+import type { DividendYear } from './generated/DividendYear';
+import type { Fill } from './generated/Fill';
+import type { Holding } from './generated/Holding';
+import type { HoldingHistory } from './generated/HoldingHistory';
+import type { InvestmentAccount } from './generated/InvestmentAccount';
+import type { InvestmentMovement } from './generated/InvestmentMovement';
 import type { InvestmentValue } from './generated/InvestmentValue';
+import type { MovementKind } from './generated/MovementKind';
+import type { OtherSide } from './generated/OtherSide';
+import type { WorthPoint } from './generated/WorthPoint';
 import type { NewConnection } from './generated/NewConnection';
 import type { NewTrading212Connection } from './generated/NewTrading212Connection';
 import type { SyncRun } from './generated/SyncRun';
@@ -98,6 +109,19 @@ export type {
   SignInProvider,
   SignInRequest,
   SignUpRequest,
+};
+export type {
+  CashChange,
+  CashCheck,
+  DividendYear,
+  Fill,
+  Holding,
+  HoldingHistory,
+  InvestmentAccount,
+  InvestmentMovement,
+  MovementKind,
+  OtherSide,
+  WorthPoint,
 };
 export type {
   Carry,
@@ -619,6 +643,22 @@ export class Api {
   /** The app was opened: reads what the investments are worth, at most once a minute. */
   refreshValues(): Promise<ValuesRefreshed> {
     return this.json('POST', '/api/trading212/values');
+  }
+
+  /** What an investment account is worth, what it holds and what was put in. */
+  investment(account: string): Promise<InvestmentAccount> {
+    return this.json('GET', `/api/investments/${account}`);
+  }
+
+  /** The buys, sells and dividends of a holding. */
+  holding(account: string, ticker: string): Promise<HoldingHistory> {
+    const path = `/api/investments/${account}/holdings/${encodeURIComponent(ticker)}`;
+    return this.json('GET', path);
+  }
+
+  /** The dividends and interest of a year. */
+  dividends(account: string, year: number): Promise<DividendYear> {
+    return this.json('GET', `/api/investments/${account}/dividends?year=${year}`);
   }
 
   /** Renames an account, changes its kind, tracks it or not. */

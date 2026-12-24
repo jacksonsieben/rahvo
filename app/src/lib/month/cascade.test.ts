@@ -29,6 +29,12 @@ describe('the cascade', () => {
     expect(waterfall({ ...cascade, carried_minor: null }).cells.carried).toBe('');
   });
 
+  it('a Saving line that gives back starts where the line above ends, and goes up', () => {
+    const cascade = { ...december().cascade, saving_minor: -30000 };
+    expect(lineValue('saving', cascade)).toBe(30000);
+    expect(waterfall(cascade).cells.saving).toContain('var(--c-blue)');
+  });
+
   it('marks zero only when something goes below it', () => {
     const zero = /<rect [^>]*height="1.4"/;
     expect(waterfall(cascade).cells.income).not.toMatch(zero);

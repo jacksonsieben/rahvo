@@ -112,8 +112,8 @@ What a transaction *is*, one per transaction:
 |---|---|
 | `income` | Money in from outside you |
 | `expense` | Money out to someone else. Refunds are expenses with a positive amount and reduce spending |
-| `transfer` | Between two of your accounts; neither income nor expense |
-| `saving` | A transfer whose destination is a `savings` or `investment` account. Derived from the accounts, not set by hand |
+| `transfer` | Between two of your accounts; neither income nor expense. One out of an `investment` account into one that isn't for savings is **taken from savings** in the month ([04](04-month.md)) |
+| `saving` | A transfer whose destination is a `savings` account or a tracked `investment` account. Derived from the accounts, not set by hand |
 | `ignored` | Excluded from everything, by the user's choice |
 
 Default when nothing else applies: negative → `expense`, positive → `income`.

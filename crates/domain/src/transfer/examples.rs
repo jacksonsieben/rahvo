@@ -32,6 +32,7 @@ pub(super) fn account(n: u128, currency: &str, iban: Option<&str>, synced: bool)
         currency: currency.to_owned(),
         iban: iban.map(str::to_owned),
         seen_from: synced.then(|| d("2026-01-01")),
+        tracked: true,
     }
 }
 
@@ -509,4 +510,27 @@ fn a_transaction_is_in_one_transfer_at_most() {
         assert!(seen.insert(debit) && seen.insert(credit));
     }
     assert_eq!(seen.len(), 2_000);
+}
+
+#[test]
+fn an_untracked_account_is_still_the_other_side() {
+    let with_tracked = |bpi, activo| {
+        let mut pool = Pool {
+            txs: vec![
+                tx(1, BPI, "2026-12-02", -50_000),
+                tx(2, ACTIVO, "2026-12-02", 50_000),
+            ],
+            ..pool()
+        };
+        pool.accounts[0].tracked = bpi;
+        pool.accounts[1].tracked = activo;
+        pool.matched()
+    };
+    let asked = with_tracked(true, true);
+    assert_eq!(asked.questions.len(), 1);
+    assert_eq!(with_tracked(true, false), asked);
+    // Neither side counts in the month: found, but nobody is asked.
+    let apart = with_tracked(false, false);
+    assert_eq!(apart.transfers, asked.transfers);
+    assert_eq!(apart.questions, []);
 }

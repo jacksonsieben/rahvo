@@ -2,6 +2,7 @@
 import type { Cascade } from "./Cascade";
 import type { CategoryTotal } from "./CategoryTotal";
 import type { ClosedPeriod } from "./ClosedPeriod";
+import type { LeftInvested } from "./LeftInvested";
 import type { MainIncome } from "./MainIncome";
 import type { MonthGap } from "./MonthGap";
 import type { MonthItem } from "./MonthItem";
@@ -31,6 +32,16 @@ income: Array<MonthTransaction>, items: Array<MonthItem>,
  * Savings linked to no plan item: they count on the Saving line.
  */
 other_saving: Array<MonthTransaction>, 
+/**
+ * Money taken out of investments to spend: it lowers the Saving line. One
+ * side of each transfer, the one that left when Rahvo has it.
+ */
+taken_from_savings: Array<MonthTransaction>, 
+/**
+ * The dividends and interest that stayed in each investment account. Not in
+ * any figure here.
+ */
+left_invested: Array<LeftInvested>, 
 /**
  * Expenses linked to no plan item.
  */

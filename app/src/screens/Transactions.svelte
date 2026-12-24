@@ -7,7 +7,7 @@
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
   import { familyOf, kindFor } from '../lib/categories';
   import { nameOf } from '../lib/entry/draft';
-  import { dayHeading, isRefund, movement, shapeOf, whatFor } from '../lib/entry/text';
+  import { dayHeading, isInside, isRefund, movement, shapeOf, whatFor } from '../lib/entry/text';
   import { locale, t } from '../lib/i18n/index.svelte';
   import { money } from '../lib/money';
   import { amount } from '../lib/month/text';
@@ -43,6 +43,9 @@
   const deleted = $derived(desk.transactions.filter((tx) => tx.deleted).length);
   const none = $derived(deleted === desk.transactions.length);
 
+  const forWhat = (tx: Transaction) =>
+    isInside(tx, desk.accounts) ? t('invest.not_counted') : whatFor(tx, desk.items, desk.start);
+
   /** The category the list is filtered by, if it is by one. */
   const chosen = $derived(desk.categoryOf(desk.filter));
   const children = $derived(
@@ -58,8 +61,9 @@
 
   const about = (tx: Transaction) => {
     const account = desk.accountOf(tx.account_id)?.name;
-    const what = whatFor(tx, desk.items, desk.start);
-    const said = !hasChip(tx) || tx.main_income || isRefund(tx, desk.items);
+    const what = forWhat(tx);
+    const said =
+      !hasChip(tx) || tx.main_income || isInside(tx, desk.accounts) || isRefund(tx, desk.items);
     return [
       movement(tx, desk.accounts) ?? [account, said && what].filter(Boolean).join(' · '),
       tx.deleted && t('transactions.deleted'),
@@ -71,7 +75,7 @@
   function matches(tx: Transaction, wanted: string): boolean {
     // Hidden amounts are dots here too: a search must not reveal them.
     const figure = amount(tx.amount_minor, tx.currency, { sign: true });
-    const what = whatFor(tx, desk.items, desk.start);
+    const what = forWhat(tx);
     const category = desk.categoryOf(tx.category)?.name ?? '';
     const text = `${nameOf(tx)} ${category} ${what} ${movement(tx, desk.accounts) ?? ''} ${figure}`;
     return text.toLowerCase().includes(wanted);
