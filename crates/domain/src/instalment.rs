@@ -111,8 +111,8 @@ pub struct Worked {
 }
 
 impl Worked {
-    pub fn count(&self) -> usize {
-        self.instalments.len()
+    pub fn count(&self) -> u32 {
+        u32::try_from(self.instalments.len()).unwrap_or(u32::MAX)
     }
 
     /// The transactions of the record it is made of.

@@ -8,6 +8,7 @@ pub mod analytics;
 pub mod bank;
 pub mod card;
 pub mod category;
+pub mod instalment;
 pub mod investment;
 pub mod month;
 pub mod review;

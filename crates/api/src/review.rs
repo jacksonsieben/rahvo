@@ -9,7 +9,10 @@
 //! | `POST /api/review/answers` | answers one, and keeps the rule that comes with it |
 //! | `POST /api/review/undo` | takes back what an answer wrote |
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    cmp::Reverse,
+    collections::{HashMap, HashSet},
+};
 
 use api_types::{month::NewAccount, review as api};
 use axum::{
@@ -18,7 +21,7 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use chrono::{Days, Utc};
+use chrono::{Days, NaiveDate, Utc};
 use rahvo_domain::{
     record,
     transfer::{
@@ -32,6 +35,7 @@ use uuid::Uuid;
 use crate::{
     ApiError, AppState,
     auth::CurrentUser,
+    instalments,
     json::JsonBody,
     record::open_account,
     rules,
@@ -51,20 +55,22 @@ async fn questions(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> Result<Json<Vec<api::ReviewQuestion>>, ApiError> {
+    let today = Utc::now().date_naive();
     let mut db = state.pool.begin().await?;
-    let pool = load(&mut db, user.id, Utc::now().date_naive()).await?;
-    let asked = pool.matched().questions;
+    let pool = load(&mut db, user.id, today).await?;
     let shown = Shown::new(&pool);
-    asked
-        .into_iter()
-        .map(|question| shown.question(question))
-        .collect::<Option<_>>()
-        .map(Json)
-        .ok_or_else(ApiError::internal)
+    let mut asked = instalments::questions(&mut db, user.id, today, &shown).await?;
+    for question in pool.matched().questions {
+        asked.push(shown.question(question).ok_or_else(ApiError::internal)?);
+    }
+    asked.sort_by_key(|(on, _)| Reverse(*on));
+    Ok(Json(
+        asked.into_iter().map(|(_, question)| question).collect(),
+    ))
 }
 
 /// What the questions name by id.
-struct Shown<'a> {
+pub(crate) struct Shown<'a> {
     txs: HashMap<Uuid, &'a Tx>,
     currencies: HashMap<Uuid, &'a str>,
     rules: &'a [Rule],
@@ -83,7 +89,7 @@ impl<'a> Shown<'a> {
         }
     }
 
-    fn transaction(&self, id: Uuid) -> Option<api::ReviewTransaction> {
+    pub fn transaction(&self, id: Uuid) -> Option<api::ReviewTransaction> {
         let tx = self.txs.get(&id)?;
         Some(api::ReviewTransaction {
             id,
@@ -101,8 +107,17 @@ impl<'a> Shown<'a> {
         ids.into_iter().map(|id| self.transaction(id)).collect()
     }
 
-    fn question(&self, question: Question) -> Option<api::ReviewQuestion> {
-        Some(match question {
+    /// A question, and the day of the money it is about.
+    fn question(&self, question: Question) -> Option<(NaiveDate, api::ReviewQuestion)> {
+        let about = match &question {
+            Question::Pair { choices, .. } => choices.first()?.pairs.first()?.0,
+            Question::NotArrived { debit, .. } => *debit,
+            Question::OwnAccount { debits, .. } | Question::CardPayment { debits, .. } => {
+                *debits.first()?
+            }
+        };
+        let on = self.txs.get(&about)?.booked_on;
+        let asked = match question {
             Question::Pair {
                 ambiguous,
                 choices,
@@ -128,7 +143,13 @@ impl<'a> Shown<'a> {
                 iban,
                 debits: self.transactions(debits)?,
             },
-        })
+            Question::CardPayment { debits, cards } => api::ReviewQuestion::CardPayment {
+                rule: self.rule_to(*debits.first()?, *cards.first()?),
+                debits: self.transactions(debits)?,
+                account_ids: cards,
+            },
+        };
+        Some((on, asked))
     }
 
     fn choice(&self, choice: Choice) -> Option<api::PairChoice> {
@@ -146,7 +167,12 @@ impl<'a> Shown<'a> {
 
     /// The rule that would have settled this pair.
     fn rule(&self, debit: Uuid, credit: Uuid) -> Option<api::NewRule> {
-        let (from, to) = (self.txs.get(&debit)?, self.txs.get(&credit)?);
+        self.rule_to(debit, self.txs.get(&credit)?.account)
+    }
+
+    /// The rule that says money like this goes to an account.
+    fn rule_to(&self, debit: Uuid, to: Uuid) -> Option<api::NewRule> {
+        let from = self.txs.get(&debit)?;
         let payee = Payee::of(from)?;
         let known = |rule: &Rule| rule.account == from.account && rule.payee.is_same(&payee);
         if self.rules.iter().any(known) {
@@ -160,7 +186,7 @@ impl<'a> Shown<'a> {
             account_id: from.account,
             counterparty_iban,
             description,
-            to_account_id: Some(to.account),
+            to_account_id: Some(to),
         })
     }
 }
@@ -182,6 +208,8 @@ fn signals(signals: Signals) -> Vec<api::TransferSignal> {
         (signals.reference, Reference),
         (signals.own_name, OwnName),
         (signals.wording, Wording),
+        (signals.pays_card, PaysCard),
+        (signals.statement.is_some(), StatementTotal),
     ]
     .into_iter()
     .filter_map(|(there, signal)| there.then_some(signal))
@@ -296,6 +324,52 @@ pub(crate) async fn answer_in(
             .await?;
             answered.rejection_ids.extend(declined);
         }
+        api::ReviewAnswer::CardPayment {
+            transaction_ids,
+            account_id,
+            rule,
+        } => {
+            open_card_payments(db, user_id, &transaction_ids, Some(account_id)).await?;
+            answered.transfer_ids = sqlx::query_scalar(
+                "INSERT INTO transfers (user_id, debit_tx_id, counter_account_id, source)
+                 SELECT $1, paid, $3, 'user' FROM unnest($2::uuid[]) AS paid
+                 RETURNING id",
+            )
+            .bind(user_id)
+            .bind(&transaction_ids)
+            .bind(account_id)
+            .fetch_all(&mut *db)
+            .await?;
+            answered.rule_id = keep_rule(db, user_id, rule).await?;
+        }
+        api::ReviewAnswer::NotCardPayment {
+            transaction_ids,
+            rule,
+        } => {
+            open_card_payments(db, user_id, &transaction_ids, None).await?;
+            answered.rejection_ids = sqlx::query_scalar(
+                "INSERT INTO transfer_rejections (user_id, debit_tx_id, counter_account_id)
+                 SELECT $1, paid, a.id FROM unnest($2::uuid[]) AS paid, accounts a
+                 WHERE a.user_id = $1 AND a.kind = 'credit_card'
+                 ON CONFLICT DO NOTHING
+                 RETURNING id",
+            )
+            .bind(user_id)
+            .bind(&transaction_ids)
+            .fetch_all(&mut *db)
+            .await?;
+            answered.rule_id = keep_rule(db, user_id, rule).await?;
+        }
+        api::ReviewAnswer::Instalments { transaction_id } => {
+            let today = Utc::now().date_naive();
+            let plan = instalments::accept(db, user_id, transaction_id, today).await?;
+            answered.instalment_plan_id = Some(plan);
+        }
+        api::ReviewAnswer::NotInstalments { transaction_id } => {
+            let today = Utc::now().date_naive();
+            instalments::decline(db, user_id, transaction_id, today).await?;
+            answered.declined_instalment_id = Some(transaction_id);
+        }
     }
     recompute(db, user_id).await?;
     Ok(answered)
@@ -327,6 +401,34 @@ async fn open_pairs(
     }
 }
 
+/// The user is asked whether each of these paid a card, and `card` is one it may
+/// be.
+async fn open_card_payments(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    ids: &[Uuid],
+    card: Option<Uuid>,
+) -> Result<(), ApiError> {
+    if ids.is_empty() {
+        return Err(ApiError::bad_request("There is no payment in the answer"));
+    }
+    let pool = load(db, user_id, Utc::now().date_naive()).await?;
+    let mut open = HashSet::new();
+    for question in pool.matched().questions {
+        if let Question::CardPayment { debits, cards } = question
+            && card.is_none_or(|card| cards.contains(&card))
+        {
+            open.extend(debits);
+        }
+    }
+    let mut seen = HashSet::new();
+    if ids.iter().all(|id| open.contains(id) && seen.insert(id)) {
+        Ok(())
+    } else {
+        Err(answered_already())
+    }
+}
+
 /// The user is asked whether this money arrived.
 async fn must_be_missing(db: &mut PgConnection, user_id: Uuid, id: Uuid) -> Result<(), ApiError> {
     let missing: bool = sqlx::query_scalar(
@@ -344,7 +446,7 @@ async fn must_be_missing(db: &mut PgConnection, user_id: Uuid, id: Uuid) -> Resu
     }
 }
 
-fn answered_already() -> ApiError {
+pub(crate) fn answered_already() -> ApiError {
     ApiError::conflict(
         "question_gone",
         "This is no question anymore: it was answered, or its transactions changed",
@@ -416,6 +518,13 @@ async fn undo(
         .execute(&mut *db)
         .await?;
     transfers::take_back(&mut db, user.id, &answered.rejection_ids).await?;
+    instalments::forget_answer(
+        &mut db,
+        user.id,
+        answered.instalment_plan_id,
+        answered.declined_instalment_id,
+    )
+    .await?;
     if let Some(rule) = answered.rule_id {
         rules::delete(&mut db, user.id, rule).await?;
     }

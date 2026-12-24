@@ -2,9 +2,11 @@
 import type { Cascade } from "./Cascade";
 import type { CategoryTotal } from "./CategoryTotal";
 import type { ClosedPeriod } from "./ClosedPeriod";
+import type { CommittedNext } from "./CommittedNext";
 import type { LeftInvested } from "./LeftInvested";
 import type { MainIncome } from "./MainIncome";
 import type { MonthGap } from "./MonthGap";
+import type { MonthInstalment } from "./MonthInstalment";
 import type { MonthItem } from "./MonthItem";
 import type { MonthTransaction } from "./MonthTransaction";
 import type { Period } from "./Period";
@@ -28,6 +30,16 @@ just_closed: boolean, cascade: Cascade,
  * Money in, oldest first.
  */
 income: Array<MonthTransaction>, items: Array<MonthItem>, 
+/**
+ * The instalments of card purchases on the Fixed line, oldest first; in an
+ * open month, the ones to come too.
+ */
+instalments: Array<MonthInstalment>, 
+/**
+ * Of the month after the open one. Null when nothing is, and in a closed
+ * month.
+ */
+committed_next: CommittedNext | null, 
 /**
  * Savings linked to no plan item: they count on the Saving line.
  */

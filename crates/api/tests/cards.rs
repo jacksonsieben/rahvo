@@ -329,7 +329,8 @@ async fn a_cards_settings_are_checked(pool: PgPool) {
     let path = format!("/api/cards/{gold}");
     let settings = |closing: Value, due: Value, payer: Value| {
         json!({ "credit_limit_minor": 100, "closing_day": closing, "due_day": due,
-                "pays_from": payer, "entry": "statements" })
+                "pays_from": payer, "entry": "statements", "payer_signal_pct": 35,
+                "total_signal_pct": 0 })
     };
     let bad = StatusCode::BAD_REQUEST;
     let gone = StatusCode::NOT_FOUND;

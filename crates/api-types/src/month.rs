@@ -11,7 +11,8 @@ use crate::{
     bank::AccountGap,
     card::{CardAccount, CardSettings, CardSignal},
     category::{CategorySuggestion, CategoryTotal, given},
-    review::{ReviewAnswer, ReviewTransaction},
+    instalment::{CommittedNext, InstalmentOf, InstalmentsEnd, MonthInstalment, NewInstalments},
+    review::{ReviewAnswer, ReviewTransaction, TransferSignal},
 };
 
 /// Body of `GET /api/month`.
@@ -42,6 +43,12 @@ pub struct Month {
     /// Money in, oldest first.
     pub income: Vec<MonthTransaction>,
     pub items: Vec<MonthItem>,
+    /// The instalments of card purchases on the Fixed line, oldest first; in an
+    /// open month, the ones to come too.
+    pub instalments: Vec<MonthInstalment>,
+    /// Of the month after the open one. Null when nothing is, and in a closed
+    /// month.
+    pub committed_next: Option<CommittedNext>,
     /// Savings linked to no plan item: they count on the Saving line.
     pub other_saving: Vec<MonthTransaction>,
     /// Money taken out of investments to spend: it lowers the Saving line. One
@@ -197,6 +204,9 @@ pub struct Cascade {
     pub carried_minor: Option<i64>,
     #[ts(type = "number")]
     pub fixed_minor: i64,
+    /// The part of `fixed_minor` that is instalments of card purchases.
+    #[ts(type = "number")]
+    pub instalments_minor: i64,
     /// What was taken from savings is already off it: it may be negative.
     #[ts(type = "number")]
     pub saving_minor: i64,
@@ -244,6 +254,9 @@ pub struct MonthTransaction {
     pub category: Option<String>,
     /// The other side of a transfer; null when it is none.
     pub other_side: Option<OtherSide>,
+    /// Set when it is one instalment: `id` is then the purchase it comes from,
+    /// which may be on several lines.
+    pub instalment: Option<InstalmentOf>,
 }
 
 /// Where the money of a transfer went, or came from.
@@ -558,6 +571,37 @@ pub struct TransactionTransfer {
     pub confidence_pct: Option<u32>,
 }
 
+/// Answer of `GET /api/transactions/{id}/transfer`: why Rahvo took two
+/// transactions for one movement.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct TransferWhy {
+    /// How sure it is, in percent; at most 100, whatever the reasons add up to.
+    pub confidence_pct: u32,
+    pub reasons: Vec<TransferReason>,
+    /// The statement it pays, when it is the payment of a card.
+    pub statement: Option<PaidStatement>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct TransferReason {
+    pub why: TransferSignal,
+    /// What it adds, in percent; below zero it takes away.
+    pub pct: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct PaidStatement {
+    pub account_id: Uuid,
+    /// The month it is named after, by its 1st day.
+    #[ts(type = "string")]
+    pub month: NaiveDate,
+    #[ts(type = "number")]
+    pub total_minor: i64,
+}
+
 /// Answer of `DELETE /api/transactions/{id}/transfer`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
@@ -769,6 +813,15 @@ pub enum Change {
     /// What `DELETE /api/transactions/{id}/transfer` does.
     UndoTransfer {
         id: Uuid,
+    },
+    /// What `POST /api/instalments` saves.
+    SplitPurchase {
+        split: NewInstalments,
+    },
+    /// What `PUT /api/instalments/{id}/end` saves.
+    EndInstalments {
+        id: Uuid,
+        end: InstalmentsEnd,
     },
 }
 

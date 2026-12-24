@@ -17,7 +17,11 @@ closes_on: string,
 /**
  * Differs from `closes_on` when the user moved it.
  */
-usually_closes_on: string, due_on: string, status: StatementStatus, purchases: number, purchases_minor: number, refunds_minor: number, 
+usually_closes_on: string, due_on: string, status: StatementStatus, purchases: number, purchases_minor: number, 
+/**
+ * What it bills of purchases paid in instalments.
+ */
+instalments: number, instalments_minor: number, refunds_minor: number, 
 /**
  * Left unpaid from the statement before. Below zero: that one was paid too
  * much.

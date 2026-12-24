@@ -301,7 +301,7 @@ async fn the_plan_is_reserved_paid_and_skipped(pool: PgPool) {
             "amount_minor": -45_000,
             "name": "Market",
             "account": "Main",
-            "main_income": false,
+            "main_income": false, "instalment": null,
             "category": null,
             "other_side": null,
         }])

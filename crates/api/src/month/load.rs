@@ -5,9 +5,11 @@ use std::{
     collections::{HashMap, HashSet},
 };
 
+use api_types::instalment::MonthInstalment;
 use chrono::NaiveDate;
 use rahvo_domain::{
     flow::{Flow, Place, takes_from_savings},
+    instalment,
     investment::Movement,
     month::{
         Ledger, Tx,
@@ -22,7 +24,7 @@ use rahvo_domain::{
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{ApiError, categories, plan};
+use crate::{ApiError, cards, categories, instalments, plan};
 
 /// What a user without a transaction or an account sees amounts in.
 const DEFAULT_CURRENCY: &str = "EUR";
@@ -42,6 +44,8 @@ pub(crate) struct Loaded {
     pub kept: Vec<Kept>,
     /// The plan item of each transaction that has one because of its category.
     pub category_items: HashMap<Uuid, Uuid>,
+    /// The instalments of card purchases, by their id in the ledger.
+    pub instalments: HashMap<Uuid, MonthInstalment>,
     /// The days missing from the accounts in the ledger, oldest first.
     pub gaps: Vec<MissingDays>,
 }
@@ -53,6 +57,7 @@ pub(crate) struct MissingDays {
     pub to_on: NaiveDate,
 }
 
+#[derive(Clone)]
 pub(crate) struct Label {
     pub name: String,
     /// The account whose money it is, when looking at some accounts only.
@@ -360,6 +365,8 @@ pub(crate) async fn load(
 
     let mut ledger = Ledger::new(today);
     ledger.txs = txs;
+    let instalments =
+        in_instalments(db, user_id, &mut ledger, &mut other_currencies, &mut labels).await?;
     ledger.categories = categories;
     ledger.plan = plan::load(db, user_id).await?;
     ledger.skips = skips(db, user_id).await?;
@@ -429,7 +436,106 @@ pub(crate) async fn load(
         kept,
         gaps,
         category_items,
+        instalments,
     })
+}
+
+/// Puts the card purchases paid in instalments in the ledger as what they are: a
+/// purchase the user split is replaced by its instalments, and the bank's own
+/// lines of one are marked as such. The ones to come are the ledger's too.
+async fn in_instalments(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    ledger: &mut Ledger,
+    other_currencies: &mut Vec<(String, Tx)>,
+    labels: &mut HashMap<Uuid, Label>,
+) -> Result<HashMap<Uuid, MonthInstalment>, ApiError> {
+    let today = ledger.today;
+    let mut all = HashMap::new();
+    for card in cards::cards(db, user_id, None, today).await? {
+        if card.said.plans.is_empty() || !card.row.tracked {
+            continue;
+        }
+        for worked in card.instalments(&card.calendar, today).plans {
+            let Some(plan) = worked.plan else { continue };
+            // Spending in the ledger, or in a currency that isn't its own.
+            let of = |tx: &Tx| tx.id == worked.transaction && tx.flow == Flow::Expense;
+            let at = ledger.txs.iter().position(&of);
+            let elsewhere = other_currencies.iter().position(|(_, tx)| of(tx));
+            let split = worked.purchase_minor.is_some();
+            let (currency, bought) = match (at, elsewhere) {
+                (Some(at), _) if split => (None, ledger.txs.remove(at)),
+                (Some(at), _) => (None, ledger.txs[at].clone()),
+                (None, Some(at)) if split => {
+                    let (currency, tx) = other_currencies.remove(at);
+                    (Some(currency), tx)
+                }
+                _ => continue,
+            };
+            let label = labels.get(&bought.id).cloned();
+            let states: Vec<_> = worked
+                .instalments
+                .iter()
+                .map(|one| instalments::state(one.state))
+                .collect();
+            for one in &worked.instalments {
+                if matches!(
+                    one.state,
+                    instalment::State::Dropped | instalment::State::Unseen
+                ) {
+                    continue;
+                }
+                let id = one
+                    .transaction
+                    .unwrap_or_else(|| instalment::key(plan, one.number));
+                all.insert(
+                    id,
+                    MonthInstalment {
+                        plan_id: plan,
+                        transaction_id: one.transaction.unwrap_or(worked.transaction),
+                        name: worked.name.clone(),
+                        account: card.row.name.clone(),
+                        number: one.number,
+                        month: one.month,
+                        on: one.on,
+                        amount_minor: one.amount_minor,
+                        states: states.clone(),
+                    },
+                );
+                if one.transaction.is_some() {
+                    // It counts on the day of the bank's line, not of the purchase.
+                    if let Some(tx) = ledger.txs.iter_mut().find(|tx| tx.id == id) {
+                        tx.booked_on = one.on;
+                        tx.plan_item = None;
+                        ledger.instalments.insert(id);
+                    }
+                    continue;
+                }
+                let tx = Tx {
+                    id,
+                    booked_on: one.on,
+                    amount_minor: -one.amount_minor,
+                    plan_item: None,
+                    ..bought.clone()
+                };
+                if let Some(label) = &label {
+                    labels.insert(id, label.clone());
+                }
+                let happened = split && one.on <= today;
+                match &currency {
+                    Some(currency) if happened => other_currencies.push((currency.clone(), tx)),
+                    Some(_) => {}
+                    None if happened => {
+                        ledger.instalments.insert(id);
+                        ledger.txs.push(tx);
+                    }
+                    None => ledger.to_come.push(tx),
+                }
+            }
+        }
+    }
+    ledger.txs.sort_by_key(|tx| (tx.booked_on, tx.id));
+    Ok(all)
 }
 
 impl Loaded {

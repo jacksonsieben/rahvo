@@ -10,6 +10,10 @@ export type Cascade = { income_minor: number,
  */
 carried_minor: number | null, fixed_minor: number, 
 /**
+ * The part of `fixed_minor` that is instalments of card purchases.
+ */
+instalments_minor: number, 
+/**
  * What was taken from savings is already off it: it may be negative.
  */
 saving_minor: number, 
