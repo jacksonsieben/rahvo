@@ -1,7 +1,11 @@
-<!-- What the month points out: heavier than usual, a late salary, a bill nobody paid. -->
+<!--
+  What the month points out: heavier than usual, a late salary, a bill nobody
+  paid, what is owed on a credit card.
+-->
 <script lang="ts">
-  import type { Month, MonthItem } from '../../lib/api/client';
-  import { dayOfMonth, monthName, nextMonth, ordinal } from '../../lib/dates';
+  import { cardQuery } from '../../lib/address';
+  import type { CardSignal, Month, MonthItem } from '../../lib/api/client';
+  import { dayOfMonth, monthName, nextMonth, ordinal, shortDay } from '../../lib/dates';
   import { t, tn } from '../../lib/i18n/index.svelte';
   import type { LineKey } from '../../lib/month/cascade';
   import { amount, dayList, ending, expectedRange } from '../../lib/month/text';
@@ -36,10 +40,36 @@
   const late = $derived(ending(month) === 'late');
   const heavier = $derived(month.signals.heavier);
   const suggestion = $derived(month.signals.suggestion);
+  const cards = $derived(month.signals.cards);
+
+  /** What a card's statement asks for; its purchases already counted. */
+  function cardSignal({ name, statement }: CardSignal) {
+    const values = {
+      card: name,
+      month: monthName(statement.month),
+      left: amount(statement.left_minor, currency),
+      day: shortDay(statement.due_on),
+      free: amount(month.cascade.free_now_minor, currency),
+    };
+    if (statement.status === 'overdue')
+      return {
+        warn: true,
+        title: t('cards.month_overdue_title', values),
+        text: t('cards.month_overdue', values),
+      };
+    if (statement.rolls_over)
+      return {
+        warn: true,
+        title: t('cards.partial_title', values),
+        text: t('cards.month_partial', values),
+      };
+    const text = t(statement.status === 'open' ? 'cards.month_open' : 'cards.month_due', values);
+    return { warn: false, title: t('cards.month_title'), text };
+  }
   const missing = $derived(month.items.filter((item) => month.signals.missing.includes(item.id)));
 </script>
 
-{#if late || heavier || suggestion || missing.length > 0 || questions > 0}
+{#if late || heavier || suggestion || missing.length > 0 || cards.length > 0 || questions > 0}
   <div class="mo-signals">
     {#if questions > 0}
       <Signal
@@ -109,6 +139,17 @@
           <button type="button" class="mo-act" disabled={busy} onclick={() => onSkip(item)}>
             {t('month.skip')}
           </button>
+        {/snippet}
+      </Signal>
+    {/each}
+
+    {#each cards as card (card.account_id)}
+      {@const query = cardQuery(card.account_id)}
+      <Signal {...cardSignal(card)}>
+        {#snippet actions()}
+          <a class="mo-act" href="/card{query}" onclick={(e) => navigate(e, '/card', query)}>
+            {t('cards.see_card')}
+          </a>
         {/snippet}
       </Signal>
     {/each}

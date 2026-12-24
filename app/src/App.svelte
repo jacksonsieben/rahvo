@@ -12,7 +12,7 @@
   import { providerErrorText } from './lib/errors';
   import { t, type MessageKey } from './lib/i18n/index.svelte';
   import { MonthData } from './lib/month/data.svelte';
-  import { current, go, guard, pathOf, PRIVATE, type Place } from './lib/router.svelte';
+  import { current, go, guard, pathOf, PRIVATE, query, type Place } from './lib/router.svelte';
   import { hostOf, isApp, savedServer, savedToken, saveServer } from './lib/server';
   import ErrorBanner from './lib/ui/ErrorBanner.svelte';
   import Icon from './lib/ui/Icon.svelte';
@@ -20,6 +20,7 @@
   import Shell from './lib/ui/Shell.svelte';
   import Account from './screens/Account.svelte';
   import Accounts from './screens/Accounts.svelte';
+  import Card from './screens/Card.svelte';
   import Categories from './screens/Categories.svelte';
   import AddButton from './screens/entry/AddButton.svelte';
   import Toast from './screens/entry/Toast.svelte';
@@ -193,6 +194,7 @@
     'plan',
     'review',
     'accounts',
+    'card',
     'categories',
   ];
 
@@ -272,12 +274,16 @@
   const shown = $derived(month.view?.month ?? null);
   const monthTitle = $derived(capital(monthName(shown?.period.month ?? day)));
 
+  /** A card is called by its name. */
+  const cardName = $derived(place === 'card' && desk.accountOf(query('id') ?? '')?.name);
+
   const TITLES: Record<Place, MessageKey> = {
     month: 'nav.month',
     transactions: 'nav.transactions',
     plan: 'nav.plan',
     review: 'nav.review',
     accounts: 'nav.accounts',
+    card: 'cards.card',
     settings: 'nav.settings',
     categories: 'categories.title',
     account: 'account.yours',
@@ -361,7 +367,7 @@
     {me}
     {place}
     questions={desk.questions?.length ?? 0}
-    title={place === 'month' ? monthTitle : t(TITLES[place])}
+    title={place === 'month' ? monthTitle : cardName || t(TITLES[place])}
     actions={place === 'month' ? monthActions : writeActions}
     onSignOut={signOut}
   >
@@ -381,6 +387,8 @@
       <Review {api} {desk} onRetry={load} />
     {:else if place === 'accounts'}
       <Accounts {api} {me} {desk} bind:adding onRetry={load} onWrite={write} />
+    {:else if place === 'card'}
+      <Card {api} {desk} onRetry={load} />
     {:else if place === 'categories'}
       <Categories {api} {desk} onRetry={load} onSee={see} />
     {:else if place === 'account'}

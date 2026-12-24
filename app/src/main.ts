@@ -9,6 +9,7 @@ import './styles/entry.css';
 import './styles/review.css';
 import './styles/categories.css';
 import './styles/investments.css';
+import './styles/cards.css';
 
 document.documentElement.lang = locale();
 applyTheme();

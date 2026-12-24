@@ -30,9 +30,14 @@
 
   const named = (item: PlanItem) => versionOf(item, desk.start)?.name ?? '';
   const inPlan = $derived(desk.planItems);
-  const kind = $derived(draftKind(draft, desk.items, desk.categories));
+  const kind = $derived(draftKind(draft, desk.items, desk.categories, desk.onCard));
   /** A saving is worked out from its plan item: it takes no category. */
   const saving = $derived(desk.items.find(({ id }) => id === draft.what)?.type === 'saving');
+  /** What money that only moves is called: on a card, it pays the statement. */
+  const moves = $derived.by(() => {
+    if (draft.direction === 'out') return 'category.not_spending';
+    return desk.onCard ? 'cards.is_payment_option' : 'category.not_income';
+  });
   const counted = $derived(desk.items.find(({ id }) => id === desk.draftItem));
   const shape = $derived<Shape>(
     counted?.type === 'fixed' ? 'square' : counted?.type === 'variable' ? 'triangle' : 'quarter',
@@ -42,13 +47,19 @@
     return t(draft.category === 'none' ? 'category.follow_none' : 'category.follow_uncovered');
   });
 
-  /** Counting it elsewhere may change what the money is, and so its category. */
-  function countIn(what: string) {
+  /** A change to what the money is takes away a category of the other kind. */
+  function rethink(change: () => void) {
     const before = kind;
-    desk.tx.what = what;
-    if (draftKind(desk.tx, desk.items, desk.categories) !== before && draft.category !== 'transfer')
-      desk.tx.category = 'none';
+    change();
+    const now = draftKind(
+      { ...desk.tx, category: 'none' },
+      desk.items,
+      desk.categories,
+      desk.onCard,
+    );
+    if (now !== before && draft.category !== 'transfer') desk.tx.category = 'none';
   }
+  const countIn = (what: string) => rethink(() => (desk.tx.what = what));
 
   const groups = $derived.by(() => {
     const out = draft.direction === 'out';
@@ -145,7 +156,7 @@
           <option value="none">{t('category.none')}</option>
           <Options categories={desk.categories} {kind} current={draft.category} />
           <option value="transfer">
-            {t(draft.direction === 'out' ? 'category.not_spending' : 'category.not_income')}
+            {t(moves)}
           </option>
         </select>
       {/snippet}
@@ -212,7 +223,14 @@
   </Field>
   <Field id="entry-account" label={t('entry.account')} hint={t('entry.account_hint')}>
     {#snippet control(props)}
-      <select {...props} bind:value={desk.tx.account}>
+      <select
+        {...props}
+        value={draft.account}
+        onchange={(e) => {
+          const account = e.currentTarget.value;
+          rethink(() => (desk.tx.account = account));
+        }}
+      >
         {#each desk.handAccounts as account (account.id)}
           <option value={account.id}>{account.name}</option>
         {/each}

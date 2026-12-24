@@ -1,0 +1,404 @@
+<!--
+  A credit card (docs/spec/07-credit-cards.md): what is owed on it, the statement
+  to look at (the last closed one until it is paid, then the open one) and the
+  others. Which card, and which statement, are in the address.
+-->
+<script lang="ts">
+  import { cardQuery } from '../lib/address';
+  import type { Api, CardView, Connection, Statement } from '../lib/api/client';
+  import { syncState } from '../lib/banks';
+  import {
+    hasDays,
+    limitCells,
+    owedOn,
+    statementMeta,
+    statementTitle,
+    statusChip,
+  } from '../lib/cards';
+  import { monthName, ordinal, shortDay } from '../lib/dates';
+  import type { Shape } from '../lib/dm';
+  import type { Desk, Mode } from '../lib/entry/desk.svelte';
+  import { errorText } from '../lib/errors';
+  import { locale, t, tn } from '../lib/i18n/index.svelte';
+  import { typedMoney } from '../lib/money';
+  import { mark } from '../lib/month/cascade';
+  import { amount } from '../lib/month/text';
+  import { go, query } from '../lib/router.svelte';
+  import ErrorBanner from '../lib/ui/ErrorBanner.svelte';
+  import Icon from '../lib/ui/Icon.svelte';
+  import MoneyFigure from '../lib/ui/MoneyFigure.svelte';
+  import Sheet from '../lib/ui/Sheet.svelte';
+  import Svg from '../lib/ui/Svg.svelte';
+  import ClosingForm from './cards/ClosingForm.svelte';
+  import FindPayment from './cards/FindPayment.svelte';
+  import StatementCard from './cards/StatementCard.svelte';
+  import Failed from './entry/Failed.svelte';
+  import Panel from './entry/Panel.svelte';
+
+  let { api, desk, onRetry }: { api: Api; desk: Desk; onRetry: () => void } = $props();
+
+  const MODES: Mode[] = [
+    'edit-card',
+    'new-tx',
+    'edit-tx',
+    'tx',
+    'pick-category',
+    'delete-tx',
+    'ignore-tx',
+    'refund-tx',
+    'undo-transfer',
+  ];
+  /** How many of the other statements show at first. */
+  const FEW = 6;
+
+  const id = $derived(query('id') ?? '');
+  const wanted = $derived(query('statement'));
+  const account = $derived(
+    desk.accounts.find((one) => one.id === id && one.kind === 'credit_card'),
+  );
+
+  let view = $state.raw<CardView | null>(null);
+  let error = $state<unknown>(null);
+  let connections = $state.raw<Connection[]>([]);
+  let every = $state(false);
+  let sheet = $state<'closing' | 'payment' | null>(null);
+  /** The statement the sheet is about. */
+  let about = $state.raw<Statement | null>(null);
+
+  // Read again after anything is written: the desk loads its accounts anew.
+  let asked = 0;
+  $effect(() => {
+    if (account) void read(id, wanted);
+  });
+  async function read(card: string, statement: string | null) {
+    const mine = ++asked;
+    try {
+      const found = await api.card(desk.today(), card, statement);
+      if (mine !== asked) return;
+      view = found;
+      error = null;
+    } catch (cause) {
+      if (mine === asked) error = cause;
+    }
+  }
+
+  $effect(() => {
+    if (!account?.connection_id) return;
+    api.connections().then(
+      (found) => (connections = found),
+      () => {
+        // Only how long ago it synced is missing.
+      },
+    );
+  });
+
+  const currency = $derived(account?.currency ?? 'EUR');
+  const settings = $derived(account?.card?.settings);
+  const owed = $derived(account ? owedOn(account) : null);
+  const limit = $derived(settings?.credit_limit_minor || null);
+  const payer = $derived(settings?.pays_from ? desk.accountOf(settings.pays_from) : undefined);
+  const mine = $derived(view?.account_id === id ? view : null);
+  const shown = $derived(mine?.shown ?? null);
+  const statements = $derived(mine?.statements ?? []);
+  const others = $derived(
+    statements.filter((statement) => statement.month !== shown?.statement.month),
+  );
+  const last = $derived(statements.find((statement) => statement.status !== 'open'));
+  /** The day the statement after the one shown closes: payments until then are its own. */
+  const paidBy = $derived.by(() => {
+    const at = statements.findIndex((one) => one.month === shown?.statement.month);
+    return at > 0 ? (statements[at - 1]?.closes_on ?? null) : null;
+  });
+
+  const subtitle = $derived.by(() => {
+    if (!account) return '';
+    const connection = connections.find((one) => one.id === account.connection_id);
+    return [
+      t('cards.card'),
+      connection?.institution,
+      account.card?.number_end && `•••• ${account.card.number_end}`,
+      account.by_hand ? t('cards.by_hand') : connection && syncState(connection, new Date()),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  });
+
+  const facts = $derived.by(() => {
+    if (!settings) return [];
+    const list: { lead: string; rest: string }[] = [];
+    if (limit) {
+      list.push({ lead: amount(limit, currency), rest: t('cards.limit') });
+      if (owed !== null)
+        list.push({ lead: amount(limit - owed, currency), rest: t('cards.available') });
+    }
+    const day = (n: number) => t('cards.day', { day: ordinal(n) });
+    if (settings.closing_day)
+      list.push({ lead: day(settings.closing_day), rest: t('cards.fact_closes') });
+    if (settings.due_day) list.push({ lead: day(settings.due_day), rest: t('cards.fact_due') });
+    if (payer) list.push({ lead: payer.name, rest: t('cards.fact_pays') });
+    return list;
+  });
+
+  const section = $derived.by(() => {
+    if (shown?.statement.status === 'open') return t('cards.open_statement');
+    return t(shown?.statement.month === last?.month ? 'cards.last_closed' : 'cards.earlier');
+  });
+
+  interface Ask {
+    tone: '' | 'warn' | 'bad';
+    shape: Shape;
+    title: string;
+    text: string;
+    /** How far the bank's figure is, when it is another. */
+    off: string;
+  }
+
+  /** What the last closed statement asks for; nothing once it is paid. */
+  const banner = $derived.by((): Ask | null => {
+    if (!last) return null;
+    const month = monthName(last.month);
+    const day = shortDay(last.due_on);
+    const left = amount(last.left_minor, currency);
+    switch (last.status) {
+      case 'due': {
+        const bank = shown?.statement.month === last.month ? shown.bank_total_minor : null;
+        const off = bank === null ? 0 : bank - last.total_minor;
+        const says = {
+          bank: amount(bank ?? 0, currency),
+          off: amount(Math.abs(off), currency),
+        };
+        return {
+          tone: '',
+          shape: 'circle',
+          title: t('cards.due_title', { month }),
+          text: t('cards.due_text', { amount: left, day }),
+          off: off === 0 ? '' : t('cards.bank_off', says),
+        };
+      }
+      case 'partly_paid':
+        return {
+          tone: 'warn',
+          shape: 'half',
+          title: t(last.rolls_over ? 'cards.partial_title' : 'cards.partial_due_title', { month }),
+          text: last.rolls_over
+            ? t('cards.partial_text', { amount: left, month })
+            : t('cards.partial_due_text', { amount: left, day }),
+          off: '',
+        };
+      case 'overdue':
+        return {
+          tone: 'bad',
+          shape: 'diamond',
+          title: t('cards.overdue_title', { month }),
+          text: t('cards.overdue_text', { amount: left, day }),
+          off: '',
+        };
+      default:
+        return null;
+    }
+  });
+
+  function open(which: 'closing' | 'payment', statement: Statement) {
+    desk.failed = '';
+    about = statement;
+    sheet = which;
+  }
+
+  function see(statement: Statement) {
+    go('/card', { query: cardQuery(id, statement.month) });
+  }
+
+  /** The payment of a card kept by hand, from an account Rahvo doesn't see. */
+  function writePayment(statement: Statement) {
+    desk.show('new-tx');
+    if (desk.mode !== 'new-tx') return;
+    desk.startIn(id, {
+      direction: 'in',
+      category: 'transfer',
+      amount: typedMoney(statement.left_minor, currency),
+      name: t('cards.payment_name'),
+    });
+  }
+
+  /** A purchase, or the whole statement on the day it closed. */
+  function write() {
+    desk.show('new-tx');
+    if (desk.mode !== 'new-tx') return;
+    const whole = settings?.entry === 'statements' && last;
+    desk.startIn(id, whole ? { date: last.closes_on, name: statementTitle(last) } : {});
+  }
+</script>
+
+{#if desk.error}<Failed error={desk.error} {onRetry} />{/if}
+
+{#if account}
+  <div class="mo en-one stack-lg en-screen">
+    <p class="topbar__sub mo-sub">{subtitle.toLocaleUpperCase(locale())}</p>
+    <div class="stack-lg">
+      <section class="card" aria-labelledby="owed-title">
+        <p class="overline" id="owed-title">
+          {t(owed !== null && owed < 0 ? 'cards.in_credit' : 'cards.you_owe')}
+        </p>
+        {#if owed === null}
+          <p class="cd-none">{t('cards.no_balance')}</p>
+        {:else}
+          <p class="cd-owed"><MoneyFigure minor={Math.abs(owed)} {currency} height={40} /></p>
+          {#if limit}<Svg svg={limitCells(owed, limit)} />{/if}
+        {/if}
+        <ul class="cd-facts">
+          {#each facts as fact (fact.rest)}<li><b>{fact.lead}</b> {fact.rest}</li>{/each}
+        </ul>
+        <p class="mo-detail__foot">
+          {#if owed !== null}{t(account.by_hand ? 'cards.owe_hand' : 'cards.owe_bank')}{/if}
+          {#if limit}{t('cards.limit_note')}{/if}
+        </p>
+        <div class="mo-signal__acts">
+          <button class="mo-act" type="button" onclick={() => desk.show('edit-card', id)}>
+            {t('cards.settings')}
+          </button>
+          {#if account.by_hand}
+            <button class="mo-act" type="button" onclick={write}>
+              {t(
+                settings?.entry === 'statements' ? 'cards.write_statement' : 'cards.write_purchase',
+              )}
+            </button>
+          {/if}
+        </div>
+      </section>
+
+      {#if !hasDays(account)}
+        <div class="banner mo-signal" role="status">
+          <span class="mo-signal__mark" aria-hidden="true"><Svg svg={mark('circle')} /></span>
+          <div class="grow">
+            <b>{t('cards.days_title')}</b>
+            {t('cards.days_text')}
+            <div class="mo-signal__acts">
+              <button class="mo-act" type="button" onclick={() => desk.show('edit-card', id)}>
+                {t('cards.set_days')}
+              </button>
+            </div>
+          </div>
+        </div>
+      {/if}
+
+      {#if error}
+        <ErrorBanner message={errorText(error)} />
+        <button class="btn btn--secondary" type="button" onclick={() => read(id, wanted)}>
+          {t('app.retry')}
+        </button>
+      {/if}
+
+      {#if banner && last}
+        <div
+          class="banner mo-signal"
+          class:banner--warn={banner.tone === 'warn'}
+          class:banner--bad={banner.tone === 'bad'}
+          role="status"
+        >
+          <span class="mo-signal__mark" aria-hidden="true"><Svg svg={mark(banner.shape)} /></span>
+          <div class="grow">
+            <b>{banner.title}</b>
+            {banner.text}
+            {banner.off}
+            <div class="mo-signal__acts">
+              {#if banner.off}
+                <button class="mo-act" type="button" onclick={() => open('closing', last)}>
+                  {t('cards.see_different')}
+                </button>
+              {/if}
+              {#if account.by_hand}
+                <button class="mo-act" type="button" onclick={() => writePayment(last)}>
+                  {t('cards.paid_elsewhere')}
+                </button>
+              {:else if last.status !== 'due'}
+                <button class="mo-act" type="button" onclick={() => open('payment', last)}>
+                  {t('cards.find_payment')}
+                </button>
+              {/if}
+            </div>
+          </div>
+        </div>
+      {/if}
+
+      {#if shown}
+        <section>
+          <div class="section-title"><h2>{section}</h2></div>
+          <StatementCard
+            {desk}
+            detail={shown}
+            {currency}
+            {paidBy}
+            onMove={() => shown && open('closing', shown.statement)}
+          />
+        </section>
+      {:else if hasDays(account) && mine && !error}
+        <p class="en-foot">{t('cards.no_statements')}</p>
+      {/if}
+
+      {#if others.length > 0}
+        <section>
+          <div class="section-title"><h2>{t('cards.others')}</h2></div>
+          <div class="card card--flush">
+            <ul class="list">
+              {#each every ? others : others.slice(0, FEW) as statement (statement.month)}
+                {@const chip = statusChip(statement)}
+                <li>
+                  <button class="lrow" type="button" onclick={() => see(statement)}>
+                    <span class="lrow__lead"><Svg svg={mark('ring', 'var(--ink-2)')} /></span>
+                    <span class="lrow__body">
+                      <span class="lrow__title d-block">{statementTitle(statement)}</span>
+                      <span class="lrow__meta d-block">{statementMeta(statement)}</span>
+                      <span class="chip chip--{chip.kind} cd-chip">{chip.text}</span>
+                    </span>
+                    <span class="lrow__trail">
+                      <span class="amount">{amount(statement.total_minor, currency)}</span>
+                    </span>
+                    <Icon name="chevron" class="lrow__chev" />
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          </div>
+          {#if others.length > FEW && !every}
+            <div class="en-more">
+              <button class="mo-act" type="button" onclick={() => (every = true)}>
+                {tn('cards.more', others.length - FEW)}
+              </button>
+            </div>
+          {/if}
+        </section>
+      {/if}
+    </div>
+  </div>
+
+  <Panel {api} {desk} modes={MODES} modal />
+  <Sheet
+    id="card-closing"
+    title={t('cards.move_title')}
+    bind:open={() => sheet === 'closing', () => (sheet = null)}
+  >
+    {#if about}
+      <ClosingForm
+        {api}
+        {desk}
+        card={id}
+        {currency}
+        statement={about}
+        onDone={() => (sheet = null)}
+      />
+    {/if}
+  </Sheet>
+  <Sheet
+    id="card-payment"
+    title={t('cards.find_payment')}
+    bind:open={() => sheet === 'payment', () => (sheet = null)}
+  >
+    {#if about}
+      <FindPayment {desk} {account} statement={about} onDone={() => (sheet = null)} />
+    {/if}
+  </Sheet>
+{:else if desk.loaded}
+  <p class="en-foot" role="status">{t('cards.not_found')}</p>
+{:else if !desk.error}
+  <p class="sr-only" role="status">{t('app.loading')}</p>
+{/if}

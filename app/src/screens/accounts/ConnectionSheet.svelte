@@ -40,6 +40,7 @@
     { value: 'checking', label: 'accounts.type_checking' },
     { value: 'savings', label: 'accounts.type_savings' },
     { value: 'investment', label: 'accounts.type_investment' },
+    { value: 'credit_card', label: 'cards.card' },
   ];
 
   const accounts = $derived(

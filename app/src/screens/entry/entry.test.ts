@@ -41,6 +41,7 @@ const CASH: Account = {
   history_start: null,
   balance_off_minor: null,
   investment: null,
+  card: null,
 };
 const BANK: Account = {
   ...CASH,

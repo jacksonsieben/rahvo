@@ -60,6 +60,9 @@
     tx.category_item_id !== null && countsIn(tx) === tx.category_item_id && tx.flow === 'expense',
   );
   const refund = $derived(isRefund(tx, desk.items));
+  /** Money in on a credit card pays its statement or gives a purchase back. */
+  const onCard = $derived(desk.accountOf(tx.account_id)?.kind === 'credit_card');
+  const paysCard = $derived(onCard && tx.amount_minor > 0 && tx.flow === 'transfer');
   const other = $derived(otherSide(tx, desk.accounts));
   const matchedBy = ({ auto, rule_id }: NonNullable<Transaction['transfer']>) =>
     rule_id ? 'entry.matched_rule' : auto ? 'entry.matched_auto' : 'entry.matched_you';
@@ -135,7 +138,7 @@
         </button>
       {:else}
         {#if tx.transfer}{@render apart()}{/if}
-        {#if credit && !refund}{@render salary()}{/if}
+        {#if credit && !refund && !onCard}{@render salary()}{/if}
         <div class="en-acts__row">
           <button
             class="btn btn--secondary"
@@ -168,7 +171,26 @@
       <div class="en-pad"></div>
     {:else}
       <Actions {desk}>
-        {#if credit && refund}
+        {#if paysCard}
+          <button class="btn btn--secondary" type="button" onclick={() => desk.markRefund(null)}>
+            {t('cards.is_refund')}
+          </button>
+          {@render ignore()}
+        {:else if credit && onCard}
+          <button class="btn btn--secondary" type="button" onclick={() => desk.markPayment()}>
+            {t('cards.is_payment')}
+          </button>
+          <div class="en-acts__row">
+            <button
+              class="btn btn--secondary"
+              type="button"
+              onclick={() => desk.show('refund-tx', tx.id)}
+            >
+              {t('entry.refund_other')}
+            </button>
+            {@render ignore()}
+          </div>
+        {:else if credit && refund}
           <div class="en-acts__row">
             <button class="btn btn--secondary" type="button" onclick={() => desk.markIncome()}>
               {t('entry.is_income')}

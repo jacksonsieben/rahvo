@@ -1,3 +1,5 @@
+import { param } from './address';
+
 /**
  * The app's places, one per path. The server answers every HTML request with
  * the app (its SPA fallback), so these paths load directly too.
@@ -8,6 +10,7 @@ export const ROUTES = {
   '/plan': 'plan',
   '/review': 'review',
   '/accounts': 'accounts',
+  '/card': 'card',
   '/settings': 'settings',
   '/categories': 'categories',
   '/account': 'account',
@@ -27,6 +30,7 @@ export const PRIVATE: readonly Place[] = [
   'plan',
   'review',
   'accounts',
+  'card',
   'settings',
   'categories',
   'account',
@@ -42,7 +46,7 @@ export function pathOf(place: Place): Path {
   return (entry?.[0] ?? '/') as Path;
 }
 
-const state = $state<{ path: string }>({ path: location.pathname });
+const state = $state({ path: location.pathname, query: location.search });
 
 let mayLeave: () => boolean = () => true;
 
@@ -52,11 +56,13 @@ export function guard(ask: () => boolean): void {
 }
 
 addEventListener('popstate', () => {
-  if (location.pathname !== state.path && !mayLeave()) {
-    history.pushState(null, '', state.path);
+  const moved = location.pathname !== state.path || location.search !== state.query;
+  if (moved && !mayLeave()) {
+    history.pushState(null, '', state.path + state.query);
     return;
   }
   state.path = location.pathname;
+  state.query = location.search;
 });
 
 /** The place on screen; an unknown path shows the month. */
@@ -64,14 +70,24 @@ export function current(): Place {
   return placeOf(state.path) ?? 'month';
 }
 
-/** Goes to `path`; `replace` keeps the history entry (redirects). */
-export function go(path: Path, { replace = false } = {}): void {
-  if (!replace && path !== state.path && !mayLeave()) return;
-  if (location.pathname !== path) {
-    if (replace) history.replaceState(null, '', path);
-    else history.pushState(null, '', path);
+/** What the place on screen is about, from the address: a card, its statement. */
+export function query(name: string): string | null {
+  return param(state.query, name);
+}
+
+/**
+ * Goes to `path`; `replace` keeps the history entry (redirects). `query` says
+ * what the place is about ("?id=…").
+ */
+export function go(path: Path, { replace = false, query = '' } = {}): void {
+  const moves = path !== state.path || query !== state.query;
+  if (!replace && moves && !mayLeave()) return;
+  if (location.pathname !== path || (query && location.search !== query)) {
+    if (replace) history.replaceState(null, '', path + query);
+    else history.pushState(null, '', path + query);
   }
   state.path = path;
+  state.query = query;
   window.scrollTo?.(0, 0);
 }
 
@@ -79,9 +95,9 @@ export function go(path: Path, { replace = false } = {}): void {
  * For an `<a href>`: follows the link inside the app unless the click asks for
  * a new tab or window.
  */
-export function navigate(event: MouseEvent, path: Path): void {
+export function navigate(event: MouseEvent, path: Path, query = ''): void {
   if (event.defaultPrevented || event.button !== 0) return;
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  go(path);
+  go(path, { query });
 }

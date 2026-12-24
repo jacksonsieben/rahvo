@@ -35,6 +35,7 @@ function account(id: string, name: string): Account {
     history_start: null,
     balance_off_minor: null,
     investment: null,
+    card: null,
   };
 }
 

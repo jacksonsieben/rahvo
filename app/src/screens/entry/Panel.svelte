@@ -23,6 +23,7 @@
   import CategoryMerge from '../categories/Merge.svelte';
   import CategoryPicker from '../categories/Picker.svelte';
   import CategoryRemove from '../categories/Remove.svelte';
+  import CardForm from '../cards/CardForm.svelte';
   import RuleForm from '../review/RuleForm.svelte';
 
   let {
@@ -93,6 +94,8 @@
     <ItemSkip {api} {desk} item={desk.planItem} />
   {:else if mode === 'new-account'}
     <AccountForm {desk} />
+  {:else if mode === 'new-card' || mode === 'edit-card'}
+    <CardForm {desk} />
   {:else if mode === 'new-category' || (mode === 'edit-category' && desk.openCategory)}
     <CategoryForm {desk} {onSee} />
   {:else if mode === 'merge-category' && desk.openCategory}

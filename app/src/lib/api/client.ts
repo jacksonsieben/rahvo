@@ -3,6 +3,17 @@ import type { AccountKind } from './generated/AccountKind';
 import type { AccountMerge } from './generated/AccountMerge';
 import type { AccountUpdate } from './generated/AccountUpdate';
 import type { Bank } from './generated/Bank';
+import type { CardEntry } from './generated/CardEntry';
+import type { CardSettings } from './generated/CardSettings';
+import type { CardSignal } from './generated/CardSignal';
+import type { CardSummary } from './generated/CardSummary';
+import type { CardView } from './generated/CardView';
+import type { ClosingDate } from './generated/ClosingDate';
+import type { ClosingPreview } from './generated/ClosingPreview';
+import type { Statement } from './generated/Statement';
+import type { StatementDetail } from './generated/StatementDetail';
+import type { StatementLine } from './generated/StatementLine';
+import type { StatementStatus } from './generated/StatementStatus';
 import type { Connection } from './generated/Connection';
 import type { ConnectionProvider } from './generated/ConnectionProvider';
 import type { ConnectionStarted } from './generated/ConnectionStarted';
@@ -113,6 +124,18 @@ export type {
   CategoryUpdate,
   ChildrenGo,
   NewCategory,
+};
+export type {
+  CardEntry,
+  CardSettings,
+  CardSignal,
+  CardSummary,
+  CardView,
+  ClosingPreview,
+  Statement,
+  StatementDetail,
+  StatementLine,
+  StatementStatus,
 };
 export type { Bank, Connection, ConnectionStatus, SyncRun, SyncTrigger };
 export type {
@@ -329,6 +352,43 @@ export class Api {
 
   addAccount(today: string, body: NewAccount): Promise<Account> {
     return this.json('POST', `/api/accounts?today=${today}`, body);
+  }
+
+  /*
+   * Credit cards (spec 07). A statement is known by the 1st of the month it
+   * usually closes in ("2026-12-01").
+   */
+
+  /** Every card, with the statement to look at. */
+  cards(today: string): Promise<CardSummary[]> {
+    return this.json('GET', `/api/cards?today=${today}`);
+  }
+
+  /** A card with one of its statements, or the one to look at. */
+  card(today: string, id: string, statement: string | null = null): Promise<CardView> {
+    const query = new URLSearchParams({ today, ...(statement && { statement }) });
+    return this.json('GET', `/api/cards/${encodeURIComponent(id)}?${query}`);
+  }
+
+  changeCard(id: string, body: CardSettings): Promise<Account> {
+    return this.json('PUT', `/api/cards/${id}`, body);
+  }
+
+  /** That statement closed on another day; its usual one takes the move back. */
+  async moveClosing(today: string, id: string, statement: string, day: string): Promise<void> {
+    const body: ClosingDate = { closes_on: day };
+    await this.send('PUT', `/api/cards/${id}/closings/${statement}?today=${today}`, body);
+  }
+
+  /** What moving it would change; nothing is saved. */
+  previewClosing(
+    today: string,
+    id: string,
+    statement: string,
+    day: string,
+  ): Promise<ClosingPreview> {
+    const body: ClosingDate = { closes_on: day };
+    return this.json('POST', `/api/cards/${id}/closings/${statement}/preview?today=${today}`, body);
   }
 
   /** The newest transactions of every account, the deleted ones too. */

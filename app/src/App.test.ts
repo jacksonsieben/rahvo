@@ -527,6 +527,7 @@ describe('connecting a bank', () => {
     history_start: null,
     balance_off_minor: null,
     investment: null,
+    card: null,
   };
   const DOLLARS: Account = { ...SYNCED, id: 'a2', name: 'Travel', currency: 'USD', iban: null };
   const HAND: Account = {
