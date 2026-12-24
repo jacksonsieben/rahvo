@@ -447,6 +447,7 @@ fn movement(row: MovementRow, account: &AccountRow) -> Result<api::InvestmentMov
     use api::MovementKind as Kind;
     let kind = kind_of(row.history.as_deref(), row.item_type.as_deref());
     let flow = flow_of(
+        AccountKind::Investment.as_str(),
         row.flow.as_deref(),
         row.into_kind.as_deref().zip(row.into_tracked),
         row.saves,

@@ -1091,7 +1091,7 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     // Nobody asked: the server does it on its own.
     assert_eq!(
         rahvo_api::transfers::recompute_stale(&pool).await.unwrap(),
-        8
+        11
     );
     let invest = view("invest").await;
     // €150.00 put in, €230.00 taken out to spend; the €60.00 that went to the jar
@@ -1218,4 +1218,52 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     assert_eq!(distinct.len(), names.len(), "{names:?}");
 
     assert_eq!(view("new").await, Value::Null);
+
+    // Every state of a card's statement, and none of them changes the month:
+    // what was bought counted when it was bought, and nothing else does.
+    let cards = async |who: &str| {
+        let month = view(who).await;
+        let cards: Vec<(String, String, i64, bool)> = month["signals"]["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|card| {
+                let statement = &card["statement"];
+                (
+                    card["name"].as_str().unwrap().to_owned(),
+                    statement["status"].as_str().unwrap().to_owned(),
+                    statement["left_minor"].as_i64().unwrap(),
+                    statement["rolls_over"].as_bool().unwrap(),
+                )
+            })
+            .collect();
+        (cards, month["cascade"]["free_now_minor"].clone())
+    };
+    let card =
+        |name: &str, status: &str, left, rolls| (name.to_owned(), status.to_owned(), left, rolls);
+    assert_eq!(
+        cards("cards").await,
+        (
+            vec![
+                card("Gold card", "due", 11_435, false),
+                card("Store card", "open", 6_400, false),
+            ],
+            json!(16_210)
+        )
+    );
+    assert_eq!(
+        cards("revolving").await,
+        (
+            vec![card("Gold card", "partly_paid", 15_000, true)],
+            json!(25_450)
+        )
+    );
+    let (overdue, _) = cards("overdue").await;
+    assert_eq!(
+        overdue,
+        [
+            card("Gold card", "overdue", 41_200, false),
+            card("Store card", "overdue", 7_500, false),
+        ]
+    );
 }

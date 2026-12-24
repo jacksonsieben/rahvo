@@ -420,14 +420,18 @@ describe('carry-over', () => {
 describe('signals', () => {
   it('heavier than usual leads to the unplanned expenses', async () => {
     const heavier = { so_far_minor: 33610, usual_minor: 15000, day: 22 };
-    await show({ open: december({ signals: { heavier, missing: [], suggestion: null } }) });
+    await show({
+      open: december({ signals: { heavier, missing: [], suggestion: null, cards: [] } }),
+    });
     expect(screen.getByText(/336\.10/)).toBeInTheDocument();
     await click('See unplanned');
     expect(screen.getByRole('dialog', { name: /Unplanned/ })).toHaveTextContent('Shoe Shop');
   });
 
   it('a bill nobody paid can be skipped, or linked to the expense that paid it', async () => {
-    const month = december({ signals: { heavier: null, missing: ['Phone'], suggestion: null } });
+    const month = december({
+      signals: { heavier: null, missing: ['Phone'], suggestion: null, cards: [] },
+    });
     month.items = month.items.map((i) => (i.id === 'Phone' ? { ...i, status: 'missing' } : i));
     const { writes, previews } = await show({ open: month });
     expect(screen.getByText('Phone is missing.')).toBeInTheDocument();
@@ -548,7 +552,7 @@ describe('signals', () => {
       amount_minor: 300000,
       arrived_on: ['2026-11-27', '2026-10-27', '2026-09-28', '2026-08-27'],
     };
-    const signals = { heavier: null, missing: [], suggestion };
+    const signals = { heavier: null, missing: [], suggestion, cards: [] };
     const { writes } = await show({ open: december({ main_income: null, signals }) });
     expect(screen.getByText(/27 Nov, 27 Oct,? and 28 Sept?/)).toBeInTheDocument();
 
@@ -592,7 +596,9 @@ describe('marking credits by hand', () => {
 
   it('money back on a bill can be linked to it from the income', async () => {
     const refund = transaction('back', 'Phone Co', 1500, '2026-12-12');
-    const month = december({ signals: { heavier: null, missing: ['Phone'], suggestion: null } });
+    const month = december({
+      signals: { heavier: null, missing: ['Phone'], suggestion: null, cards: [] },
+    });
     month.items = month.items.map((i) => (i.id === 'Phone' ? { ...i, status: 'missing' } : i));
     const { writes } = await show({ open: { ...month, income: [...month.income, refund] } });
     await click('Link a payment');

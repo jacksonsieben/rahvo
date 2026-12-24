@@ -1,5 +1,5 @@
 <!--
-  What to add: a bank, a Trading 212 account or one kept by hand. What this
+  What to add: a bank, a Trading 212 account, or one or a card kept by hand. What this
   server can't connect stays in the list and says why.
 -->
 <script lang="ts">
@@ -17,6 +17,7 @@
     onBank,
     onTrading212,
     onByHand,
+    onCard,
   }: {
     open?: boolean;
     /** What this server can connect; unknown until it answers. */
@@ -24,6 +25,7 @@
     onBank: () => void;
     onTrading212: () => void;
     onByHand: () => void;
+    onCard: () => void;
   } = $props();
 
   function pick(next: () => void) {
@@ -75,6 +77,16 @@
           <span class="lrow__body">
             <span class="lrow__title d-block">{t('accounts.kept')}</span>
             <span class="lrow__meta d-block">{t('accounts.add_hand_text')}</span>
+          </span>
+          <Icon name="chevron" class="lrow__chev" />
+        </button>
+      </li>
+      <li>
+        <button class="lrow" type="button" onclick={() => pick(onCard)}>
+          <span class="lrow__lead"><Svg svg={mark('square', 'var(--ink)')} /></span>
+          <span class="lrow__body">
+            <span class="lrow__title d-block">{t('cards.add_card')}</span>
+            <span class="lrow__meta d-block">{t('cards.add_text')}</span>
           </span>
           <Icon name="chevron" class="lrow__chev" />
         </button>

@@ -15,6 +15,7 @@ import {
   type ReviewAnswer,
   type ReviewQuestion,
   type Rule,
+  type Statement,
   type Transaction,
 } from '../api/client';
 import { addDays, monthName, nextMonth } from '../dates';
@@ -34,9 +35,14 @@ import {
   accountBody,
   bodyOf,
   byHand,
+  cardBody,
+  cardDraft,
+  cardSettings,
   checkAccount,
+  checkCard,
   checkItem,
   checkTransaction,
+  emptyCard,
   itemBody,
   itemDraft,
   itemState,
@@ -45,6 +51,7 @@ import {
   versionOf,
   withVersion,
   type AccountDraft,
+  type CardDraft,
   type Errors,
   type ItemDraft,
   type TransactionDraft,
@@ -67,6 +74,8 @@ export type Mode =
   | 'delete-item'
   | 'skip-item'
   | 'new-account'
+  | 'new-card'
+  | 'edit-card'
   | 'new-category'
   | 'edit-category'
   | 'merge-category'
@@ -107,6 +116,7 @@ export class Desk {
   tx = $state<TransactionDraft>(emptyTransaction('', ''));
   item = $state<ItemDraft>(emptyItem());
   account = $state<AccountDraft>(emptyAccount());
+  card = $state<CardDraft>(emptyCard('EUR'));
   category = $state<CategoryDraft>(emptyCategory());
   merge = $state<{ into: string; children: ChildrenGo }>({ into: '', children: 'top_level' });
   rule = $state<RuleDraft>(emptyRule());
@@ -214,6 +224,10 @@ export class Desk {
   get txCurrency(): string {
     return this.accountOf(this.tx.account)?.currency ?? this.currency;
   }
+  /** The form writes on a credit card. */
+  get onCard(): boolean {
+    return this.accountOf(this.tx.account)?.kind === 'credit_card';
+  }
   /** A fixed item still to come can be left out of this month. */
   get canSkip(): boolean {
     const now = this.monthItem;
@@ -318,6 +332,9 @@ export class Desk {
         return JSON.stringify(this.item);
       case 'new-account':
         return JSON.stringify(this.account);
+      case 'new-card':
+      case 'edit-card':
+        return JSON.stringify(this.card);
       case 'edit-rule':
         return JSON.stringify(this.rule);
       case 'new-category':
@@ -359,6 +376,11 @@ export class Desk {
       this.rule = ruleDraft(this.openRule);
     } else if (mode === 'new-account') {
       this.account = emptyAccount(this.currency);
+    } else if (mode === 'new-card') {
+      this.card = emptyCard(emptyAccount(this.currency).currency);
+    } else if (mode === 'edit-card' && id) {
+      const account = this.accountOf(id);
+      if (account) this.card = cardDraft(account);
     } else if (mode === 'new-category') {
       this.category = emptyCategory();
     } else if (mode === 'edit-category' && this.openCategory) {
@@ -370,9 +392,9 @@ export class Desk {
     if (mode === 'edit-tx' || mode === 'pick-category') this.focus = { on: 'field' };
   }
 
-  /** A new transaction starts in this account. */
-  startIn(account: string): void {
-    this.tx = { ...this.tx, account };
+  /** A new transaction starts in this account, with what is known of it. */
+  startIn(account: string, known: Partial<TransactionDraft> = {}): void {
+    this.tx = { ...this.tx, ...known, account };
     this.#was = this.#typed();
   }
 
@@ -504,7 +526,7 @@ export class Desk {
   }
 
   #body(draft: TransactionDraft, old: Transaction | null): NewTransaction {
-    return transactionBody(draft, this.txCurrency, this.items, old, this.categories);
+    return transactionBody(draft, this.txCurrency, this.items, old, this.categories, this.onCard);
   }
 
   /* ------------------------------------------------------------- saving */
@@ -642,6 +664,17 @@ export class Desk {
     const back = old.flow;
     this.#say(t(ignore ? 'entry.ignored' : 'entry.counts_again'), (api) => api.setFlow(id, back));
     this.#enter('tx', 'panel');
+  }
+
+  /** Money in on a card that pays its statement: it counts nowhere. */
+  async markPayment(id: string | null = this.id): Promise<boolean> {
+    const old = this.transactions.find((tx) => tx.id === id) ?? this.transaction;
+    if (!old || old.flow === 'saving') return false;
+    const { id: paid, flow: back } = old;
+    if (!(await this.#run((api) => api.setFlow(paid, 'transfer')))) return false;
+    this.#say(t('cards.payment_set'), (api) => api.setFlow(paid, back));
+    if (this.mode === 'tx') this.#enter('tx', 'panel');
+    return true;
   }
 
   /**
@@ -905,6 +938,33 @@ export class Desk {
     if (!(await this.#run((api) => api.addAccount(this.today(), body)))) return;
     this.#say(t('accounts.added'), null, false);
     this.shut();
+  }
+
+  /** A new card kept by hand, or what the person says of one there is. */
+  async saveCard(): Promise<void> {
+    const old = this.mode === 'edit-card' ? this.accountOf(this.id ?? '') : undefined;
+    if (!this.#valid(checkCard(this.card))) return;
+    if (!old) {
+      const body = cardBody(this.card);
+      if (!(await this.#run((api) => api.addAccount(this.today(), body)))) return;
+      this.#say(t('cards.added'), null, false);
+    } else {
+      const { id } = old;
+      const before = cardSettings(cardDraft(old));
+      const now = cardSettings(this.card);
+      if (!(await this.#run((api) => api.changeCard(id, now)))) return;
+      this.#say(t('cards.saved'), (api) => api.changeCard(id, before), false);
+    }
+    this.shut();
+  }
+
+  /** A statement closed on another day than it does. Says whether it was kept. */
+  async moveClosing(card: string, statement: Statement, day: string): Promise<boolean> {
+    const { month, closes_on: was } = statement;
+    const today = this.today();
+    if (!(await this.#run((api) => api.moveClosing(today, card, month, day)))) return false;
+    this.#say(t('cards.moved'), (api) => api.moveClosing(today, card, month, was), false);
+    return true;
   }
 }
 

@@ -44,6 +44,7 @@ const CASH: Account = {
   shared: true,
   gaps: [],
   investment: null,
+  card: null,
 };
 
 const category = (id: string, name: string, rest: Partial<Category> = {}): Category => ({

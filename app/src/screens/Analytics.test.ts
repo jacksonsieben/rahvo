@@ -41,6 +41,7 @@ function account(id: string, name: string, by_hand: boolean, tracked = true): Ac
     history_start: null,
     balance_off_minor: null,
     investment: null,
+    card: null,
     shared: false,
     gaps: [],
   };

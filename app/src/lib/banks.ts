@@ -1,7 +1,7 @@
 /**
  * Connecting a bank (spec 02): what the screens need besides the API.
  */
-import type { Connection, ConnectionStatus, SyncRun } from './api/client';
+import type { Account, Connection, ConnectionStatus, SyncRun } from './api/client';
 import { daysBetween, isoDay, shortDay } from './dates';
 import { locale, t, tn, type MessageKey } from './i18n/index.svelte';
 
@@ -150,6 +150,14 @@ export function isOver({ status }: Connection): boolean {
 /** The day nothing syncs since, where the person is; null while the access lasts. */
 export function stoppedOn({ stopped_at }: Connection): string | null {
   return stopped_at && isoDay(new Date(stopped_at));
+}
+
+/** Why an account doesn't sync: its access ended, or left it out. */
+export function stoppedText(account: Account, connections: Connection[]): string {
+  if (!account.shared) return t('consent.not_shared');
+  const connection = connections.find((c) => c.id === account.connection_id);
+  const day = connection && stoppedOn(connection);
+  return day ? t('consent.not_syncing', { day: shortDay(day) }) : '';
 }
 
 /** The last day of a bank's access, which always has one, where the person is. */

@@ -70,10 +70,11 @@ impl Flow {
         Self::ALL.into_iter().find(|flow| flow.as_str() == value)
     }
 
-    /// What a transaction is until a rule or the user says otherwise: money in
-    /// is income, money out is an expense.
-    pub fn by_default(amount_minor: i64) -> Self {
-        if amount_minor < 0 {
+    /// What a transaction on an account of this kind is until a rule or the user
+    /// says otherwise: money in is income, money out is an expense. Money in on
+    /// a credit card is a refund: an expense that lowers what was spent.
+    pub fn by_default(on: AccountKind, amount_minor: i64) -> Self {
+        if amount_minor < 0 || on == AccountKind::CreditCard {
             Self::Expense
         } else {
             Self::Income
@@ -81,15 +82,24 @@ impl Flow {
     }
 
     /// What a transaction is, from what the user or a rule said it is and, when
-    /// it is a side of a transfer that counts, the account the money went into. A transfer into savings is a saving, and so is one that pays a saving
-    /// of the plan (`saves`), wherever that money is kept.
-    pub fn of(stated: Option<Self>, into: Option<Place>, saves: bool, amount_minor: i64) -> Self {
+    /// it is a side of a transfer that counts, the account the money went into. A
+    /// transfer into savings is a saving, and so is one that pays a saving of the
+    /// plan (`saves`), wherever that money is kept. A transfer to a credit card
+    /// pays a debt: it is never a saving.
+    pub fn of(
+        on: AccountKind,
+        stated: Option<Self>,
+        into: Option<Place>,
+        saves: bool,
+        amount_minor: i64,
+    ) -> Self {
         match (stated, into) {
             (None | Some(Self::Transfer), Some(place)) if place.takes_savings() => Self::Saving,
+            (None, Some(place)) if place.kind == AccountKind::CreditCard => Self::Transfer,
             (None, Some(_)) if saves => Self::Saving,
             (None, Some(_)) => Self::Transfer,
             (Some(flow), _) => flow,
-            (None, None) => Self::by_default(amount_minor),
+            (None, None) => Self::by_default(on, amount_minor),
         }
     }
 
@@ -109,7 +119,7 @@ impl Flow {
 mod tests {
     use super::Flow::{self, *};
     use super::{Place, takes_from_savings};
-    use crate::record::AccountKind::{self, Checking, Investment, Savings};
+    use crate::record::AccountKind::{self, Checking, CreditCard, Investment, Savings};
 
     fn tracked(kind: AccountKind) -> Place {
         Place {
@@ -144,22 +154,39 @@ mod tests {
 
     #[test]
     fn money_in_is_income_until_someone_says_otherwise() {
-        assert_eq!(Flow::by_default(-1), Expense);
-        assert_eq!(Flow::by_default(1), Income);
+        assert_eq!(Flow::by_default(Checking, -1), Expense);
+        assert_eq!(Flow::by_default(Checking, 1), Income);
+    }
+
+    #[test]
+    fn money_in_on_a_credit_card_is_a_refund() {
+        assert_eq!(Flow::by_default(CreditCard, 1), Expense);
+        assert_eq!(Flow::by_default(CreditCard, -1), Expense);
+        let of = |stated, into, saves| Flow::of(CreditCard, stated, into, saves, 1);
+        assert_eq!(of(None, None, false), Expense);
+        assert_eq!(of(Some(Income), None, false), Income);
+        assert_eq!(of(Some(Transfer), None, false), Transfer);
+        // The statement's payment, whatever it was linked to.
+        assert_eq!(of(None, Some(tracked(CreditCard)), false), Transfer);
+        assert_eq!(
+            Flow::of(Checking, None, Some(tracked(CreditCard)), true, -1),
+            Transfer
+        );
     }
 
     #[test]
     fn a_transfer_into_savings_is_a_saving() {
         let of = |stated, into: Option<AccountKind>, amount| {
-            Flow::of(stated, into.map(tracked), false, amount)
+            Flow::of(Checking, stated, into.map(tracked), false, amount)
         };
         assert_eq!(of(None, Some(Checking), -1), Transfer);
         assert_eq!(of(None, Some(Savings), -1), Saving);
         assert_eq!(of(Some(Transfer), Some(Investment), 1), Saving);
         assert_eq!(of(Some(Transfer), None, 1), Transfer);
         // The plan's saving, kept in a checking account.
-        assert_eq!(Flow::of(None, Some(tracked(Checking)), true, -1), Saving);
-        assert_eq!(Flow::of(None, None, true, -1), Expense);
+        let kept_there = Some(tracked(Checking));
+        assert_eq!(Flow::of(Checking, None, kept_there, true, -1), Saving);
+        assert_eq!(Flow::of(Checking, None, None, true, -1), Expense);
         // What was said wins, and nothing said is the default.
         assert_eq!(of(Some(Expense), Some(Savings), -1), Expense);
         assert_eq!(of(None, None, 1), Income);
@@ -168,16 +195,21 @@ mod tests {
     #[test]
     fn into_an_untracked_investment_account_it_only_moves() {
         let into = |kind| Some(untracked(kind));
-        assert_eq!(Flow::of(None, into(Investment), false, -1), Transfer);
-        assert_eq!(Flow::of(None, into(Savings), false, -1), Saving);
+        assert_eq!(
+            Flow::of(Checking, None, into(Investment), false, -1),
+            Transfer
+        );
+        assert_eq!(Flow::of(Checking, None, into(Savings), false, -1), Saving);
         // Linked to a saving of the plan, that is what it is.
-        assert_eq!(Flow::of(None, into(Investment), true, -1), Saving);
+        assert_eq!(Flow::of(Checking, None, into(Investment), true, -1), Saving);
     }
 
     #[test]
     fn a_withdrawal_counts_by_where_it_lands() {
         let taken = |from, into| takes_from_savings(from, into);
         assert!(taken(tracked(Investment), tracked(Checking)));
+        // It pays for what was bought with the card, which counted as spent.
+        assert!(taken(tracked(Investment), tracked(CreditCard)));
         // Still saved.
         assert!(!taken(tracked(Investment), tracked(Savings)));
         assert!(!taken(tracked(Investment), tracked(Investment)));

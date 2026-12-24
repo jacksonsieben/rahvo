@@ -2,14 +2,32 @@
   Where the money is: the banks connected, with their accounts, and the
   accounts kept by hand. Connecting a bank starts here and comes back here: the
   bank's return opens the new connection's accounts, or says why it failed.
-  Trading 212 accounts have a group of their own, with what they are worth. On
-  a server without open banking credentials, the button says that this is why
-  it does nothing.
+  Trading 212 accounts have a group of their own, with what they are worth, and
+  credit cards another, with what is owed. On a server without open banking
+  credentials, the button says that this is why it does nothing.
 -->
 <script lang="ts">
+  import { cardQuery } from '../lib/address';
   import { onMount } from 'svelte';
-  import type { Account, Api, Connection, Me, OpenBankingStatus } from '../lib/api/client';
-  import { bankReturn, chip, endsOn, initials, openBank, stoppedOn, syncState } from '../lib/banks';
+  import type {
+    Account,
+    Api,
+    CardSummary,
+    Connection,
+    Me,
+    OpenBankingStatus,
+  } from '../lib/api/client';
+  import {
+    bankReturn,
+    chip,
+    endsOn,
+    initials,
+    openBank,
+    stoppedOn,
+    stoppedText,
+    syncState,
+  } from '../lib/banks';
+  import { cardMeta, limitCells, owedOn } from '../lib/cards';
   import type { Connections } from '../lib/connections.svelte';
   import { dayRange, isoDay, shortDay } from '../lib/dates';
   import { TINT } from '../lib/dm';
@@ -56,7 +74,7 @@
     onWrite: (account: string) => void;
   } = $props();
 
-  const MODES: Mode[] = ['new-account'];
+  const MODES: Mode[] = ['new-account', 'new-card'];
 
   const about = ({ transactions, last_booked_on, pending }: Account) =>
     [
@@ -89,6 +107,26 @@
     ),
   );
 
+  const isCard = (account: Account) => account.kind === 'credit_card';
+  const cards = $derived(desk.accounts.filter(isCard));
+  /** The statement to look at of each card, by its account. */
+  let statements = $state.raw<Record<string, CardSummary['statement']>>({});
+  // Asked again after anything is written: the desk loads its accounts anew.
+  $effect(() => {
+    if (cards.length === 0) return;
+    let current = true;
+    api.cards(desk.today()).then(
+      (found) => {
+        if (current)
+          statements = Object.fromEntries(found.map((one) => [one.account_id, one.statement]));
+      },
+      () => {
+        // The cards still show, without where their statements stand.
+      },
+    );
+    return () => (current = false);
+  });
+
   let choosing = $state(false);
   let shownId = $state<string | null>(null);
   const shown = $derived(connections.find((c) => c.id === shownId) ?? null);
@@ -117,14 +155,6 @@
   const loose = $derived(
     synced.filter((account) => !ofBanks.some((c) => c.id === account.connection_id)),
   );
-
-  /** Why an account doesn't sync: its access ended, or left it out. */
-  function stopped(account: Account): string {
-    if (!account.shared) return t('consent.not_shared');
-    const connection = connections.find((c) => c.id === account.connection_id);
-    const day = connection && stoppedOn(connection);
-    return day ? t('consent.not_syncing', { day: shortDay(day) }) : '';
-  }
 
   function aboutConnection(connection: Connection): string {
     const count = tn('banks.accounts', accountsOf(connection).length);
@@ -259,18 +289,23 @@
   }
 </script>
 
+{#snippet missing(account: Account)}
+  {@const stopped = stoppedText(account, connections)}
+  {#if stopped}<span class="lrow__meta d-block">{stopped}</span>{/if}
+  {#each account.gaps as gap (gap.from + gap.to)}
+    <span class="lrow__meta d-block">
+      {t('consent.gap', { days: dayRange(gap.from, gap.to) })}
+    </span>
+  {/each}
+{/snippet}
+
 {#snippet row(account: Account)}
   <li class="lrow">
     <span class="lrow__lead"><Svg svg={mark('square', TINT.square)} /></span>
     <span class="lrow__body">
       <span class="lrow__title d-block">{account.name}</span>
       <span class="lrow__meta d-block">{about(account)}</span>
-      {#if stopped(account)}<span class="lrow__meta d-block">{stopped(account)}</span>{/if}
-      {#each account.gaps as gap (gap.from + gap.to)}
-        <span class="lrow__meta d-block">
-          {t('consent.gap', { days: dayRange(gap.from, gap.to) })}
-        </span>
-      {/each}
+      {@render missing(account)}
     </span>
     <span class="lrow__trail">
       {#if account.balance_minor !== null}
@@ -284,6 +319,40 @@
         </button>
       {/if}
     </span>
+  </li>
+{/snippet}
+
+{#snippet cardRow(account: Account)}
+  {@const owed = owedOn(account)}
+  {@const limit = account.card?.settings.credit_limit_minor}
+  {@const query = cardQuery(account.id)}
+  <li>
+    <a class="lrow" href="/card{query}" onclick={(e) => navigate(e, '/card', query)}>
+      <span class="lrow__lead"><Svg svg={mark('square', 'var(--ink)')} /></span>
+      <span class="lrow__body">
+        <span class="lrow__title d-block">
+          {#if account.by_hand}
+            <span class="en-hand" role="img" aria-label={t('cards.by_hand')}>
+              <Icon name="pen" />
+            </span>
+          {/if}
+          {account.name}
+          {#if account.card?.number_end}
+            <span class="cd-sub">•••• {account.card.number_end}</span>
+          {/if}
+        </span>
+        <span class="lrow__meta d-block">{cardMeta(account, statements[account.id])}</span>
+        {@render missing(account)}
+        {#if limit && owed !== null}<Svg svg={limitCells(owed, limit)} />{/if}
+      </span>
+      {#if owed !== null}
+        <span class="lrow__trail">
+          <span class="amount d-block">{amount(0 - owed, account.currency)}</span>
+          {#if owed > 0}<span class="d-block small muted">{t('cards.owed')}</span>{/if}
+        </span>
+      {/if}
+      <Icon name="chevron" class="lrow__chev" />
+    </a>
   </li>
 {/snippet}
 
@@ -373,9 +442,13 @@
                     </span>
                   </button>
                 </li>
-                {#each accountsOf(connection) as account (account.id)}{@render row(account)}{/each}
+                {#each accountsOf(connection) as account (account.id)}
+                  {#if !isCard(account)}{@render row(account)}{/if}
+                {/each}
               {/each}
-              {#each loose as account (account.id)}{@render row(account)}{/each}
+              {#each loose as account (account.id)}
+                {#if !isCard(account)}{@render row(account)}{/if}
+              {/each}
               {#if configured}
                 <li>
                   <button class="lrow" type="button" onclick={choose}>
@@ -506,11 +579,37 @@
         </section>
       {/if}
 
+      {#if desk.accounts.length > 0}
+        <section>
+          <div class="section-title">
+            <h2>{t('cards.section')}</h2>
+            <button class="mo-act" type="button" onclick={() => desk.show('new-card')}>
+              {t('cards.add_card')}
+            </button>
+          </div>
+          {#if cards.length > 0}
+            <div class="card card--flush">
+              <ul class="list">
+                {#each cards as account (account.id)}{@render cardRow(account)}{/each}
+              </ul>
+            </div>
+          {:else}
+            <div class="banner mo-signal">
+              <span class="mo-signal__mark" aria-hidden="true"><Svg svg={mark('circle')} /></span>
+              <div class="grow">
+                <b>{t('cards.not_shared')}</b>
+                {t('cards.not_shared_text')}
+              </div>
+            </div>
+          {/if}
+        </section>
+      {/if}
+
       <section>
         <div class="section-title"><h2>{t('accounts.by_hand_section')}</h2></div>
         <div class="card card--flush">
           <ul class="list">
-            {#each desk.handAccounts as account (account.id)}
+            {#each desk.handAccounts.filter((one) => !isCard(one)) as account (account.id)}
               {@render row(account)}
             {:else}
               <li class="lrow">
@@ -569,6 +668,7 @@
     onBank={choose}
     onTrading212={() => giveKey(null)}
     onByHand={() => desk.show('new-account')}
+    onCard={() => desk.show('new-card')}
   />
   <Trading212Form bind:open={keying} {api} {replacing} onDone={keyGiven} />
   <Trading212Sheet

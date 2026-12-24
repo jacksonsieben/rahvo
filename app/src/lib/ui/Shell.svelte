@@ -42,6 +42,7 @@
   /** The places reached from another one, which stays marked. */
   const PART_OF: Partial<Record<Place, Place>> = {
     categories: 'settings',
+    card: 'accounts',
     investment: 'accounts',
     dividends: 'accounts',
   };
@@ -52,6 +53,7 @@
   const back = $derived.by((): { to: Path; label: MessageKey } | null => {
     if (place === 'plan') return { to: '/', label: 'plan.back' };
     if (place === 'categories') return { to: '/settings', label: 'categories.back' };
+    if (place === 'card') return { to: '/accounts', label: 'cards.back' };
     if (place === 'investment') return { to: '/accounts', label: 'invest.back_accounts' };
     if (place === 'dividends')
       return { to: `/accounts/${currentAccount()}`, label: 'invest.back_account' };

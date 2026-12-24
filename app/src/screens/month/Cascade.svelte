@@ -83,5 +83,6 @@
       {/each}
     </ol>
     <p class="cz__key">{t('month.cells_key', { amount: unit })}</p>
+    {#if month.signals.cards.length > 0}<p class="cz__key">{t('cards.month_key')}</p>{/if}
   </div>
 </section>

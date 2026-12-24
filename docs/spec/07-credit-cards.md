@@ -84,7 +84,11 @@ closing days, and the amount due by the next due day.
 - **Closing dates** come from `closing_day`. When the bank closes on a
   different day one month (a weekend, a holiday), the user can move that
   statement's closing date; the override is stored, like a period override in
-  spec 04, and wins.
+  spec 04, and wins. A statement is known by the month of its *usual* closing
+  date, so it keeps its name when the date moves, and a date can't pass its
+  neighbours'.
+- **The one to look at** first is the last closed one until it is paid, then
+  the open one.
 - **Paid status.** A statement is *paid* when transfers into the card dated
   between its closing date and the next one add up to at least its total;
   *partly paid* when they add up to less; *due* before the due date with

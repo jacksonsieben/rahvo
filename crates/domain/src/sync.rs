@@ -385,6 +385,23 @@ pub fn anchor<'a>(balances: impl IntoIterator<Item = (&'a str, NaiveDate)>) -> O
         .map(|(index, _)| index)
 }
 
+/// The same for a credit card: what is owed now. What is available on it is the
+/// limit minus that, and the last statement (`PRCD`) is what was owed then:
+/// neither anchors, so a card with nothing else shows no balance.
+pub fn card_anchor<'a>(balances: impl IntoIterator<Item = (&'a str, NaiveDate)>) -> Option<usize> {
+    let owed: Vec<(usize, (&str, NaiveDate))> = balances
+        .into_iter()
+        .enumerate()
+        .filter(|(_, (kind, _))| {
+            ["CLBD", "ITBD", "XPCD", "OPBD"]
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(kind))
+        })
+        .collect();
+    let first = anchor(owed.iter().map(|(_, balance)| *balance))?;
+    Some(owed[first].0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,6 +413,17 @@ mod tests {
 
     fn at(text: &str) -> DateTime<Utc> {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn a_card_is_anchored_by_what_is_owed() {
+        let on = day("2026-12-18");
+        assert_eq!(
+            card_anchor([("ITAV", on), ("PRCD", on), ("ITBD", on), ("CLBD", on)]),
+            Some(3)
+        );
+        assert_eq!(card_anchor([("CLAV", on), ("PRCD", on)]), None);
+        assert_eq!(card_anchor([]), None);
     }
 
     #[test]

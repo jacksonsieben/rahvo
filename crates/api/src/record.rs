@@ -21,6 +21,7 @@ use std::collections::HashMap;
 
 use api_types::{
     bank::{AccountGap, GapReason},
+    card::CardAccount,
     month as api,
 };
 use axum::{
@@ -44,11 +45,11 @@ use uuid::Uuid;
 use crate::{
     ApiError, AppState,
     auth::CurrentUser,
-    categories,
+    cards, categories,
     json::{JsonBody, PathParam, QueryParams},
     month::{
         Today,
-        load::{flow_of, load, unexpected},
+        load::{account_kind, flow_of, load, unexpected},
     },
     transfers,
 };
@@ -85,6 +86,9 @@ struct AccountRow {
     cash_minor: Option<i64>,
     invested_minor: Option<i64>,
     holdings: Option<i64>,
+    card_end: Option<String>,
+    #[sqlx(flatten)]
+    card: cards::SettingsRow,
 }
 
 #[derive(sqlx::FromRow)]
@@ -119,7 +123,12 @@ pub(crate) async fn list_accounts(
                         WHERE b.balance_type IS DISTINCT FROM 'total' AND (
                               t.booked_on > b.reference_date
                            OR (t.booked_on = b.reference_date AND t.source = 'manual'
-                               AND t.created_at > b.created_at))), 0))::bigint AS balance_minor,
+                               AND t.created_at > b.created_at))), 0)
+                    -- What paid a card kept by hand may only be seen where it left.
+                    + COALESCE((SELECT sum(p.amount_minor) FROM card_payments_out p
+                                WHERE p.user_id = a.user_id AND p.account_id = a.id
+                                  AND p.booked_on > b.reference_date), 0))::bigint
+                    AS balance_minor,
                 count(t.id) AS transactions, max(t.booked_on) AS last_booked_on,
                 (SELECT count(*) FROM pending_transactions p
                  WHERE p.user_id = a.user_id AND p.account_id = a.id) AS pending,
@@ -128,7 +137,9 @@ pub(crate) async fn list_accounts(
                  WHERE r.user_id = a.user_id AND r.account_id = a.id AND r.error IS NULL
                    AND r.job = 'history'
                  ORDER BY r.finished_at DESC LIMIT 1) AS balance_off_minor,
-                a.shared, v.read_at, v.cash_minor, v.invested_minor, v.holdings
+                a.shared, v.read_at, v.cash_minor, v.invested_minor, v.holdings,
+                a.card_end, a.credit_limit_minor, a.closing_day, a.due_day, a.pays_from,
+                a.card_entry
          FROM accounts a
          LEFT JOIN LATERAL (
              SELECT s.amount_minor, s.reference_date, s.created_at, s.balance_type
@@ -162,13 +173,11 @@ pub(crate) async fn list_accounts(
     let mut gaps = gaps(db, user_id).await?;
     rows.into_iter()
         .map(|row| {
+            let kind = account_kind(&row.kind)?;
             Ok(api::Account {
                 id: row.id,
                 name: row.name,
-                kind: api_kind(
-                    AccountKind::parse(&row.kind)
-                        .ok_or_else(|| unexpected("account kind", &row.kind))?,
-                ),
+                kind: api_kind(kind),
                 currency: row.currency,
                 by_hand: row.by_hand,
                 connection_id: row.connection_id,
@@ -191,6 +200,13 @@ pub(crate) async fn list_accounts(
                             holdings: u32::try_from(row.holdings.unwrap_or(0)).unwrap_or(u32::MAX),
                         })
                     }
+                    _ => None,
+                },
+                card: match kind {
+                    AccountKind::CreditCard => Some(CardAccount {
+                        number_end: row.card_end,
+                        settings: row.card.into_api()?,
+                    }),
                     _ => None,
                 },
             })
@@ -230,6 +246,7 @@ pub(crate) fn api_kind(kind: AccountKind) -> api::AccountKind {
         AccountKind::Checking => api::AccountKind::Checking,
         AccountKind::Savings => api::AccountKind::Savings,
         AccountKind::Investment => api::AccountKind::Investment,
+        AccountKind::CreditCard => api::AccountKind::CreditCard,
     }
 }
 
@@ -238,6 +255,7 @@ pub(crate) fn domain_kind(kind: api::AccountKind) -> AccountKind {
         api::AccountKind::Checking => AccountKind::Checking,
         api::AccountKind::Savings => AccountKind::Savings,
         api::AccountKind::Investment => AccountKind::Investment,
+        api::AccountKind::CreditCard => AccountKind::CreditCard,
     }
 }
 
@@ -295,6 +313,9 @@ pub(crate) async fn open_account(
         .execute(&mut *db)
         .await?;
     }
+    if let Some(card) = &new.card {
+        cards::set(db, user_id, id, card).await?;
+    }
     Ok(id)
 }
 
@@ -302,6 +323,7 @@ pub(crate) async fn open_account(
 struct Row {
     id: Uuid,
     account_id: Uuid,
+    kind: String,
     source: String,
     booked_on: NaiveDate,
     amount_minor: i64,
@@ -331,6 +353,7 @@ impl Row {
     fn into_api(self, categories: &Categories) -> Result<api::Transaction, ApiError> {
         let row = self;
         let flow = flow_of(
+            &row.kind,
             row.flow.as_deref(),
             row.transfer_into.as_deref().zip(row.transfer_into_tracked),
             row.saves,
@@ -385,7 +408,7 @@ impl Row {
 macro_rules! select_rows {
     ($from:literal, $rest:literal) => {
         concat!(
-            "SELECT t.id, t.account_id, t.source, t.booked_on, t.amount_minor, t.currency,
+            "SELECT t.id, t.account_id, a.kind, t.source, t.booked_on, t.amount_minor, t.currency,
                     t.description, t.counterparty_name, t.created_at, t.voided_at,
                     f.flow, l.plan_item_id, COALESCE(i.type = 'saving', false) AS saves,
                     x.kind AS transfer_into, x.tracked AS transfer_into_tracked,
@@ -397,6 +420,7 @@ macro_rules! select_rows {
              FROM ",
             $from,
             " t
+             JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
              LEFT JOIN transaction_flows f
                  ON f.transaction_id = t.id AND f.user_id = t.user_id AND f.source <> 'suggestion'
              LEFT JOIN transaction_plan_items l
@@ -618,8 +642,8 @@ async fn write(
     let counterparty = record::optional_text(new.counterparty_name.as_deref())?;
     let flow = new.flow.map(settable).transpose()?;
 
-    let by_hand: bool =
-        sqlx::query_scalar("SELECT by_hand FROM accounts WHERE id = $1 AND user_id = $2")
+    let (by_hand, kind): (bool, String) =
+        sqlx::query_as("SELECT by_hand, kind FROM accounts WHERE id = $1 AND user_id = $2")
             .bind(new.account_id)
             .bind(user_id)
             .fetch_optional(&mut *db)
@@ -648,14 +672,15 @@ async fn write(
     .bind(replaces)
     .fetch_one(&mut *db)
     .await?;
-    if let Some(flow) = flow.filter(|flow| *flow != Flow::by_default(amount_minor)) {
+    let default = Flow::by_default(account_kind(&kind)?, amount_minor);
+    if let Some(flow) = flow.filter(|flow| *flow != default) {
         say_flow(db, user_id, id, flow).await?;
     }
     link(db, user_id, id, new.plan_item_id, new.outside_plan).await?;
     if let Some(Some(category)) = &new.category {
         // Something that takes no category is refused one, except here: the form
         // says both at once.
-        let flow = flow.unwrap_or(Flow::by_default(amount_minor));
+        let flow = flow.unwrap_or(default);
         if CategoryKind::of(flow).is_some() {
             categories::give(db, user_id, id, category, flow).await?;
         }

@@ -44,7 +44,7 @@ A place where money sits.
 | `connection_id` | Null for accounts kept by hand |
 | `provider_account_id` | Stable id from the provider |
 | `name` | User-editable label |
-| `kind` | `checking` · `savings` · `investment` (later: `credit_card`, `cash`) |
+| `kind` | `checking` · `savings` · `investment` · `credit_card` ([07](07-credit-cards.md)) (later: `cash`) |
 | `currency` | ISO 4217. One account, one currency: a multi-currency Wise profile is one account per currency balance |
 | `iban` | When the provider gives one; used by transfer matching |
 | `tracked` | Whether it counts in the month. Default true |
