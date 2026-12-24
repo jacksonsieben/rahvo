@@ -152,9 +152,9 @@ export function stoppedOn({ stopped_at }: Connection): string | null {
   return stopped_at && isoDay(new Date(stopped_at));
 }
 
-/** The last day of the access, where the person is. */
-export function endsOn({ consent_expires_at }: Connection): string {
-  return isoDay(new Date(consent_expires_at));
+/** The last day of a bank's access, which always has one, where the person is. */
+export function endsOn({ consent_expires_at, created_at }: Connection): string {
+  return isoDay(new Date(consent_expires_at ?? created_at));
 }
 
 /** Days until the access ends, by the person's calendar: 0 is today. */

@@ -65,12 +65,13 @@ impl Status {
 
     /// The state at `now` of a connection stored as `self`: time moves an
     /// active consent to expiring and then expired; what the bank said stays.
-    pub fn at(self, expires_at: DateTime<Utc>, now: DateTime<Utc>) -> Self {
-        match self {
-            Self::Revoked => Self::Revoked,
-            _ if expires_at <= now => Self::Expired,
-            Self::Error => Self::Error,
-            _ if expires_at - now <= Duration::days(WARNING_DAYS) => Self::Expiring,
+    /// An access without a known end (a Trading 212 key) never gets there.
+    pub fn at(self, expires_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Self {
+        match (self, expires_at) {
+            (Self::Revoked, _) => Self::Revoked,
+            (_, Some(end)) if end <= now => Self::Expired,
+            (Self::Error, _) => Self::Error,
+            (_, Some(end)) if end - now <= Duration::days(WARNING_DAYS) => Self::Expiring,
             _ => Self::Active,
         }
     }
@@ -263,7 +264,7 @@ mod tests {
 
     #[test]
     fn time_moves_a_consent_to_expiring_then_expired() {
-        let ends = at("2027-01-31T00:00:00Z");
+        let ends = Some(at("2027-01-31T00:00:00Z"));
         let status = |now: &str| Status::Active.at(ends, at(now));
         assert_eq!(status("2027-01-01T00:00:00Z"), Status::Active);
         assert_eq!(status("2027-01-17T00:00:00Z"), Status::Expiring);
@@ -276,6 +277,9 @@ mod tests {
             Status::Error.at(ends, at("2027-02-01T00:00:00Z")),
             Status::Expired
         );
+        for stored in [Status::Active, Status::Revoked, Status::Error] {
+            assert_eq!(stored.at(None, now), stored, "without a known end");
+        }
         for status in Status::ALL {
             assert_eq!(Status::parse(status.as_str()), Some(status));
         }

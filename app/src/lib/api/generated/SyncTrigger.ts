@@ -3,4 +3,4 @@
 /**
  * What started a sync.
  */
-export type SyncTrigger = "scheduled" | "on_demand" | "first" | "renewal";
+export type SyncTrigger = "scheduled" | "on_demand" | "first" | "renewal" | "opened";

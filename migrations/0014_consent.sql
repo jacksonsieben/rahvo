@@ -14,6 +14,10 @@ ALTER TABLE connections
     -- When the user removed it: revoked, its secrets erased, its accounts kept.
     ADD COLUMN removed_at timestamptz;
 
+-- A Trading 212 key erased before this was removed too; when isn't known.
+UPDATE connections SET removed_at = now()
+WHERE provider = 'trading212' AND credentials_sealed IS NULL;
+
 ALTER TABLE accounts
     -- False: the connection was renewed without this account ("no longer shared").
     ADD COLUMN shared boolean NOT NULL DEFAULT true,

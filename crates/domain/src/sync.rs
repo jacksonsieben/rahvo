@@ -349,9 +349,9 @@ impl Failure {
 }
 
 /// What a connection's status becomes once a session ended: `expired` past the
-/// end of the consent, `revoked` before it.
-pub fn ended(consent_expires_at: DateTime<Utc>, now: DateTime<Utc>) -> crate::bank::Status {
-    if now >= consent_expires_at {
+/// end of the consent, `revoked` before it or without a known end.
+pub fn ended(consent_expires_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> crate::bank::Status {
+    if consent_expires_at.is_some_and(|end| now >= end) {
         crate::bank::Status::Expired
     } else {
         crate::bank::Status::Revoked
@@ -611,8 +611,14 @@ mod tests {
         assert!(!Failure::RateLimited.counts() && !Failure::RateLimited.retries());
         assert!(Failure::Other.counts() && !Failure::Other.retries());
         let end = at("2026-12-23T00:00:00Z");
-        assert_eq!(ended(end, at("2026-12-24T00:00:00Z")), Status::Expired);
-        assert_eq!(ended(end, at("2026-12-01T00:00:00Z")), Status::Revoked);
+        assert_eq!(
+            ended(Some(end), at("2026-12-24T00:00:00Z")),
+            Status::Expired
+        );
+        assert_eq!(
+            ended(Some(end), at("2026-12-01T00:00:00Z")),
+            Status::Revoked
+        );
         let since = at("2026-12-22T12:00:00Z");
         assert!(!failing_too_long(since, at("2026-12-23T11:59:00Z")));
         assert!(failing_too_long(since, at("2026-12-23T12:00:00Z")));

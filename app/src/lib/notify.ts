@@ -28,6 +28,8 @@ const native: Send = async (title, body) => {
 
 /** The notification due for a connection at `now`, as a key that is sent once. */
 export function due(connection: Connection, now: Date): string | null {
+  // A Trading 212 key may have no end, and the accounts screen says when it does.
+  if (connection.provider !== 'bank') return null;
   // One the bank ended or the user removed has no day to count to.
   if (connection.status === 'revoked') return null;
   const days = daysLeft(connection, now);

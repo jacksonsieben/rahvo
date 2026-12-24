@@ -55,6 +55,7 @@ use crate::{
     open_banking::OpenBanking,
     record::{domain_kind, list_accounts},
     sync::{Trigger, lock_key, no_connection},
+    trading212::Environment,
     vault::{ACCOUNT_UID, CONNECTION_SESSION, VaultError},
 };
 
@@ -160,7 +161,8 @@ async fn renew(
     headers: HeaderMap,
 ) -> Result<Json<api::ConnectionStarted>, ApiError> {
     let (bank, country): (String, String) = sqlx::query_as(
-        "SELECT institution, country FROM connections WHERE user_id = $1 AND id = $2",
+        "SELECT institution, country FROM connections
+         WHERE user_id = $1 AND id = $2 AND provider = 'enablebanking'",
     )
     .bind(user.id)
     .bind(id)
@@ -848,10 +850,11 @@ async fn seal_session(
 #[derive(sqlx::FromRow)]
 struct ConnectionRow {
     id: Uuid,
+    provider: String,
     institution: String,
-    country: String,
+    country: Option<String>,
     status: String,
-    consent_expires_at: chrono::DateTime<Utc>,
+    consent_expires_at: Option<chrono::DateTime<Utc>>,
     created_at: chrono::DateTime<Utc>,
     synced_at: Option<chrono::DateTime<Utc>>,
     last_error: Option<String>,
@@ -859,18 +862,48 @@ struct ConnectionRow {
     snoozed_until: Option<chrono::DateTime<Utc>>,
     ended_at: Option<chrono::DateTime<Utc>>,
     removed_at: Option<chrono::DateTime<Utc>>,
+    environment: Option<String>,
+    key_end: Option<String>,
+    key_added_at: Option<chrono::DateTime<Utc>>,
 }
 
 async fn connections(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> Result<Json<Vec<api::Connection>>, ApiError> {
+    list_connections(&state, user.id, None).await.map(Json)
+}
+
+/// One connection as the list has it.
+pub(crate) async fn one_connection(
+    state: &AppState,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<api::Connection, ApiError> {
+    list_connections(state, user_id, Some(id))
+        .await?
+        .pop()
+        .ok_or_else(|| ApiError::not_found("No such connection"))
+}
+
+/// The user's connections, oldest first, or only the one `only`. A Trading 212
+/// one whose key was erased is not there any more; its account is.
+async fn list_connections(
+    state: &AppState,
+    user_id: Uuid,
+    only: Option<Uuid>,
+) -> Result<Vec<api::Connection>, ApiError> {
     let rows: Vec<ConnectionRow> = sqlx::query_as(
-        "SELECT id, institution, country, status, consent_expires_at, created_at, synced_at,
-                last_error, on_demand_at, snoozed_until, ended_at, removed_at
-         FROM connections WHERE user_id = $1 ORDER BY created_at, id",
+        "SELECT id, provider, institution, country, status, consent_expires_at, created_at,
+                synced_at, last_error, on_demand_at, snoozed_until, ended_at, removed_at,
+                environment, key_end, key_added_at
+         FROM connections
+         WHERE user_id = $1 AND ($2::uuid IS NULL OR id = $2)
+           AND (provider <> 'trading212' OR credentials_sealed IS NOT NULL)
+         ORDER BY created_at, id",
     )
-    .bind(user.id)
+    .bind(user_id)
+    .bind(only)
     .fetch_all(&state.pool)
     .await?;
     let now = Utc::now();
@@ -880,8 +913,33 @@ async fn connections(
                 Status::parse(&row.status).ok_or_else(|| unexpected("status", &row.status))?;
             let status = stored.at(row.consent_expires_at, now);
             let removed = row.removed_at.is_some();
+            // A Trading 212 key is replaced, not renewed: the app says so by itself.
+            let bank = row.provider == "enablebanking";
+            let trading212 = match (row.environment, row.key_end, row.key_added_at) {
+                (Some(environment), Some(key_end), Some(key_added_at)) => {
+                    Some(api::Trading212Details {
+                        environment: match Environment::parse(&environment) {
+                            Some(Environment::Live) => api::Trading212Environment::Live,
+                            Some(Environment::Demo) => api::Trading212Environment::Demo,
+                            None => return Err(unexpected("environment", &environment)),
+                        },
+                        key_end,
+                        key_added_at,
+                        first_sync: state
+                            .trading212
+                            .as_ref()
+                            .and_then(|service| service.first_sync(row.id)),
+                    })
+                }
+                _ => None,
+            };
             Ok(api::Connection {
                 id: row.id,
+                provider: match row.provider.as_str() {
+                    "enablebanking" => api::ConnectionProvider::Bank,
+                    "trading212" => api::ConnectionProvider::Trading212,
+                    other => return Err(unexpected("provider", other)),
+                },
                 institution: row.institution,
                 country: row.country,
                 status: match status {
@@ -896,9 +954,10 @@ async fn connections(
                 synced_at: row.synced_at,
                 last_error: row.last_error,
                 sync_again_at: rahvo_domain::sync::on_demand_wait(row.on_demand_at, now),
-                warning: !removed && status.warns(row.snoozed_until, now),
+                warning: bank && !removed && status.warns(row.snoozed_until, now),
                 stopped_at: match status {
-                    Status::Expired => Some(row.consent_expires_at),
+                    _ if !bank => None,
+                    Status::Expired => row.consent_expires_at,
                     Status::Revoked => row
                         .removed_at
                         .or(row.ended_at)
@@ -907,10 +966,10 @@ async fn connections(
                     _ => None,
                 },
                 removed,
+                trading212,
             })
         })
-        .collect::<Result<_, ApiError>>()
-        .map(Json)
+        .collect()
 }
 
 async fn snooze(
@@ -918,13 +977,15 @@ async fn snooze(
     user: CurrentUser,
     PathParam(id): PathParam<Uuid>,
 ) -> Result<StatusCode, ApiError> {
-    let found =
-        sqlx::query("UPDATE connections SET snoozed_until = $3 WHERE user_id = $1 AND id = $2")
-            .bind(user.id)
-            .bind(id)
-            .bind(Utc::now() + chrono::Duration::hours(SNOOZE_HOURS))
-            .execute(&state.pool)
-            .await?;
+    let found = sqlx::query(
+        "UPDATE connections SET snoozed_until = $3
+         WHERE user_id = $1 AND id = $2 AND provider = 'enablebanking'",
+    )
+    .bind(user.id)
+    .bind(id)
+    .bind(Utc::now() + chrono::Duration::hours(SNOOZE_HOURS))
+    .execute(&state.pool)
+    .await?;
     if found.rows_affected() == 0 {
         return Err(no_connection());
     }
@@ -950,7 +1011,8 @@ async fn remove(
     hold_syncs(&mut tx, id).await?;
     let connection: Removing = sqlx::query_as(
         "SELECT status, consent_expires_at, session_sealed, removed_at
-         FROM connections WHERE user_id = $1 AND id = $2 FOR UPDATE",
+         FROM connections
+         WHERE user_id = $1 AND id = $2 AND provider = 'enablebanking' FOR UPDATE",
     )
     .bind(user.id)
     .bind(id)
@@ -962,7 +1024,7 @@ async fn remove(
     }
     let over = Status::parse(&connection.status)
         .ok_or_else(|| unexpected("status", &connection.status))?
-        .at(connection.consent_expires_at, Utc::now())
+        .at(Some(connection.consent_expires_at), Utc::now())
         .is_over();
     match state.open_banking.as_deref() {
         Some(open) => {
@@ -1023,7 +1085,7 @@ async fn delete_data(
     hold_syncs(&mut tx, id).await?;
     let removed: bool = sqlx::query_scalar(
         "SELECT removed_at IS NOT NULL FROM connections
-         WHERE user_id = $1 AND id = $2 FOR UPDATE",
+         WHERE user_id = $1 AND id = $2 AND provider = 'enablebanking' FOR UPDATE",
     )
     .bind(user.id)
     .bind(id)

@@ -83,6 +83,7 @@ describe('syncs', () => {
   const NOW = new Date('2026-12-14T12:00:00Z');
   const CONNECTION: Connection = {
     id: 'c1',
+    provider: 'bank',
     institution: 'Banco Exemplo',
     country: 'PT',
     status: 'active',
@@ -94,6 +95,7 @@ describe('syncs', () => {
     warning: false,
     stopped_at: null,
     removed: false,
+    trading212: null,
   };
 
   it('say how long ago', () => {
@@ -122,6 +124,7 @@ describe('syncs', () => {
     const run: SyncRun = {
       id: 'r1',
       account_id: 'a1',
+      job: 'history',
       trigger: 'scheduled',
       date_from: null,
       date_to: null,

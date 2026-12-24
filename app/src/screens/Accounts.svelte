@@ -1,7 +1,8 @@
 <!--
   Where the money is: the banks connected, with their accounts, and the
   accounts kept by hand. Connecting a bank starts here and comes back here: the
-  bank's return opens the new connection's accounts, or says why it failed. On
+  bank's return opens the new connection's accounts, or says why it failed.
+  Trading 212 accounts have a group of their own, with what they are worth. On
   a server without open banking credentials, the button says that this is why
   it does nothing.
 -->
@@ -10,21 +11,25 @@
   import type { Account, Api, Connection, Me, OpenBankingStatus } from '../lib/api/client';
   import { bankReturn, chip, endsOn, initials, openBank, stoppedOn, syncState } from '../lib/banks';
   import type { Connections } from '../lib/connections.svelte';
-  import { dayRange, shortDay } from '../lib/dates';
+  import { dayRange, isoDay, shortDay } from '../lib/dates';
   import { TINT } from '../lib/dm';
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
   import { errorText } from '../lib/errors';
   import { locale, t, tn, type MessageKey } from '../lib/i18n/index.svelte';
   import { money } from '../lib/money';
   import { mark } from '../lib/month/cascade';
+  import { moment, warning } from '../lib/trading212';
   import Amount from '../lib/ui/Amount.svelte';
   import EmptyFigure from '../lib/ui/EmptyFigure.svelte';
   import EmptyState from '../lib/ui/EmptyState.svelte';
   import ErrorBanner from '../lib/ui/ErrorBanner.svelte';
   import Icon from '../lib/ui/Icon.svelte';
   import Svg from '../lib/ui/Svg.svelte';
+  import AddAccount from './accounts/AddAccount.svelte';
   import ChooseBank from './accounts/ChooseBank.svelte';
   import ConnectionSheet from './accounts/ConnectionSheet.svelte';
+  import Trading212Form from './accounts/Trading212Form.svelte';
+  import Trading212Sheet from './accounts/Trading212Sheet.svelte';
   import Warnings from './accounts/Warnings.svelte';
   import Failed from './entry/Failed.svelte';
   import Panel from './entry/Panel.svelte';
@@ -34,6 +39,7 @@
     me,
     desk,
     banks,
+    adding = $bindable(false),
     onRetry,
     onWrite,
   }: {
@@ -41,14 +47,14 @@
     me: Me;
     desk: Desk;
     banks: Connections;
+    /** Asks what kind of account to add. */
+    adding?: boolean;
     onRetry: () => void;
     /** Writes a transaction in an account. */
     onWrite: (account: string) => void;
   } = $props();
 
   const MODES: Mode[] = ['new-account'];
-
-  const synced = $derived(desk.accounts.filter((account) => !account.by_hand));
 
   const about = ({ transactions, last_booked_on, pending }: Account) =>
     [
@@ -65,6 +71,22 @@
   const configured = $derived(status?.configured);
 
   const connections = $derived(banks.list);
+  const ofBanks = $derived(connections.filter(({ provider }) => provider === 'bank'));
+  const investments = $derived(connections.filter(({ provider }) => provider === 'trading212'));
+  const isInvestment = (account: Account) =>
+    account.investment !== null || investments.some(({ id }) => id === account.connection_id);
+  /** Synced from a bank. */
+  const synced = $derived(
+    desk.accounts.filter((account) => !account.by_hand && !isInvestment(account)),
+  );
+  /** Trading 212 accounts whose key was erased: what they held stays. */
+  const disconnected = $derived(
+    desk.accounts.filter(
+      (account) =>
+        isInvestment(account) && !investments.some((c) => c.id === account.connection_id),
+    ),
+  );
+
   let choosing = $state(false);
   let shownId = $state<string | null>(null);
   const shown = $derived(connections.find((c) => c.id === shownId) ?? null);
@@ -91,7 +113,7 @@
     synced.filter((account) => account.connection_id === connection.id);
   /** Synced accounts whose connection isn't listed. */
   const loose = $derived(
-    synced.filter((account) => !connections.some((c) => c.id === account.connection_id)),
+    synced.filter((account) => !ofBanks.some((c) => c.id === account.connection_id)),
   );
 
   /** Why an account doesn't sync: its access ended, or left it out. */
@@ -110,7 +132,76 @@
     return `${count} · ${syncState(connection, new Date())} · ${t('banks.until', { day })}`;
   }
 
-  const loadConnections = () => banks.load(api);
+  /* Trading 212: the form, for a new account or another key, and one connection. */
+  let keying = $state(false);
+  let replacing = $state<Connection | null>(null);
+  let investing = $state(false);
+  let investment = $state<Connection | null>(null);
+  let connected = $state(false);
+  let now = $state(new Date());
+
+  function giveKey(connection: Connection | null) {
+    investing = false;
+    replacing = connection;
+    keying = true;
+  }
+
+  function openInvestment(connection: Connection, isNew = false) {
+    investment = connection;
+    connected = isNew;
+    investing = true;
+  }
+
+  async function keyGiven(connection: Connection) {
+    openInvestment(connection, replacing === null);
+    await reload();
+  }
+
+  const investmentOf = (connection: Connection) =>
+    desk.accounts.find((account) => account.connection_id === connection.id);
+
+  function aboutInvestment(connection: Connection): string {
+    if (connection.trading212?.first_sync) return t('t212.first_reading');
+    const value = investmentOf(connection)?.investment;
+    if (!value) return t('t212.not_read');
+    return t('t212.about', {
+      holdings: tn('t212.holdings', value.holdings),
+      time: moment(value.read_at, now),
+    });
+  }
+
+  const warnings = $derived(
+    investments.flatMap((connection) => {
+      const says = warning(connection, isoDay(now));
+      return says ? [{ connection, says }] : [];
+    }),
+  );
+
+  const reload = () => Promise.all([desk.load(), loadConnections()]);
+
+  // A first sync takes minutes: how far it is, until it ends.
+  const reading = $derived(investments.some((c) => c.trading212?.first_sync));
+  $effect(() => {
+    if (!reading) return;
+    const tick = setInterval(() => void reload(), 2000);
+    return () => clearInterval(tick);
+  });
+
+  /** What the investments are worth now, if they were read again. */
+  async function refresh() {
+    try {
+      const { refreshed } = await api.refreshValues();
+      if (refreshed > 0) await reload();
+    } catch {
+      // What they were worth before is still there.
+    }
+    now = new Date();
+  }
+
+  async function loadConnections() {
+    await banks.load(api);
+    if (investment) investment = connections.find((c) => c.id === investment?.id) ?? investment;
+  }
 
   function open(id: string, from: typeof fresh = null, accounts: string[] = []) {
     if (!connections.some((connection) => connection.id === id)) return;
@@ -136,6 +227,8 @@
   }
 
   onMount(async () => {
+    adding = false;
+    void refresh();
     const back = bankReturn(location.search);
     if (back) history.replaceState(history.state, '', location.pathname);
     if (back && 'failed' in back) failure = back;
@@ -150,6 +243,7 @@
     if (document.hidden) return;
     void loadConnections();
     void desk.load();
+    void refresh();
   }
 </script>
 
@@ -227,10 +321,10 @@
             </div>
           </div>
         {/if}
-        {#if connections.length > 0 || synced.length > 0}
+        {#if ofBanks.length > 0 || synced.length > 0}
           <div class="card card--flush">
             <ul class="list">
-              {#each connections as connection (connection.id)}
+              {#each ofBanks as connection (connection.id)}
                 <li>
                   <button class="lrow" type="button" onclick={() => open(connection.id)}>
                     <span class="lrow__lead" aria-hidden="true">
@@ -295,6 +389,102 @@
         {/if}
       </section>
 
+      {#if investments.length > 0 || disconnected.length > 0 || status?.trading212}
+        {@const more = investments.length > 0 || disconnected.length > 0}
+        <section>
+          <div class="section-title"><h2>{t('t212.investments')}</h2></div>
+          {#each warnings as { connection, says } (connection.id)}
+            <div class="banner banner--{says.tone}" role="status">
+              <Icon name="info" />
+              <div class="stack-sm">
+                {#if investments.length > 1}
+                  <span class="overline">{investmentOf(connection)?.name}</span>
+                {/if}
+                <div><b>{says.title}</b> {says.text}</div>
+                <button class="mo-act" type="button" onclick={() => giveKey(connection)}>
+                  {t(says.action)}
+                </button>
+              </div>
+            </div>
+          {/each}
+          <div class="card card--flush">
+            <ul class="list">
+              {#each investments as connection (connection.id)}
+                {@const account = investmentOf(connection)}
+                <li>
+                  <button class="lrow" type="button" onclick={() => openInvestment(connection)}>
+                    <span class="lrow__lead" aria-hidden="true">T2</span>
+                    <span class="lrow__body">
+                      <span class="lrow__title d-block">
+                        {account?.name ?? connection.institution}
+                      </span>
+                      <span class="lrow__meta d-block">{aboutInvestment(connection)}</span>
+                    </span>
+                    <span class="lrow__trail">
+                      {#if account?.investment}
+                        <span class="num d-block">
+                          <Amount value={money(account.balance_minor ?? 0, account.currency)} />
+                        </span>
+                      {/if}
+                      {#if connection.trading212?.first_sync}
+                        <span class="chip chip--warn">{t('t212.syncing')}</span>
+                      {:else if connection.status !== 'active'}
+                        <span class="chip chip--{chip(connection.status)}">
+                          {t(
+                            connection.status === 'revoked'
+                              ? 't212.key_refused'
+                              : STATUS[connection.status],
+                          )}
+                        </span>
+                      {/if}
+                    </span>
+                  </button>
+                </li>
+              {/each}
+              {#each disconnected as account (account.id)}
+                <li class="lrow">
+                  <span class="lrow__lead" aria-hidden="true">T2</span>
+                  <span class="lrow__body">
+                    <span class="lrow__title d-block">{account.name}</span>
+                    <span class="lrow__meta d-block">
+                      {account.investment
+                        ? t('t212.disconnected', { time: moment(account.investment.read_at, now) })
+                        : t('t212.not_read')}
+                    </span>
+                  </span>
+                  <span class="lrow__trail">
+                    <span class="num d-block">
+                      <Amount value={money(account.balance_minor ?? 0, account.currency)} />
+                    </span>
+                    {#if status?.trading212}
+                      <button class="mo-act" type="button" onclick={() => giveKey(null)}>
+                        {t('t212.connect_again')}
+                      </button>
+                    {/if}
+                  </span>
+                </li>
+              {/each}
+              {#if status?.trading212}
+                <li>
+                  <button class="lrow iv-add" type="button" onclick={() => giveKey(null)}>
+                    <span class="lrow__lead"><Icon name="plus" /></span>
+                    <span class="lrow__body">
+                      <span class="lrow__title d-block">
+                        {t(more ? 't212.add_another' : 't212.connect')}
+                      </span>
+                      <span class="lrow__meta d-block">
+                        {t(more ? 't212.add_another_text' : 'accounts.add_t212_text')}
+                      </span>
+                    </span>
+                    <Icon name="chevron" class="lrow__chev" />
+                  </button>
+                </li>
+              {/if}
+            </ul>
+          </div>
+        </section>
+      {/if}
+
       <section>
         <div class="section-title"><h2>{t('accounts.by_hand_section')}</h2></div>
         <div class="card card--flush">
@@ -352,6 +542,23 @@
     </div>
   </div>
   <Panel {api} {desk} modes={MODES} modal />
+  <AddAccount
+    bind:open={adding}
+    {status}
+    onBank={choose}
+    onTrading212={() => giveKey(null)}
+    onByHand={() => desk.show('new-account')}
+  />
+  <Trading212Form bind:open={keying} {api} {replacing} onDone={keyGiven} />
+  <Trading212Sheet
+    bind:open={investing}
+    {api}
+    connection={investment}
+    account={investment ? investmentOf(investment) : undefined}
+    fresh={connected}
+    onChanged={reload}
+    onReplace={giveKey}
+  />
   {#if status?.configured}
     <ChooseBank bind:open={choosing} {api} country={status.country} />
   {/if}

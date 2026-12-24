@@ -388,6 +388,23 @@ pub struct Account {
     pub shared: bool,
     /// Days missing from its history, oldest first.
     pub gaps: Vec<AccountGap>,
+    /// What a Trading 212 account is worth, once read. Null for any other.
+    pub investment: Option<InvestmentValue>,
+}
+
+/// What an investment account is worth, in the account's currency.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct InvestmentValue {
+    /// When it was read: markets move, so it is only true as of then.
+    #[ts(type = "string")]
+    pub read_at: DateTime<Utc>,
+    #[ts(type = "number")]
+    pub cash_minor: i64,
+    #[ts(type = "number")]
+    pub invested_minor: i64,
+    /// How many different holdings it has.
+    pub holdings: u32,
 }
 
 /// Body of `POST /api/accounts`: an account kept by hand.

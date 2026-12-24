@@ -5,6 +5,7 @@ import { due, notifyEnding } from './notify';
 
 const CONNECTION: Connection = {
   id: 'c1',
+  provider: 'bank',
   institution: 'Banco Exemplo',
   country: 'PT',
   status: 'expiring',
@@ -16,6 +17,7 @@ const CONNECTION: Connection = {
   warning: true,
   stopped_at: null,
   removed: false,
+  trading212: null,
 };
 const on = (day: string) => new Date(`${day}T12:00:00Z`);
 
@@ -35,6 +37,11 @@ describe('notifications of an access about to end', () => {
     expect(stage('2026-12-20')).toBe('0');
     expect(stage('2026-12-28')).toBe('0');
     expect(due({ ...CONNECTION, status: 'revoked' }, on('2026-12-19'))).toBeNull();
+    // A Trading 212 key, with an end or without one.
+    for (const consent_expires_at of [null, CONNECTION.consent_expires_at]) {
+      const key: Connection = { ...CONNECTION, provider: 'trading212', consent_expires_at };
+      expect(due(key, on('2026-12-19'))).toBeNull();
+    }
   });
 
   it('are sent once each, and anew for a renewed access', async () => {

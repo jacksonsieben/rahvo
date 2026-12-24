@@ -7,8 +7,9 @@ import type { Api, Connection } from './api/client';
 export class Connections {
   list = $state.raw<Connection[]>([]);
 
-  /** Only the newest answer counts. */
+  /** An answer older than the one shown doesn't count. */
   #asked = 0;
+  #shown = 0;
 
   /** The ones to ask a renewal for. */
   get warnings(): Connection[] {
@@ -20,7 +21,9 @@ export class Connections {
     const asked = ++this.#asked;
     try {
       const list = await api.connections();
-      if (asked === this.#asked) this.list = list;
+      if (asked < this.#shown) return;
+      this.#shown = asked;
+      this.list = list;
     } catch {
       // The screens work without them, and say themselves what failed.
     }
@@ -28,7 +31,7 @@ export class Connections {
 
   /** Forgets everything: someone else may sign in. */
   clear(): void {
-    this.#asked++;
+    this.#shown = ++this.#asked + 1;
     this.list = [];
   }
 }

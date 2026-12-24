@@ -100,8 +100,11 @@ implementation checks which, if any, the API offers.
   connection goes through `expiring` with the same warnings as a bank consent
   (spec 02: banner, notifications at 14, 3 and 1 days and on the day).
   Replacing the key renews it.
-- **Not found:** `consent_expires_at` stays null and no warning is shown. A
-  401 ends the connection ([Errors](#errors-and-limits)) and asks for a new
+- **Not found** (what the implementation found: neither the API's answers nor
+  the key say it): the form asks for the date, optional, for people who gave
+  the key an end date in Trading 212. With a date, `consent_expires_at` is the
+  end of that day and the app warns from 14 days before; without one it stays
+  null and no warning is shown. A 401 ends the connection ([Errors](#errors-and-limits)) and asks for a new
   key.
 
 Replacing a key (the user revoked the old one, or wants other permissions) is

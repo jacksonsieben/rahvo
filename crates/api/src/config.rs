@@ -59,9 +59,16 @@ pub struct Config {
     /// `RAHVO_PUBLIC_URL`: the address people open Rahvo at, for the providers.
     /// Without it, the address each request came to.
     pub public_url: Option<String>,
-    /// What connecting banks needs: `RAHVO_ENABLEBANKING_APP_ID`,
-    /// `RAHVO_ENABLEBANKING_KEY_FILE` and `RAHVO_SECRET_KEY_FILE`. Without them
-    /// Rahvo works, with accounts kept by hand.
+    /// `RAHVO_SECRET_KEY_FILE`: encrypts, through the data key, what opens each
+    /// connection. On its own it is all that Trading 212 needs, whose keys come
+    /// from each person; banks also need [`Self::open_banking`].
+    pub master_key: Option<MasterKey>,
+    /// `RAHVO_TRADING212_URL`: the address of a stand-in for Trading 212 (the
+    /// preview's). Trading 212's own when not set.
+    pub trading212_url: Option<String>,
+    /// What connecting banks needs besides the master key:
+    /// `RAHVO_ENABLEBANKING_APP_ID` and `RAHVO_ENABLEBANKING_KEY_FILE`. Without
+    /// them no bank connects, and everything else works.
     pub open_banking: Option<OpenBankingConfig>,
     /// `RAHVO_COUNTRY`: the country whose banks the app lists first, two letters
     /// (`PT`). Each person can choose another.
@@ -75,8 +82,6 @@ pub struct OpenBankingConfig {
     /// `RAHVO_ENABLEBANKING_URL`: the API's address, for a stand-in of it (the
     /// preview's). Enable Banking's own when not set.
     pub url: Option<String>,
-    /// Encrypts, through the data key, what opens the bank connections.
-    pub master_key: MasterKey,
 }
 
 impl Config {
@@ -114,7 +119,15 @@ impl Config {
             ));
         }
         let providers = providers(var, &read)?;
-        let open_banking = open_banking(var, &read)?;
+        let master_key = key_file(var, &read, "RAHVO_SECRET_KEY")?
+            .map(|key| MasterKey::parse(&key))
+            .transpose()
+            .map_err(|error| format!("RAHVO_SECRET_KEY_FILE: {error}"))?;
+        let trading212_url = var("RAHVO_TRADING212_URL");
+        if let Some(url) = &trading212_url {
+            https::check_url(url).map_err(|error| format!("RAHVO_TRADING212_URL: {error}"))?;
+        }
+        let open_banking = open_banking(var, &read, master_key.is_some())?;
         let country = match var("RAHVO_COUNTRY") {
             Some(value) => rahvo_domain::bank::country(&value).ok_or_else(|| {
                 format!("RAHVO_COUNTRY is a country's two letters, like PT: {value}")
@@ -128,41 +141,48 @@ impl Config {
             sign_up,
             providers,
             public_url,
+            master_key,
+            trading212_url,
             open_banking,
             country,
         })
     }
 }
 
-/// The credentials for connecting banks: all of them, or none. The keys only
-/// come from files: an environment variable shows up in `docker inspect`.
+/// A key that only comes from a file: an environment variable shows up in
+/// `docker inspect`.
+fn key_file(
+    var: impl Fn(&str) -> Option<String>,
+    read: impl Fn(&str) -> Result<String, String>,
+    name: &str,
+) -> Result<Option<String>, String> {
+    if var(name).is_some() {
+        return Err(format!("{name} is only read from a file: use {name}_FILE"));
+    }
+    secret(var, read, name)
+}
+
+/// The credentials for connecting banks: all of them, or none. The master key
+/// may also come alone.
 fn open_banking(
     var: impl Fn(&str) -> Option<String>,
     read: impl Fn(&str) -> Result<String, String>,
+    master_key: bool,
 ) -> Result<Option<OpenBankingConfig>, String> {
-    let key_file = |name: &str| {
-        if var(name).is_some() {
-            return Err(format!("{name} is only read from a file: use {name}_FILE"));
-        }
-        secret(&var, &read, name)
-    };
     let url = var("RAHVO_ENABLEBANKING_URL");
     if let Some(url) = &url {
         https::check_url(url).map_err(|error| format!("RAHVO_ENABLEBANKING_URL: {error}"))?;
     }
     match (
         var("RAHVO_ENABLEBANKING_APP_ID"),
-        key_file("RAHVO_ENABLEBANKING_KEY")?,
-        key_file("RAHVO_SECRET_KEY")?,
+        key_file(&var, &read, "RAHVO_ENABLEBANKING_KEY")?,
     ) {
-        (Some(id), Some(pem), Some(master_key)) => Ok(Some(OpenBankingConfig {
+        (Some(id), Some(pem)) if master_key => Ok(Some(OpenBankingConfig {
             application: Application::new(id, &pem)
                 .map_err(|error| format!("RAHVO_ENABLEBANKING_KEY_FILE: {error}"))?,
             url,
-            master_key: MasterKey::parse(&master_key)
-                .map_err(|error| format!("RAHVO_SECRET_KEY_FILE: {error}"))?,
         })),
-        (None, None, None) => Ok(None),
+        (None, None) => Ok(None),
         _ => Err(
             "RAHVO_ENABLEBANKING_APP_ID, RAHVO_ENABLEBANKING_KEY_FILE and \
              RAHVO_SECRET_KEY_FILE go together; set all three"
@@ -496,7 +516,7 @@ mod tests {
             ("/run/secrets/master", &master),
         ];
         let config = with_files(&OPEN_BANKING, &files).unwrap();
-        assert!(config.open_banking.is_some());
+        assert!(config.open_banking.is_some() && config.master_key.is_some());
         let shown = format!("{config:?}");
         assert!(shown.contains("app-1"), "{shown}");
         assert!(!shown.contains(master.trim()), "{shown}");
@@ -526,12 +546,24 @@ mod tests {
             ("/run/secrets/app.pem", pem.as_str()),
             ("/run/secrets/master", &master),
         ];
-        for missing in 0..OPEN_BANKING.len() {
-            let mut pairs = OPEN_BANKING.to_vec();
-            pairs.remove(missing);
-            let error = with_files(&pairs, &files).unwrap_err();
+        let [id, key, master] = OPEN_BANKING;
+        for pairs in [&[key, master][..], &[id, master], &[id, key], &[id], &[key]] {
+            let error = with_files(pairs, &files).unwrap_err();
             assert!(error.contains("go together"), "{error}");
         }
+    }
+
+    #[test]
+    fn the_master_key_alone_is_enough_for_trading_212() {
+        let master = master();
+        let files = [("/run/secrets/master", master.as_str())];
+        let config = with_files(&OPEN_BANKING[2..], &files).unwrap();
+        assert!(config.master_key.is_some() && config.open_banking.is_none());
+        assert!(!format!("{config:?}").contains(master.trim()));
+
+        assert!(with(&[("RAHVO_TRADING212_URL", "http://127.0.0.1:8083")]).is_ok());
+        let error = with(&[("RAHVO_TRADING212_URL", "http://t212.example.com")]).unwrap_err();
+        assert!(error.contains("RAHVO_TRADING212_URL"), "{error}");
     }
 
     #[test]
