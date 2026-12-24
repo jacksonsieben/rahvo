@@ -4,11 +4,19 @@ import type { AccountMerge } from './generated/AccountMerge';
 import type { AccountUpdate } from './generated/AccountUpdate';
 import type { Bank } from './generated/Bank';
 import type { Connection } from './generated/Connection';
+import type { ConnectionProvider } from './generated/ConnectionProvider';
 import type { ConnectionStarted } from './generated/ConnectionStarted';
 import type { ConnectionStatus } from './generated/ConnectionStatus';
+import type { FirstSync } from './generated/FirstSync';
+import type { FirstSyncStep } from './generated/FirstSyncStep';
+import type { InvestmentValue } from './generated/InvestmentValue';
 import type { NewConnection } from './generated/NewConnection';
+import type { NewTrading212Connection } from './generated/NewTrading212Connection';
 import type { SyncRun } from './generated/SyncRun';
 import type { SyncTrigger } from './generated/SyncTrigger';
+import type { Trading212Environment } from './generated/Trading212Environment';
+import type { Trading212Key } from './generated/Trading212Key';
+import type { ValuesRefreshed } from './generated/ValuesRefreshed';
 import type { Change } from './generated/Change';
 import type { Flow } from './generated/Flow';
 import type { FlowRequest } from './generated/FlowRequest';
@@ -56,6 +64,13 @@ import type { TransferUndone } from './generated/TransferUndone';
 import type { TokenStore } from '../server';
 
 export type {
+  ConnectionProvider,
+  FirstSync,
+  FirstSyncStep,
+  InvestmentValue,
+  NewTrading212Connection,
+  Trading212Environment,
+  Trading212Key,
   Health,
   Me,
   OpenBankingStatus,
@@ -434,6 +449,29 @@ export class Api {
   /** The connection's last syncs, newest first. */
   runs(id: string): Promise<SyncRun[]> {
     return this.json('GET', `/api/connections/${id}/runs`);
+  }
+
+  /**
+   * Checks a Trading 212 key and connects its account. The first sync goes on
+   * at the server; `connections()` says how far it is.
+   */
+  connectTrading212(body: NewTrading212Connection): Promise<Connection> {
+    return this.json('POST', '/api/trading212/connections', body);
+  }
+
+  /** Checks another key of the same Trading 212 account, and uses it from now on. */
+  replaceTrading212Key(id: string, body: Trading212Key): Promise<Connection> {
+    return this.json('PUT', `/api/trading212/connections/${id}/key`, body);
+  }
+
+  /** Erases the key; the account and what it brought stay. */
+  async removeTrading212(id: string): Promise<void> {
+    await this.send('DELETE', `/api/trading212/connections/${id}`);
+  }
+
+  /** The app was opened: reads what the investments are worth, at most once a minute. */
+  refreshValues(): Promise<ValuesRefreshed> {
+    return this.json('POST', '/api/trading212/values');
   }
 
   /** Renames an account, changes its kind, tracks it or not. */

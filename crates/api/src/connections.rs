@@ -48,6 +48,7 @@ use crate::{
     month::load::unexpected,
     open_banking::OpenBanking,
     record::{domain_kind, list_accounts},
+    trading212::Environment,
     vault::{ACCOUNT_UID, CONNECTION_SESSION, VaultError},
 };
 
@@ -601,26 +602,56 @@ async fn seal_session(
 #[derive(sqlx::FromRow)]
 struct ConnectionRow {
     id: Uuid,
+    provider: String,
     institution: String,
-    country: String,
+    country: Option<String>,
     status: String,
-    consent_expires_at: chrono::DateTime<Utc>,
+    consent_expires_at: Option<chrono::DateTime<Utc>>,
     created_at: chrono::DateTime<Utc>,
     synced_at: Option<chrono::DateTime<Utc>>,
     last_error: Option<String>,
     on_demand_at: Option<chrono::DateTime<Utc>>,
+    environment: Option<String>,
+    key_end: Option<String>,
+    key_added_at: Option<chrono::DateTime<Utc>>,
 }
 
 async fn connections(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> Result<Json<Vec<api::Connection>>, ApiError> {
+    list_connections(&state, user.id, None).await.map(Json)
+}
+
+/// One connection as the list has it.
+pub(crate) async fn one_connection(
+    state: &AppState,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<api::Connection, ApiError> {
+    list_connections(state, user_id, Some(id))
+        .await?
+        .pop()
+        .ok_or_else(|| ApiError::not_found("No such connection"))
+}
+
+/// The user's connections, oldest first, or only the one `only`. A Trading 212
+/// one whose key was erased is not there any more; its account is.
+async fn list_connections(
+    state: &AppState,
+    user_id: Uuid,
+    only: Option<Uuid>,
+) -> Result<Vec<api::Connection>, ApiError> {
     let rows: Vec<ConnectionRow> = sqlx::query_as(
-        "SELECT id, institution, country, status, consent_expires_at, created_at, synced_at,
-                last_error, on_demand_at
-         FROM connections WHERE user_id = $1 ORDER BY created_at, id",
+        "SELECT id, provider, institution, country, status, consent_expires_at, created_at,
+                synced_at, last_error, on_demand_at, environment, key_end, key_added_at
+         FROM connections
+         WHERE user_id = $1 AND ($2::uuid IS NULL OR id = $2)
+           AND (provider <> 'trading212' OR credentials_sealed IS NOT NULL)
+         ORDER BY created_at, id",
     )
-    .bind(user.id)
+    .bind(user_id)
+    .bind(only)
     .fetch_all(&state.pool)
     .await?;
     let now = Utc::now();
@@ -628,8 +659,31 @@ async fn connections(
         .map(|row| {
             let stored =
                 Status::parse(&row.status).ok_or_else(|| unexpected("status", &row.status))?;
+            let trading212 = match (row.environment, row.key_end, row.key_added_at) {
+                (Some(environment), Some(key_end), Some(key_added_at)) => {
+                    Some(api::Trading212Details {
+                        environment: match Environment::parse(&environment) {
+                            Some(Environment::Live) => api::Trading212Environment::Live,
+                            Some(Environment::Demo) => api::Trading212Environment::Demo,
+                            None => return Err(unexpected("environment", &environment)),
+                        },
+                        key_end,
+                        key_added_at,
+                        first_sync: state
+                            .trading212
+                            .as_ref()
+                            .and_then(|service| service.first_sync(row.id)),
+                    })
+                }
+                _ => None,
+            };
             Ok(api::Connection {
                 id: row.id,
+                provider: match row.provider.as_str() {
+                    "enablebanking" => api::ConnectionProvider::Bank,
+                    "trading212" => api::ConnectionProvider::Trading212,
+                    other => return Err(unexpected("provider", other)),
+                },
                 institution: row.institution,
                 country: row.country,
                 status: match stored.at(row.consent_expires_at, now) {
@@ -644,10 +698,10 @@ async fn connections(
                 synced_at: row.synced_at,
                 last_error: row.last_error,
                 sync_again_at: rahvo_domain::sync::on_demand_wait(row.on_demand_at, now),
+                trading212,
             })
         })
-        .collect::<Result<_, ApiError>>()
-        .map(Json)
+        .collect()
 }
 
 /* -------------------------------------------------------------- accounts */

@@ -39,6 +39,8 @@ function server(
     version?: string;
     /** Whether the server can connect banks. */
     openBanking?: boolean;
+    /** Whether it can connect Trading 212. */
+    trading212?: boolean;
     banks?: Bank[];
     connections?: Connection[];
     accounts?: Account[];
@@ -112,6 +114,8 @@ function server(
         return Response.json({ url: 'https://bank.example.com/authorize?id=1' }, { status: 201 });
       case 'GET /api/connections':
         return me ? Response.json(connections) : error(401, 'unauthorized');
+      case 'POST /api/trading212/values':
+        return Response.json({ refreshed: 0 });
       case 'GET /api/transactions':
       case 'GET /api/plan-items':
       case 'GET /api/review':
@@ -120,7 +124,11 @@ function server(
         return me ? Response.json([]) : error(401, 'unauthorized');
       case 'GET /api/open-banking':
         return me
-          ? Response.json({ configured: state.openBanking ?? false, country: 'PT' })
+          ? Response.json({
+              configured: state.openBanking ?? false,
+              country: 'PT',
+              trading212: state.trading212 ?? false,
+            })
           : error(401, 'unauthorized');
       case 'PATCH /api/me':
         if (!body?.['name']?.trim()) return error(422, 'name_missing');
@@ -491,6 +499,7 @@ describe('connecting a bank', () => {
   ];
   const CONNECTION: Connection = {
     id: 'c1',
+    provider: 'bank',
     institution: 'Banco Exemplo',
     country: 'PT',
     status: 'active',
@@ -499,6 +508,7 @@ describe('connecting a bank', () => {
     synced_at: null,
     last_error: null,
     sync_again_at: null,
+    trading212: null,
   };
   const SYNCED: Account = {
     id: 'a1',
@@ -515,6 +525,7 @@ describe('connecting a bank', () => {
     pending: 0,
     history_start: null,
     balance_off_minor: null,
+    investment: null,
   };
   const DOLLARS: Account = { ...SYNCED, id: 'a2', name: 'Travel', currency: 'USD', iban: null };
   const HAND: Account = {
@@ -646,6 +657,7 @@ describe('connecting a bank', () => {
     const run: SyncRun = {
       id: 'r1',
       account_id: 'a1',
+      job: 'history',
       trigger: 'on_demand',
       date_from: '2026-12-03',
       date_to: '2026-12-14',

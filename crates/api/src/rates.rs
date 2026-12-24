@@ -16,7 +16,7 @@ use chrono::{Days, NaiveDate, Utc};
 use rahvo_domain::{sync::FIRST_DAYS, transfer::rates::Rate};
 use sqlx::PgPool;
 
-use crate::https::{Call, Client};
+use crate::https::{Answer, Call, Client};
 
 const ECB: &str = "https://www.ecb.europa.eu/stats/eurofxref";
 /// The last 90 days, and every day since 1999 (some 8 MB).
@@ -85,7 +85,7 @@ pub async fn update(pool: &PgPool, client: &Client, base: &str) -> Result<Option
         _ => ALL,
     };
     let url = format!("{base}/{file}");
-    let (status, body) = client
+    let Answer { status, body, .. } = client
         .call(Call {
             method: Method::GET,
             url: &url,

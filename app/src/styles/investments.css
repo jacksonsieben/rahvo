@@ -1,0 +1,86 @@
+/* Investments (docs/design/investments): connecting Trading 212 and its sync. */
+
+/* How to make a key, and what it must be allowed to read */
+.iv-steps {
+  display: grid;
+  gap: var(--s-3);
+  margin-bottom: 0;
+  padding-left: 20px;
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+}
+
+.iv-steps:first-child {
+  margin-top: 0;
+}
+
+.iv-scopes {
+  display: grid;
+  gap: 6px;
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.iv-scopes li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--ink);
+  font: 500 12px/1.3 var(--font-mono);
+}
+
+.iv-scopes li.iv-scope--bad {
+  color: var(--c-red);
+}
+
+.iv-scope__why {
+  margin-left: auto;
+  font-weight: 600;
+}
+
+/* "Add another Trading 212 account" is longer than a phone's row */
+.iv-add .lrow__title {
+  white-space: normal;
+}
+
+/* The first sync, step by step */
+.iv-runs {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.iv-run {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.iv-run svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+.iv-run b {
+  display: block;
+  font-size: var(--t-sm);
+}
+
+.iv-run b + span {
+  display: block;
+  color: var(--ink-3);
+  font: 500 11px/1.4 var(--font-mono);
+}
+
+.iv-run--waiting b {
+  color: var(--ink-3);
+}
+
+.iv-conn__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+}

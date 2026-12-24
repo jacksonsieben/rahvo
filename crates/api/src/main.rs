@@ -7,6 +7,7 @@ use rahvo_api::{
     config::{Config, SignUp},
     enable_banking::EnableBanking,
     open_banking::{self, OpenBanking},
+    trading212::{self, Trading212},
     vault::{self, SEALED_COLUMNS, Vault},
     web,
 };
@@ -70,11 +71,11 @@ async fn connection(pool: &PgPool) -> Result<PoolConnection<Postgres>, String> {
 async fn vault() -> Result<(Vault, PoolConnection<Postgres>), String> {
     let config = Config::from_env()?;
     let pool = connect(&config).await?;
-    let open_banking = config
-        .open_banking
+    let master_key = config
+        .master_key
         .ok_or("RAHVO_SECRET_KEY_FILE is not set")?;
     let db = connection(&pool).await?;
-    Ok((Vault::new(open_banking.master_key), db))
+    Ok((Vault::new(master_key), db))
 }
 
 async fn rotate_master_key(new_key_file: &PathBuf) -> Result<(), String> {
@@ -107,7 +108,9 @@ async fn forget_data_key() -> Result<(), String> {
         .await
         .map_err(|error| error.to_string())?;
     if forgotten {
-        tracing::info!("done: Rahvo makes a new data key when it starts; connect every bank again");
+        tracing::info!(
+            "done: Rahvo makes a new data key when it starts; connect every bank and every Trading 212 account again"
+        );
     } else {
         tracing::info!("there was no data key");
     }
@@ -127,13 +130,24 @@ async fn serve() -> Result<(), String> {
     }
 
     let pool = connect(&config).await?;
-    let open_banking = match config.open_banking {
-        Some(open_banking) => {
-            let vault = Vault::new(open_banking.master_key);
-            vault
-                .prepare(&mut *connection(&pool).await?)
-                .await
-                .map_err(|error| error.to_string())?;
+    let vault = config.master_key.map(Vault::new);
+    if let Some(vault) = &vault {
+        vault
+            .prepare(&mut *connection(&pool).await?)
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+    let trading212 = vault.clone().map(|vault| {
+        if let Some(url) = &config.trading212_url {
+            tracing::warn!("Trading 212 stands in at {url}: its accounts are pretend");
+        }
+        Trading212::new(vault).with_url(config.trading212_url.clone())
+    });
+    if trading212.is_none() {
+        tracing::info!("no master key: Trading 212 accounts can't be connected");
+    }
+    let open_banking = match config.open_banking.zip(vault) {
+        Some((open_banking, vault)) => {
             let api = match open_banking.url {
                 Some(url) => {
                     tracing::warn!("Enable Banking stands in at {url}: banks are pretend");
@@ -160,10 +174,15 @@ async fn serve() -> Result<(), String> {
         .with_sign_up(config.sign_up)
         .with_providers(Providers::new(config.providers, config.public_url))
         .with_open_banking(open_banking)
+        .with_trading212(trading212)
         .with_country(config.country);
     if let Some(open) = state.open_banking.clone() {
         // Four syncs a day of every connection, each at its own minutes.
         rahvo_api::sync::schedule(state.pool.clone(), open);
+    }
+    if let Some(service) = state.trading212.clone() {
+        // The same four, of what each account is worth and what moved in it.
+        trading212::sync::schedule(state.pool.clone(), service);
     }
     // Whoever's transfers were never matched, or by an older matcher.
     rahvo_api::transfers::schedule(state.pool.clone());

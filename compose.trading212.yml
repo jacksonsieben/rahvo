@@ -1,0 +1,17 @@
+# What connecting Trading 212 needs, on top of compose.yml (README, "Connect
+# Trading 212"): only the master key, a file in secrets/, which git and the image
+# build leave out. In .env, set
+#
+#   COMPOSE_FILE=compose.yml:compose.trading212.yml
+#
+# compose.banks.yml gives the server this key too: with it, this file isn't needed.
+services:
+  api:
+    environment:
+      RAHVO_SECRET_KEY_FILE: /run/secrets/master.key
+    secrets:
+      - master.key
+
+secrets:
+  master.key:
+    file: ./secrets/master.key

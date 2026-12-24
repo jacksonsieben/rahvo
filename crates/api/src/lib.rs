@@ -5,6 +5,7 @@
 //! `RAHVO_WEB_DIR` is set (see [`web`]).
 
 pub mod auth;
+mod background;
 pub mod backup;
 pub mod cli;
 pub mod config;
@@ -22,6 +23,7 @@ mod record;
 mod review;
 mod rules;
 pub mod sync;
+pub mod trading212;
 pub mod transfers;
 pub mod vault;
 pub mod web;
@@ -62,6 +64,8 @@ pub struct AppState {
     /// What connecting banks needs. `None` without credentials: then Rahvo only
     /// has accounts kept by hand.
     pub open_banking: Option<Arc<open_banking::OpenBanking>>,
+    /// What reading Trading 212 accounts needs. `None` without a master key.
+    pub trading212: Option<Arc<trading212::Trading212>>,
     /// The country whose banks the app lists first.
     pub country: String,
 }
@@ -77,6 +81,7 @@ impl AppState {
             sign_up: config::SignUp::Closed,
             providers: auth::oauth::Providers::default(),
             open_banking: None,
+            trading212: None,
             country: config::DEFAULT_COUNTRY.to_owned(),
         }
     }
@@ -102,6 +107,12 @@ impl AppState {
     /// Lets people connect banks (off by default).
     pub fn with_open_banking(mut self, open_banking: Option<open_banking::OpenBanking>) -> Self {
         self.open_banking = open_banking.map(Arc::new);
+        self
+    }
+
+    /// Lets people connect Trading 212 accounts (off by default).
+    pub fn with_trading212(mut self, trading212: Option<trading212::Trading212>) -> Self {
+        self.trading212 = trading212.map(Arc::new);
         self
     }
 
@@ -143,6 +154,7 @@ fn money(state: AppState) -> Router<AppState> {
         .merge(open_banking::routes())
         .merge(connections::routes())
         .merge(sync::routes())
+        .merge(trading212::routes())
         .merge(transfers::routes())
         .merge(review::routes())
         .merge(rules::routes())

@@ -50,7 +50,7 @@ linux/amd64; it is never built on the server. The package is public:
 | `RAHVO_GOOGLE_CLIENT_ID`, `RAHVO_GOOGLE_CLIENT_SECRET` | [Sign in with Google](#sign-in-with-a-provider) |
 | `RAHVO_GITHUB_CLIENT_ID`, `RAHVO_GITHUB_CLIENT_SECRET` | Sign in with GitHub |
 | `RAHVO_OIDC_ISSUER`, `RAHVO_OIDC_CLIENT_ID`, `RAHVO_OIDC_CLIENT_SECRET`, `RAHVO_OIDC_NAME` | Sign in with any OpenID Connect provider; the name is for the button |
-| `RAHVO_ENABLEBANKING_APP_ID`, `RAHVO_ENABLEBANKING_KEY_FILE`, `RAHVO_SECRET_KEY_FILE` | [Connect banks](#connect-banks): all three, or none |
+| `RAHVO_ENABLEBANKING_APP_ID`, `RAHVO_ENABLEBANKING_KEY_FILE`, `RAHVO_SECRET_KEY_FILE` | [Connect banks](#connect-banks): all three. `RAHVO_SECRET_KEY_FILE` alone: [Connect Trading 212](#connect-trading-212) |
 | `RAHVO_PUBLIC_URL` | The address people open Rahvo at. Only needed when the reverse proxy doesn't pass on `Host` and `X-Forwarded-Proto` |
 | `RUST_LOG` | Default `info` |
 
@@ -125,7 +125,7 @@ The private key and the master key are only read from files, kept in memory, and
 never stored in the database, logged or sent to the app.
 
 **The master key** encrypts the key in the database that encrypts what opens your
-bank connections. Keep a copy of both files away from the server and away from
+bank connections and your Trading 212 keys. Keep a copy of both files away from the server and away from
 the backups of the database.
 
 ```sh
@@ -146,8 +146,32 @@ docker compose run --rm api forget-data-key
 docker compose up -d
 ```
 
-After `forget-data-key` every bank has to be connected again. No account or
-transaction is lost.
+After `forget-data-key` every bank has to be connected again, and every
+Trading 212 account needs its key again. No account or transaction is lost.
+
+### Connect Trading 212
+
+A Trading 212 account (Invest or Stocks ISA) connects with an API key that you
+make in the Trading 212 app and paste into Rahvo, under **Accounts**. Rahvo only
+reads: leave the permission to execute orders off. The key is encrypted in the
+database and never shown again.
+
+The server needs only the [master key](#connect-banks) for this, not Enable
+Banking. If you don't connect banks:
+
+1. Next to `compose.yml`, make the master key:
+
+   ```sh
+   mkdir -p secrets && chmod 700 secrets
+   openssl rand -base64 32 > secrets/master.key
+   chmod 644 secrets/master.key
+   ```
+
+2. In `.env`, set `COMPOSE_FILE=compose.yml:compose.trading212.yml`.
+3. `docker compose up -d`.
+
+With `compose.banks.yml` the server has the master key already: there is nothing
+to add.
 
 ### Back up
 
@@ -212,7 +236,8 @@ the API and the app, filled with the invented data of
 and keeps nothing: never put real data in it. CI smoke-tests it on every pull
 request and publishes it as `preview-pr-<number>` (and `preview` from `main`),
 for the per-PR previews. A pretend provider, "Example ID", is there to try
-signing in with one.
+signing in with one, and a pretend Trading 212 with the invented keys of
+[`preview_trading212.rs`](crates/api/examples/preview_trading212.rs).
 
 ```sh
 docker build --target preview -t rahvo:preview .
@@ -224,7 +249,11 @@ docker run --rm -p 127.0.0.1:8080:8080 rahvo:preview
 
 | Method | Path | Answer |
 |---|---|---|
-| `GET` | `/api/open-banking` | Signed in. `200 {"configured": false}`: whether this server can connect banks |
+| `GET` | `/api/open-banking` | Signed in. `200 {"configured": false, "trading212": false, …}`: whether this server can connect banks, and Trading 212 |
+| `POST` | `/api/trading212/connections` | Signed in. Checks a Trading 212 key and connects its account: `201` with the connection |
+| `PUT` | `/api/trading212/connections/<id>/key` | Replaces the key with another one of the same account |
+| `DELETE` | `/api/trading212/connections/<id>` | Erases the key; the account and what it brought stay |
+| `POST` | `/api/trading212/values` | Reads what the investments are worth, at most once a minute |
 | `GET` | `/api/oauth/<provider>/start`, `…/callback` | `303`: pages the browser opens to sign in with a provider |
 | `GET` | `/health` | `200 {"status":"ok"}` when the database is reachable, else `503` |
 

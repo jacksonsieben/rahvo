@@ -125,7 +125,12 @@ pub(crate) async fn load(
          LEFT JOIN transfer_sides s
              ON s.transaction_id = t.id AND s.user_id = t.user_id AND s.review IS NULL
          LEFT JOIN accounts x ON x.id = s.to_account_id AND x.user_id = s.user_id
+         -- What moves inside a Trading 212 account is not the month's: a deposit
+         -- counts where it left. Its dividends come with the month's part of the
+         -- investments (spec 08).
+         LEFT JOIN connections k ON k.id = a.connection_id AND k.user_id = a.user_id
          WHERE t.user_id = $1 AND t.voided_at IS NULL AND a.tracked AND t.booked_on <= $2
+           AND k.provider IS DISTINCT FROM 'trading212'
          ORDER BY t.booked_on, t.id",
     )
     .bind(user_id)

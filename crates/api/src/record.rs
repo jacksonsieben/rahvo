@@ -68,6 +68,10 @@ struct AccountRow {
     pending: i64,
     history_start: Option<NaiveDate>,
     balance_off_minor: Option<i64>,
+    read_at: Option<DateTime<Utc>>,
+    cash_minor: Option<i64>,
+    invested_minor: Option<i64>,
+    holdings: Option<i64>,
 }
 
 async fn accounts(
@@ -90,25 +94,44 @@ pub(crate) async fn list_accounts(
         "SELECT a.id, a.name, a.kind, a.currency, a.by_hand, a.connection_id, a.tracked, a.iban,
                 (b.amount_minor + COALESCE(
                     sum(t.amount_minor) FILTER (
-                        WHERE t.booked_on > b.reference_date
+                        -- What an investment account is worth is not a sum.
+                        WHERE b.balance_type IS DISTINCT FROM 'total' AND (
+                              t.booked_on > b.reference_date
                            OR (t.booked_on = b.reference_date AND t.source = 'manual'
-                               AND t.created_at > b.created_at)), 0))::bigint AS balance_minor,
+                               AND t.created_at > b.created_at))), 0))::bigint AS balance_minor,
                 count(t.id) AS transactions, max(t.booked_on) AS last_booked_on,
                 (SELECT count(*) FROM pending_transactions p
                  WHERE p.user_id = a.user_id AND p.account_id = a.id) AS pending,
                 a.history_start,
                 (SELECT r.balance_off_minor FROM sync_runs r
                  WHERE r.user_id = a.user_id AND r.account_id = a.id AND r.error IS NULL
-                 ORDER BY r.finished_at DESC LIMIT 1) AS balance_off_minor
+                   AND r.job = 'history'
+                 ORDER BY r.finished_at DESC LIMIT 1) AS balance_off_minor,
+                v.read_at, v.cash_minor, v.invested_minor, v.holdings
          FROM accounts a
          LEFT JOIN LATERAL (
-             SELECT s.amount_minor, s.reference_date, s.created_at FROM balance_snapshots s
+             SELECT s.amount_minor, s.reference_date, s.created_at, s.balance_type
+             FROM balance_snapshots s
              WHERE s.account_id = a.id AND s.user_id = a.user_id AND s.anchor
              ORDER BY s.reference_date DESC, s.created_at DESC LIMIT 1) b ON true
+         -- The parts of a total, read at the same moment.
+         LEFT JOIN LATERAL (
+             SELECT b.created_at AS read_at,
+                    max(s.amount_minor) FILTER (WHERE s.balance_type = 'cash') AS cash_minor,
+                    max(s.amount_minor) FILTER (WHERE s.balance_type = 'investments')
+                        AS invested_minor,
+                    (SELECT count(*) FROM position_snapshots p
+                     WHERE p.user_id = a.user_id AND p.account_id = a.id
+                       AND p.fetched_at = b.created_at) AS holdings
+             FROM balance_snapshots s
+             WHERE s.user_id = a.user_id AND s.account_id = a.id AND s.created_at = b.created_at
+               AND b.balance_type = 'total'
+             HAVING count(*) > 0) v ON true
          LEFT JOIN transactions t
              ON t.account_id = a.id AND t.user_id = a.user_id AND t.voided_at IS NULL
          WHERE a.user_id = $1 AND ($2::uuid IS NULL OR a.id = $2)
-         GROUP BY a.id, b.amount_minor, b.reference_date, b.created_at
+         GROUP BY a.id, b.amount_minor, b.reference_date, b.created_at, b.balance_type,
+                  v.read_at, v.cash_minor, v.invested_minor, v.holdings
          ORDER BY a.created_at, a.id",
     )
     .bind(user_id)
@@ -135,6 +158,17 @@ pub(crate) async fn list_accounts(
                 pending: u32::try_from(row.pending).unwrap_or(u32::MAX),
                 history_start: row.history_start,
                 balance_off_minor: row.balance_off_minor.filter(|off| *off != 0),
+                investment: match (row.read_at, row.cash_minor, row.invested_minor) {
+                    (Some(read_at), Some(cash_minor), Some(invested_minor)) => {
+                        Some(api::InvestmentValue {
+                            read_at,
+                            cash_minor,
+                            invested_minor,
+                            holdings: u32::try_from(row.holdings.unwrap_or(0)).unwrap_or(u32::MAX),
+                        })
+                    }
+                    _ => None,
+                },
             })
         })
         .collect()
