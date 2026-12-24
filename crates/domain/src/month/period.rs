@@ -151,7 +151,7 @@ impl Ledger {
     }
 
     /// The days the main income opened a period on, oldest first.
-    fn arrival_dates(&self) -> Vec<NaiveDate> {
+    pub(super) fn arrival_dates(&self) -> Vec<NaiveDate> {
         let Some(source) = &self.main_income else {
             return Vec::new();
         };

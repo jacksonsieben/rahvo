@@ -124,6 +124,10 @@ fn it_adds_up_to_the_lines_of_the_month() {
                 actual(PlanItemType::Saving) + month.cascade.other_saving_minor
                     - month.cascade.taken_from_savings_minor
             );
+            // The trend and the year say the same.
+            let lines = analysis.lines_of(index);
+            assert_eq!(lines.spent_minor, spending.spent_minor);
+            assert_eq!(lines.kept_minor, spending.kept_minor);
             let by_category: i64 = spending.categories.iter().map(|c| c.spent_minor).sum();
             assert_eq!(by_category, spending.spent_minor);
         }
@@ -283,4 +287,64 @@ fn names_add_up_whatever_their_case() {
         ]),
         [named("Corner Market", 1_100), named("Blue Cafe", 900)]
     );
+}
+
+#[test]
+fn several_periods_add_up_and_have_no_usual() {
+    let ledger = eating_out(&SIX, 18_000);
+    let analysis = all(&ledger);
+    let last = analysis.periods.len() - 1;
+    let added = analysis.added_up(last - 2..=last);
+    assert_eq!(added.spent_minor, 51_000 + 46_000 + 18_000);
+    let one_by_one: Lines = (last - 2..=last).map(|at| analysis.lines_of(at)).sum();
+    assert_eq!(added.lines(), one_by_one);
+    assert_eq!((added.usual_minor, added.usual_needs), (None, 0));
+    let eating = of(&added, Some(EATING_OUT));
+    assert_eq!(eating.usual_minor, None);
+    assert!(!eating.above_usual && !eating.below_usual);
+    assert_eq!(eating.transactions.len(), 7);
+    assert_eq!(eating.recent_minor.len(), 6);
+}
+
+#[test]
+fn a_category_is_below_its_usual_by_more_than_a_little() {
+    let below = |so_far| {
+        let spending = last(&eating_out(&SIX, so_far));
+        of(&spending, Some(EATING_OUT)).below_usual
+    };
+    // Usually 87.50.
+    assert!(below(7_750));
+    assert!(!below(7_751));
+    assert!(!below(0));
+    // "No category" is something to fill in, not a habit.
+    let mut ledger = eating_out(&SIX, 18_000);
+    for tx in &mut ledger.txs {
+        tx.category = None;
+    }
+    ledger.txs.last_mut().unwrap().amount_minor = -100;
+    assert!(!of(&last(&ledger), None).below_usual);
+}
+
+#[test]
+fn the_trend_is_the_last_twelve_periods() {
+    let ledger = eating_out(&SIX, 18_000);
+    let analysis = all(&ledger);
+    let trend = analysis.trend();
+    let spent: Vec<i64> = trend.iter().map(|one| one.lines.spent_minor).collect();
+    assert_eq!(
+        spent,
+        [47_000, 48_500, 49_000, 49_500, 51_000, 46_000, 18_000]
+    );
+    assert_eq!(
+        trend[6].categories,
+        [(Some(EATING_OUT), 18_000, true), (None, 0, false)]
+    );
+    // Of whole periods, though the open one is on day 12.
+    assert_eq!(analysis.usual_whole(), Some(48_750));
+    assert_eq!(all(&eating_out(&[1, 2], 3)).usual_whole(), None);
+
+    let mut long = Ledger::new(d("2026-12-12"));
+    long.txs = vec![expense("2025-06-01", 100), expense("2026-12-01", 200)];
+    assert_eq!(all(&long).trend().len(), TREND);
+    assert_eq!(all(&long).trend()[0].index, 7);
 }
