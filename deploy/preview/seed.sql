@@ -435,13 +435,18 @@ BEGIN
     SELECT who, t.account, 'EUR', 'import', 'preview-invest-' || row_number() OVER (),
            current_date - t.ago, t.amount, t.text, t.text, now() - interval '1 day'
     FROM (
-        SELECT main, 21 + n * 30, 245000, 'Northwind Ltd' FROM generate_series(0, 2) AS n
+        SELECT main, l.ago + n * 30, l.amount, l.text
+        FROM generate_series(0, 12) AS n, (VALUES
+            (21, 245000, 'Northwind Ltd'),
+            (17, -85000, 'Example Homes'),
+            (12, -60000, 'Corner Market'),
+            (6, -85000, 'Example Shop')
+        ) AS l (ago, amount, text)
+        UNION ALL SELECT main, 361, 400000, 'Example Savings'
         UNION ALL SELECT main, 360, -400000, 'Trading 212 ISA'
         UNION ALL SELECT main, 11 + n * 30, -15000, 'Trading 212 ISA'
                   FROM generate_series(0, 10) AS n
         UNION ALL VALUES
-            (main, 17, -85000, 'Example Homes'),
-            (main, 12, -5430, 'Corner Market'),
             (main, 9, -8000, 'Trading 212 old'),
             (main, 8, -10000, 'Trading 212 card'),
             (main, 4, 23000, 'From Trading 212'),
@@ -516,7 +521,7 @@ BEGIN
         (user_id, account_id, source, balance_type, amount_minor, currency, reference_date,
          created_at)
     SELECT who, isa, 'import', 'total',
-           400000 + (359 - ago) / 30 * 15000 + (359 - ago) * 140
+           400000 + (359 - ago) / 30 * 15000 + (359 - ago) * 185
                + (6000 * sin(ago / 23.0))::bigint,
            'EUR', current_date - ago, date_trunc('day', now()) - ago * interval '1 day'
     FROM generate_series(8, 358, 7) AS ago
@@ -541,10 +546,10 @@ BEGIN
     SELECT who, isa, 'import', b.kind, b.amount, 'EUR', b.at::date, b.at, b.off,
            CASE WHEN b.off IS NOT NULL THEN read_at END
     FROM (VALUES
-        ('cash', matched_at, 142210::bigint, 0::bigint),
-        ('cash', read_at, 144418, -310),
+        ('cash', matched_at, 49951::bigint, 0::bigint),
+        ('cash', read_at, 52159, -310),
         ('investments', read_at, 551235, NULL),
-        ('total', read_at, 695653, NULL)
+        ('total', read_at, 603394, NULL)
     ) AS b (kind, at, amount, off);
     INSERT INTO balance_snapshots
         (user_id, account_id, source, balance_type, amount_minor, currency, reference_date,
