@@ -48,7 +48,10 @@
 
   const spending = $derived(data.view?.spending ?? null);
   const currency = $derived(data.view?.currency ?? 'EUR');
-  const accounts = $derived(desk.accounts.filter(({ tracked }) => tracked));
+  /** Those that count here: what moves inside an investment account never does. */
+  const accounts = $derived(
+    desk.accounts.filter(({ tracked, investment }) => tracked && investment === null),
+  );
 
   // svelte-ignore state_referenced_locally
   let opened = $state.raw<Opened | null>(start);

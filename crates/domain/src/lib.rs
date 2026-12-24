@@ -11,6 +11,7 @@ pub mod bank;
 pub mod category;
 pub mod flow;
 pub mod history;
+pub mod investment;
 pub mod month;
 pub mod oauth;
 pub mod record;

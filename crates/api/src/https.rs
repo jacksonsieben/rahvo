@@ -1,5 +1,6 @@
-//! The few HTTPS calls Rahvo makes itself: JSON from a sign-in provider or from
-//! Enable Banking ([`crate::enable_banking`]).
+//! The few HTTPS calls Rahvo makes itself: JSON from a sign-in provider, from
+//! Enable Banking ([`crate::enable_banking`]) or from Trading 212
+//! ([`crate::trading212`]).
 //!
 //! One connection per call, no redirects, a time limit and a size limit.
 //! Certificates are checked against Mozilla's list of authorities. Plain HTTP
@@ -105,9 +106,16 @@ impl fmt::Display for CallError {
     }
 }
 
+/// What the other side answered.
+pub struct Answer {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Bytes,
+}
+
 impl Client {
-    /// Makes one call and answers its status and body, whatever the status is.
-    pub async fn call(&self, call: Call<'_>) -> Result<(StatusCode, Bytes), CallError> {
+    /// Makes one call and gives its answer, whatever the status is.
+    pub async fn call(&self, call: Call<'_>) -> Result<Answer, CallError> {
         let target = Target::parse(call.url)
             .map_err(|_| CallError::Invalid("not an address Rahvo calls".to_owned()))?;
         let mut request = Request::builder()
@@ -173,7 +181,7 @@ impl Client {
                 header::HeaderValue::from_static("application/x-www-form-urlencoded"),
             );
         }
-        let (status, body) = self
+        let Answer { status, body, .. } = self
             .call(Call {
                 method,
                 url,
@@ -200,7 +208,7 @@ impl Client {
         target: &Target,
         request: Request<Full<Bytes>>,
         max_body: usize,
-    ) -> Result<(StatusCode, Bytes), Error> {
+    ) -> Result<Answer, Error> {
         let stream = TcpStream::connect((target.host.as_str(), target.port))
             .await
             .map_err(|error| format!("cannot connect: {error}"))?;
@@ -219,11 +227,7 @@ impl Client {
 }
 
 /// Sends one request over an open connection and reads the whole answer.
-async fn over<S>(
-    stream: S,
-    request: Request<Full<Bytes>>,
-    max_body: usize,
-) -> Result<(StatusCode, Bytes), Error>
+async fn over<S>(stream: S, request: Request<Full<Bytes>>, max_body: usize) -> Result<Answer, Error>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -240,13 +244,17 @@ where
         .send_request(request)
         .await
         .map_err(|error| error.to_string())?;
-    let status = response.status();
-    let body = Limited::new(response.into_body(), max_body)
+    let (head, body) = response.into_parts();
+    let body = Limited::new(body, max_body)
         .collect()
         .await
         .map_err(|error| error.to_string())?
         .to_bytes();
-    Ok((status, body))
+    Ok(Answer {
+        status: head.status,
+        headers: head.headers,
+        body,
+    })
 }
 
 /// Where a URL leads.

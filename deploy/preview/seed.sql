@@ -7,7 +7,8 @@
 -- `crates/api/tests/month.rs` loads this file and checks every state.
 --
 -- It grows with the schema: each feature that adds tables adds its fake rows
--- here. Enable Banking is pretend too (`crates/api/examples/preview_bank.rs`).
+-- here. Enable Banking and Trading 212 are pretend too
+-- (`crates/api/examples/preview_bank.rs` and `preview_trading212.rs`).
 
 -- The preview user. A fixed id, so links and tests can name it.
 INSERT INTO users (id, created_at)

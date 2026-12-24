@@ -34,6 +34,7 @@ function account(id: string, name: string): Account {
     pending: 0,
     history_start: null,
     balance_off_minor: null,
+    investment: null,
   };
 }
 
@@ -120,6 +121,8 @@ async function show(change: Partial<State> = {}, path: '/review' | '/transaction
     const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
     const view = { today: TODAY, currency: 'EUR', month: december() };
     if (pathname === '/api/month/preview') return Response.json({ before: view, after: view });
+    // What every opening of the app asks: no write of the person.
+    if (pathname === '/api/trading212/values') return Response.json({ refreshed: 0 });
     if (method === 'GET') {
       const deleted = searchParams.get('deleted') === 'true';
       const answers: Record<string, unknown> = {

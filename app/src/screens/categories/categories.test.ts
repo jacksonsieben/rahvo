@@ -41,6 +41,7 @@ const CASH: Account = {
   pending: 0,
   history_start: null,
   balance_off_minor: null,
+  investment: null,
 };
 
 const category = (id: string, name: string, rest: Partial<Category> = {}): Category => ({
@@ -148,6 +149,8 @@ function server(change: Partial<State> = {}) {
     const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
     const view = { today: TODAY, currency: 'EUR', month };
     const [, , place, id, action] = pathname.split('/');
+    // What every opening of the app asks: no write of the person.
+    if (pathname === '/api/trading212/values') return Response.json({ refreshed: 0 });
     if (place === 'month' && id === 'preview') return Response.json({ before: view, after: view });
     if (method === 'GET') {
       if (place === 'me') return Response.json(ALEX);

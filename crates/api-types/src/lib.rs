@@ -51,6 +51,8 @@ pub struct OpenBankingStatus {
     pub configured: bool,
     /// The country whose banks the app lists first (`PT`).
     pub country: String,
+    /// The server has a master key, which is all a Trading 212 account needs.
+    pub trading212: bool,
 }
 
 /// Body of `GET /api/setup`: whether this server still needs its first account,

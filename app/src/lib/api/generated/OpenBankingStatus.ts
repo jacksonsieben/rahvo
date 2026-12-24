@@ -12,4 +12,8 @@ configured: boolean,
 /**
  * The country whose banks the app lists first (`PT`).
  */
-country: string, };
+country: string, 
+/**
+ * The server has a master key, which is all a Trading 212 account needs.
+ */
+trading212: boolean, };

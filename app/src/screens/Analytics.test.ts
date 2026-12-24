@@ -33,6 +33,7 @@ function account(id: string, name: string, by_hand: boolean, tracked = true): Ac
     pending: 0,
     history_start: null,
     balance_off_minor: null,
+    investment: null,
   };
 }
 

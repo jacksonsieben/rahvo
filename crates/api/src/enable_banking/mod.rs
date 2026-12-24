@@ -376,7 +376,7 @@ impl EnableBanking {
             }
         }
         let url = format!("{}{path}", self.base);
-        let (status, body) = self
+        let https::Answer { status, body, .. } = self
             .https
             .call(https::Call {
                 method,
