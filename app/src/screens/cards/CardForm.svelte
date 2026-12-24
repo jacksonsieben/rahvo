@@ -152,7 +152,7 @@
   {#if old}
     <fieldset class="en-set">
       <legend class="field__label">{t('cards.weights')}</legend>
-      <div class="cd-two">
+      <div class="cd-two cd-weights">
         {@render weight('entry-weight-payer', t('cards.weight_payer'), 'payerSignal')}
         {@render weight('entry-weight-total', t('cards.weight_total'), 'totalSignal')}
       </div>

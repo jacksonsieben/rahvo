@@ -184,3 +184,9 @@
   padding-top: 4px;
   border-top: 1px solid var(--line);
 }
+
+/* A label in two lines keeps both fields on one line. */
+.cd-weights .field__label {
+  min-height: 2lh;
+  align-content: end;
+}
