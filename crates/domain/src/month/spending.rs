@@ -1,11 +1,14 @@
 //! Where a period's money went (spec 06, "Where the money goes"): what came in,
 //! what was spent by category, what was kept, and what is usual.
 //!
+//! Several periods add up, and each is compared with the ones before it.
+//!
 //! It counts the same transactions as the cascade, on the same side: a test
 //! holds the two together.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 
 use chrono::{Days, NaiveDate};
 use uuid::Uuid;
@@ -21,7 +24,12 @@ use crate::flow::Flow;
 /// How many counterparties of a category are named; the rest are "others".
 pub const TOP_COUNTERPARTIES: usize = 5;
 
-/// One period. Amounts are in minor units, and spending is positive.
+/// How many periods the trend goes back, with the open one.
+pub const TREND: usize = 12;
+/// Less than this below its usual, in minor units, is not worth a line.
+pub const BELOW_MIN_MINOR: i64 = 1_000;
+
+/// One period, or several added up. Amounts are in minor units, and spending is positive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spending {
     pub main_income_minor: i64,
@@ -30,7 +38,8 @@ pub struct Spending {
     pub spent_minor: i64,
     pub kept_minor: i64,
     /// The usual spending: by this day of the period while it is open, of a
-    /// whole period once closed. `None` until enough periods have closed.
+    /// whole period once closed. `None` until enough periods have closed, and
+    /// for several periods: a sum has no usual.
     pub usual_minor: Option<i64>,
     /// How many more periods have to close for there to be a usual.
     pub usual_needs: usize,
@@ -46,13 +55,21 @@ impl Spending {
         self.main_income_minor + self.other_income_minor
     }
 
+    pub fn lines(&self) -> Lines {
+        Lines {
+            came_in_minor: self.came_in_minor(),
+            spent_minor: self.spent_minor,
+            kept_minor: self.kept_minor,
+        }
+    }
+
     /// What the period added to the accounts, or took from them.
     pub fn left_minor(&self) -> i64 {
-        self.came_in_minor() - self.spent_minor - self.kept_minor
+        self.lines().left_minor()
     }
 }
 
-/// A top-level category in one period, with its children.
+/// A top-level category, with its children.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CategorySpending {
     /// `None` is "no category".
@@ -61,6 +78,8 @@ pub struct CategorySpending {
     pub usual_minor: Option<i64>,
     /// Clearly above its usual, by the thresholds of the month's signal.
     pub above_usual: bool,
+    /// Below its usual by enough to say so.
+    pub below_usual: bool,
     /// Its parts, largest first; its own id is what is in none of its children.
     /// Empty when nothing is in a child.
     pub parts: Vec<(CategoryId, i64)>,
@@ -68,6 +87,49 @@ pub struct CategorySpending {
     pub recent_minor: Vec<i64>,
     /// Oldest first.
     pub transactions: Vec<Uuid>,
+}
+
+/// One period of the trend.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrendPeriod {
+    /// Its index in [`Analysis::periods`].
+    pub index: usize,
+    pub lines: Lines,
+    /// What each top-level category amounts to, and whether it is clearly above
+    /// what was usual for it then.
+    pub categories: Vec<(Option<CategoryId>, i64, bool)>,
+}
+
+/// The four lines of a period, or of several added up.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Lines {
+    pub came_in_minor: i64,
+    pub spent_minor: i64,
+    pub kept_minor: i64,
+}
+
+impl Lines {
+    pub fn left_minor(&self) -> i64 {
+        self.came_in_minor - self.spent_minor - self.kept_minor
+    }
+}
+
+impl std::ops::Add for Lines {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self {
+            came_in_minor: self.came_in_minor + other.came_in_minor,
+            spent_minor: self.spent_minor + other.spent_minor,
+            kept_minor: self.kept_minor + other.kept_minor,
+        }
+    }
+}
+
+impl std::iter::Sum for Lines {
+    fn sum<I: Iterator<Item = Self>>(all: I) -> Self {
+        all.fold(Self::default(), std::ops::Add::add)
+    }
 }
 
 /// What each top-level category amounts to.
@@ -84,7 +146,7 @@ enum Line {
 /// The periods of a ledger, and the transactions to look at in them: all of
 /// them, or those of the accounts the user chose.
 pub struct Analysis<'a> {
-    ledger: &'a Ledger,
+    pub(super) ledger: &'a Ledger,
     /// Oldest first, as in [`Ledger::periods`].
     pub periods: Vec<Period>,
     txs: Vec<&'a Tx>,
@@ -114,13 +176,65 @@ impl<'a> Analysis<'a> {
     }
 
     /// The indices of the last periods up to `index`, oldest first.
-    pub fn recent(&self, index: usize) -> std::ops::RangeInclusive<usize> {
+    pub fn recent(&self, index: usize) -> RangeInclusive<usize> {
         (index + 1).saturating_sub(RECENT)..=index
     }
 
     /// Where the money of the period at `index` went.
     pub fn spending(&self, index: usize) -> Spending {
-        let period = &self.periods[index];
+        self.work_out(index..=index, &self.usual_periods(index))
+    }
+
+    /// Where the money of several periods went, added up. A sum has no usual.
+    pub fn added_up(&self, range: RangeInclusive<usize>) -> Spending {
+        Spending {
+            usual_needs: 0,
+            ..self.work_out(range, &[])
+        }
+    }
+
+    /// The last periods, oldest first; the last one is the open one.
+    pub fn trend(&self) -> Vec<TrendPeriod> {
+        (self.periods.len().saturating_sub(TREND)..self.periods.len())
+            .map(|index| {
+                let spending = self.spending(index);
+                TrendPeriod {
+                    index,
+                    lines: spending.lines(),
+                    categories: spending
+                        .categories
+                        .iter()
+                        .map(|one| (one.category, one.spent_minor, one.above_usual))
+                        .collect(),
+                }
+            })
+            .collect()
+    }
+
+    /// What is usually spent in a whole period, as of the open one.
+    pub fn usual_whole(&self) -> Option<i64> {
+        let spent: Vec<i64> = self
+            .baseline(self.periods.len().checked_sub(1)?)
+            .map(|period| self.by_category(period, period.end).values().sum())
+            .collect();
+        usual_of(&spent)
+    }
+
+    /// The four lines of the period at `index`.
+    pub fn lines_of(&self, index: usize) -> Lines {
+        let mut lines = Lines::default();
+        for (tx, line) in self.lines(&self.periods[index], self.ledger.today) {
+            match line {
+                Line::CameIn => lines.came_in_minor += tx.amount_minor,
+                Line::Spent => lines.spent_minor -= tx.amount_minor,
+                Line::Kept => lines.kept_minor -= tx.amount_minor,
+            }
+        }
+        lines
+    }
+
+    fn work_out(&self, range: RangeInclusive<usize>, usual: &[ByCategory]) -> Spending {
+        let last = *range.end();
         let arrivals: Vec<Uuid> = match &self.ledger.main_income {
             Some(source) => source.arrivals(&self.ledger.txs),
             None => Vec::new(),
@@ -144,7 +258,10 @@ impl<'a> Analysis<'a> {
         let mut found: HashMap<Option<CategoryId>, CategorySpending> =
             HashMap::from([(None, empty(None))]);
         let mut parts: HashMap<CategoryId, i64> = HashMap::new();
-        for (tx, line) in self.lines(period, self.ledger.today) {
+        let counted = self.periods[range]
+            .iter()
+            .flat_map(|period| self.lines(period, self.ledger.today));
+        for (tx, line) in counted {
             match line {
                 Line::CameIn => {
                     if arrivals.contains(&tx.id) {
@@ -173,16 +290,12 @@ impl<'a> Analysis<'a> {
         }
 
         let recent: Vec<_> = self
-            .recent(index)
+            .recent(last)
             .map(|at| self.by_category(&self.periods[at], self.ledger.today))
             .collect();
-        let usual = self.usual_periods(index);
         spending.usual_needs = USUAL_NEEDS.saturating_sub(usual.len());
-        let known = spending.usual_needs == 0;
-        let median_of = |of: &dyn Fn(&ByCategory) -> i64| {
-            let values: Vec<i64> = usual.iter().map(of).collect();
-            known.then(|| median(&values)).flatten()
-        };
+        let median_of =
+            |of: &dyn Fn(&ByCategory) -> i64| usual_of(&usual.iter().map(of).collect::<Vec<i64>>());
         spending.usual_minor = median_of(&|period| period.values().sum());
 
         // In the order the categories are kept, which settles a tie.
@@ -196,6 +309,11 @@ impl<'a> Analysis<'a> {
             category.above_usual = category
                 .usual_minor
                 .is_some_and(|usual| clearly_above(category.spent_minor, usual));
+            category.below_usual = category.usual_minor.is_some_and(|usual| {
+                id.is_some()
+                    && category.spent_minor > 0
+                    && usual - category.spent_minor >= BELOW_MIN_MINOR
+            });
             category.recent_minor = recent.iter().map(amount).collect();
             category.parts = parts
                 .iter()
@@ -222,11 +340,7 @@ impl<'a> Analysis<'a> {
         let period = &self.periods[index];
         let into = (!period.is_closed())
             .then(|| u64::try_from(period.day_number(self.ledger.today) - 1).unwrap_or(0));
-        self.periods[..index]
-            .iter()
-            .rev()
-            .filter(|before| before.is_closed() && !self.is_partial(before))
-            .take(RECENT)
+        self.baseline(index)
             .map(|before| {
                 let until = match into {
                     Some(days) => before.start + Days::new(days),
@@ -235,6 +349,16 @@ impl<'a> Analysis<'a> {
                 self.by_category(before, until)
             })
             .collect()
+    }
+
+    /// The closed periods before the one at `index` that say what is usual: the
+    /// last six, without the partial one. Newest first.
+    pub(super) fn baseline(&self, index: usize) -> impl Iterator<Item = &Period> {
+        self.periods[..index]
+            .iter()
+            .rev()
+            .filter(|before| before.is_closed() && !self.is_partial(before))
+            .take(RECENT)
     }
 
     fn by_category(&self, period: &Period, until: NaiveDate) -> ByCategory {
@@ -279,12 +403,20 @@ impl<'a> Analysis<'a> {
     }
 }
 
+/// The median, once there are enough periods to call it usual.
+pub(super) fn usual_of(values: &[i64]) -> Option<i64> {
+    (values.len() >= USUAL_NEEDS)
+        .then(|| median(values))
+        .flatten()
+}
+
 fn empty(category: Option<CategoryId>) -> CategorySpending {
     CategorySpending {
         category,
         spent_minor: 0,
         usual_minor: None,
         above_usual: false,
+        below_usual: false,
         parts: Vec::new(),
         recent_minor: Vec::new(),
         transactions: Vec::new(),

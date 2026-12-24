@@ -8,6 +8,7 @@ pub mod carry;
 pub mod cascade;
 pub mod period;
 pub mod plan;
+pub mod projection;
 pub mod salary;
 pub mod signals;
 pub mod spending;
