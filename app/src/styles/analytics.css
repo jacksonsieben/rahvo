@@ -8,9 +8,6 @@
   display: grid;
   gap: var(--s-5);
 }
-.an-hint {
-  display: none;
-}
 @media (min-width: 1100px) {
   :root:has(.an) {
     --content-w: 1240px;
@@ -18,12 +15,6 @@
   .an-cols {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
-  }
-  /* Where the panels open: it says so while nothing else is there. */
-  .an-hint:only-child {
-    display: block;
-    padding: var(--s-5) var(--s-4);
-    border: 1px dashed var(--line);
   }
   /* On top of the page, which stays as it is and can still be used. */
   .an-sheet {
@@ -250,14 +241,206 @@
 .an-out > span {
   flex: 1;
 }
-.an-late {
+.an-note,
+.an-key {
+  margin: var(--s-3) 0 0;
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+}
+.an-key {
+  font: 500 11px/1.5 var(--font-mono);
+}
+.an-cmp {
   display: flex;
+  flex: none;
+  justify-content: center;
+  width: 24px;
+}
+.an-cols .card .lrow {
+  padding-left: 0;
+  padding-right: 0;
+}
+.an-over {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.an-land {
+  display: grid;
+  gap: var(--s-3);
+}
+.an-land .section-title {
+  margin-bottom: 0;
+}
+.an-year {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.an-year:hover {
+  border-color: var(--ink-3);
+}
+.an-year__row {
+  display: flex;
+  justify-content: space-between;
   gap: var(--s-3);
   font-size: var(--t-sm);
 }
-.an-late svg {
+.an-year__go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font: 500 12px/1 var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.an-year__go svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ------------------------------------------------------------- the trend
+ * Bars stand on the baseline, over their names: --name is what is under it. */
+.an-trend {
+  --name: 24px;
+  position: relative;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+.an-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 192px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: 500 10px/1 var(--font-mono);
+  cursor: pointer;
+}
+.an-col:hover {
+  background: var(--surface-2);
+}
+.an-col__val {
+  margin-bottom: 4px;
+  white-space: nowrap;
+}
+.an-col__bar {
   flex: none;
-  margin-top: 2px;
+  width: 50%;
+}
+.an-col__bar--still {
+  opacity: 0.28;
+}
+.an-col__bar--partial {
+  opacity: 0.45;
+}
+.an-col__name {
+  align-self: stretch;
+  height: var(--name);
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.an-col[aria-current='true'] .an-col__name {
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.an-usual {
+  position: absolute;
+  right: 0;
+  bottom: calc(var(--name) + var(--at));
+  left: 0;
+  border-top: 1px dashed var(--ink-2);
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------ the tables */
+.an-tab-wrap {
+  overflow-x: auto;
+}
+.an-tab,
+.an-ytab {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.an-tab :is(th, td),
+.an-ytab :is(th, td) {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+.an-tab th[scope='row'],
+.an-ytab th[scope='row'] {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+  font-weight: 500;
+  text-align: left;
+}
+.an-tab thead th,
+.an-ytab thead th {
+  color: var(--ink-2);
+  font: 500 11px/1.2 var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: bottom;
+}
+.an-ytab thead th {
+  white-space: normal;
+}
+.an-tab__so {
+  display: block;
+  color: var(--ink-3);
+  font-size: 9px;
+}
+.an-cell {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.an-ytab .an-cell {
+  min-height: 28px;
+  text-decoration: underline;
+  text-decoration-color: var(--ink-3);
+  text-underline-offset: 3px;
+}
+.an-cell:hover {
+  text-decoration: underline;
+}
+.an-tab td.is-hot {
+  background: color-mix(in srgb, var(--c-yellow) 18%, transparent);
+  font-weight: 700;
+}
+.an-tab td.is-hot::before {
+  content: '◗ ';
+}
+.an-tab td.is-open {
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 6px,
+    color-mix(in srgb, var(--line) 50%, transparent) 6px 7px
+  );
+}
+:is(.an-tab, .an-ytab) .is-total :is(th, td) {
+  border-bottom: 0;
+  font-weight: 700;
 }
 
 /* ------------------------------------------------------------- the panel */

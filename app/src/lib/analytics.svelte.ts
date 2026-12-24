@@ -6,29 +6,54 @@ import {
   ApiError,
   type Api,
   type CategorySpending,
+  type PeriodRef,
+  type Projection,
   type Spending,
   type SpendingView,
+  type TrendsView,
 } from './api/client';
-import { capital, monthName } from './dates';
+import { capital, monthName, shortMonth } from './dates';
 import { cell, TINT } from './dm';
 import { locale, t, tn } from './i18n/index.svelte';
-import { minorPerUnit } from './money';
-import { amount, ending, subtitle } from './month/text';
+import { minorPerUnit, money, wholeMoney } from './money';
+import { amount, ending, HIDDEN, subtitle } from './month/text';
 import { prefs } from './prefs.svelte';
 
 export type LineName = 'came_in' | 'spent' | 'kept' | 'left';
 
-/** What a panel is about: a category, one of the four lines, or the picker. */
+/**
+ * What a panel is about: a category, one of the four lines, how the projection
+ * is worked out, or the picker.
+ */
 export type Opened =
-  { what: 'category'; category: string | null } | { what: LineName | 'left_out' | 'picker' };
+  | { what: 'category'; category: string | null }
+  | { what: LineName | 'left_out' | 'method' | 'picker' };
+
+/** Several periods added up, up to the open one. */
+export type Range = 'last_3' | 'last_6' | 'year';
+
+/** What to look at: a range, or the period holding a day (null: the open one). */
+export type Choice = { range: Range } | { from: string | null };
+
+/** The periods of a range, newest first as they are offered. */
+export function inRange(range: Range, periods: PeriodRef[]): PeriodRef[] {
+  if (range !== 'year') return periods.slice(0, range === 'last_3' ? 3 : 6);
+  const year = periods[0]?.month.slice(0, 4);
+  return periods.filter(({ month }) => month.startsWith(`${year}-`));
+}
 
 /** The analytics on screen, and what was chosen to look at. */
 export class AnalyticsData {
   view = $state.raw<SpendingView | null>(null);
+  trends = $state.raw<TrendsView | null>(null);
+  /** Null too while only some accounts are looked at: the plan is of none. */
+  projection = $state.raw<Projection | null>(null);
   loading = $state(false);
   error = $state.raw<unknown>(null);
   /** A day of the period to show; null for the open one. */
   from = $state<string | null>(null);
+  /** Several periods instead of that one. */
+  range = $state<Range | null>(null);
   /** The accounts to look at; none for all of them. */
   accounts = $state.raw<string[]>([]);
   /** Only the newest answer counts. */
@@ -38,16 +63,27 @@ export class AnalyticsData {
     const asked = ++this.#asked;
     this.loading = true;
     try {
-      const view = await api.spending(today, locale(), this.from, this.accounts);
+      const { accounts } = this;
+      const offered = this.view?.spending?.periods ?? [];
+      const first = this.range && inRange(this.range, offered).at(-1)?.start;
+      if (!first) this.range = null;
+      const [view, trends, projected] = await Promise.all([
+        api.spending(today, locale(), first || this.from, accounts, first ? today : null),
+        api.trends(today, locale(), accounts),
+        accounts.length > 0 ? null : api.projection(today),
+      ]);
       if (asked !== this.#asked) return;
       this.view = view;
+      this.trends = trends;
+      this.projection = projected?.projection ?? null;
       this.error = null;
     } catch (error) {
       if (asked !== this.#asked) return;
-      const chosen = this.from !== null || this.accounts.length > 0;
+      const chosen = this.from !== null || this.range !== null || this.accounts.length > 0;
       if (chosen && error instanceof ApiError && error.status === 404) {
         // A chosen account or period is gone by now: show the open one, whole.
         this.from = null;
+        this.range = null;
         this.accounts = [];
         return this.load(api, today);
       }
@@ -61,9 +97,12 @@ export class AnalyticsData {
   clear(): void {
     this.#asked++;
     this.view = null;
+    this.trends = null;
+    this.projection = null;
     this.loading = false;
     this.error = null;
     this.from = null;
+    this.range = null;
     this.accounts = [];
   }
 }
@@ -74,8 +113,38 @@ export function isOpen({ period }: Pick<Spending, 'period'>): boolean {
   return period.ending !== 'closed';
 }
 
+/** Whether several periods are added up: a sum has no usual and no day. */
+export function isRange({ added }: Pick<Spending, 'added'>): boolean {
+  return added.length > 0;
+}
+
+/** "Jul – Dec" */
+export function span(periods: PeriodRef[]): string {
+  const names = [periods[0], periods.at(-1)].map((one) => (one ? shortMonthName(one) : ''));
+  return names[0] === names[1] ? (names[0] ?? '') : names.join(' – ');
+}
+
+function shortMonthName({ month }: { month: string }): string {
+  return capital(shortMonth(month));
+}
+
+/** "December", or "Jul – Dec" for several. */
+export function periodName(spending: Spending): string {
+  return isRange(spending) ? span(spending.added) : capital(monthName(spending.period.month));
+}
+
+/** The same, and that it isn't over: "December · so far". */
+export function periodSoFar(spending: Spending): string {
+  const month = periodName(spending);
+  return isOpen(spending) ? t('analytics.month_so_far', { month }) : month;
+}
+
 /** "December · 27 Nov – 26 Dec · day 22 of 30" */
 export function periodLine(spending: Spending): string {
+  if (isRange(spending)) {
+    const month = monthName(spending.period.month);
+    return tn('analytics.added_up', spending.added.length, { month });
+  }
   const line = `${capital(monthName(spending.period.month))} · ${subtitle(spending)}`;
   return spending.partial ? `${line} · ${t('analytics.partial')}` : line;
 }
@@ -175,4 +244,60 @@ export function recentBars(
       partial,
     };
   });
+}
+
+/** An amount in the space over a bar: "€1.9k", or "€840" under a thousand. */
+export function shortMoney(minor: number, currency: string): string {
+  if (prefs.hideAmounts) return '';
+  if (Math.abs(minor) < 1000 * minorPerUnit(currency)) return wholeMoney(minor, currency);
+  return `${money(minor / 1000, currency, { decimals: 1 })}k`;
+}
+
+/** An amount without its cents, for a table. */
+export function roundMoney(minor: number, currency: string): string {
+  return prefs.hideAmounts ? HIDDEN : wholeMoney(minor, currency);
+}
+
+export interface TrendBar extends Bar {
+  start: string;
+  /** How much taller it gets by its close, as projected. */
+  still: number;
+}
+
+/**
+ * What was spent in each of the last `count` periods, and where the usual goes.
+ * Heights are parts of the tallest: the open one's as projected, when it is.
+ */
+export function trendBars(
+  trends: TrendsView,
+  projection: Projection | null,
+  count: number,
+): { bars: TrendBar[]; usual: number | null } {
+  const { currency, usual_minor } = trends;
+  const atClose = projection?.close?.spent_minor ?? null;
+  const periods = trends.periods.slice(-count).map((period) => {
+    const spent = period.lines.spent_minor;
+    return { period, spent, close: period.open ? atClose : null };
+  });
+  const top = Math.max(1, usual_minor ?? 0, ...periods.map((one) => one.close ?? one.spent));
+  const part = (minor: number) => Math.max(0, minor) / top;
+  const bars = periods.map(({ period, spent, close }) => {
+    const words = [`${capital(monthName(period.month))}: ${amount(spent, currency)}`];
+    if (period.open) words[0] += ` ${t('analytics.so_far')}`;
+    if (close !== null) {
+      words.push(t('analytics.about_at_close', { amount: amount(close, currency) }));
+    }
+    if (period.partial) words.push(t('analytics.partial'));
+    const value = shortMoney(close ?? spent, currency);
+    return {
+      start: period.start,
+      label: shortMonthName(period).slice(0, 3).toLocaleUpperCase(locale()),
+      name: words.join(' · '),
+      value: close !== null && value ? `${value}?` : value,
+      height: part(spent),
+      still: close === null ? 0 : Math.max(0, part(close) - part(spent)),
+      partial: period.partial,
+    };
+  });
+  return { bars, usual: usual_minor === null ? null : part(usual_minor) };
 }

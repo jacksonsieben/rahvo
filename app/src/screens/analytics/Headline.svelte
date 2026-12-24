@@ -1,8 +1,15 @@
 <!-- What was spent, against its usual, and the four lines of the period. -->
 <script lang="ts">
-  import { dayFact, isOpen, spentText, type LineName } from '../../lib/analytics.svelte';
+  import {
+    dayFact,
+    isOpen,
+    isRange,
+    periodName,
+    periodSoFar,
+    spentText,
+    type LineName,
+  } from '../../lib/analytics.svelte';
   import type { Spending } from '../../lib/api/client';
-  import { capital, monthName } from '../../lib/dates';
   import { t, tn } from '../../lib/i18n/index.svelte';
   import { amount } from '../../lib/month/text';
   import DotFigure from '../../lib/ui/DotFigure.svelte';
@@ -14,11 +21,12 @@
   }: { spending: Spending; currency: string; onOpen: (line: LineName) => void } = $props();
 
   const open = $derived(isOpen(spending));
-  const over = $derived(
-    open
+  const over = $derived.by(() => {
+    if (isRange(spending)) return `${t('analytics.spent')} · ${periodSoFar(spending)}`;
+    return open
       ? t('analytics.spent_so_far')
-      : t('analytics.spent_in', { month: capital(monthName(spending.period.month)) }),
-  );
+      : t('analytics.spent_in', { month: periodName(spending) });
+  });
 
   interface Fact {
     before?: string;
@@ -36,7 +44,16 @@
       rest: open ? t('analytics.by_day', { day: period.day ?? 0 }) : t('analytics.a_period'),
     };
   });
-  const facts = $derived<Fact[]>(open ? [usual, dayFact(spending)] : [usual]);
+  const facts = $derived.by((): Fact[] => {
+    if (isRange(spending)) {
+      const count = spending.added.length;
+      return [
+        { lead: String(count), rest: tn('analytics.periods_added', count) },
+        { lead: '', rest: t('analytics.never_averages') },
+      ];
+    }
+    return open ? [usual, dayFact(spending)] : [usual];
+  });
 
   const lines = $derived<{ line: LineName; value: string; tone: string }[]>([
     {
@@ -59,7 +76,11 @@
   <div class="an-head__fig"><DotFigure minor={spending.spent_minor} {currency} height={40} /></div>
   <ul class="mo-hero__facts an-head__facts">
     {#each facts as fact (fact.rest)}
-      <li>{fact.before ?? ''} <b>{fact.lead}</b> {fact.rest}</li>
+      <li>
+        {fact.before ?? ''}
+        {#if fact.lead}<b>{fact.lead}</b>{/if}
+        {fact.rest}
+      </li>
     {/each}
   </ul>
   <div class="an-lines">
