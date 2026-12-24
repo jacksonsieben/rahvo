@@ -34,6 +34,8 @@ function account(id: string, name: string): Account {
     pending: 0,
     history_start: null,
     balance_off_minor: null,
+    shared: true,
+    gaps: [],
     investment: null,
   };
 }

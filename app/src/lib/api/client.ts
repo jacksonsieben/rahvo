@@ -1,4 +1,5 @@
 import type { Account } from './generated/Account';
+import type { AccountGap } from './generated/AccountGap';
 import type { AccountKind } from './generated/AccountKind';
 import type { AccountMerge } from './generated/AccountMerge';
 import type { AccountUpdate } from './generated/AccountUpdate';
@@ -48,6 +49,7 @@ import type { Health } from './generated/Health';
 import type { MainIncomeRequest } from './generated/MainIncomeRequest';
 import type { Me } from './generated/Me';
 import type { Month } from './generated/Month';
+import type { MonthGap } from './generated/MonthGap';
 import type { MonthItem } from './generated/MonthItem';
 import type { MonthTransaction } from './generated/MonthTransaction';
 import type { MonthView } from './generated/MonthView';
@@ -92,7 +94,16 @@ export type {
   SignInRequest,
   SignUpRequest,
 };
-export type { Carry, Cascade, ClosedPeriod, Month, MonthItem, MonthTransaction, MonthView };
+export type {
+  Carry,
+  Cascade,
+  ClosedPeriod,
+  Month,
+  MonthGap,
+  MonthItem,
+  MonthTransaction,
+  MonthView,
+};
 export type {
   Answered,
   NewRule,
@@ -117,6 +128,7 @@ export type {
 export type { Bank, Connection, ConnectionStatus, SyncRun, SyncTrigger };
 export type {
   Account,
+  AccountGap,
   AccountKind,
   AccountUpdate,
   Change,
@@ -526,6 +538,30 @@ export class Api {
 
   connections(): Promise<Connection[]> {
     return this.json('GET', '/api/connections');
+  }
+
+  /**
+   * Signs in again at the connection's bank. It comes back to
+   * `/accounts?renewed=<id>` (and `&new=<account ids>`), or to
+   * `/accounts?bank_error=<code>&renewing=<id>`.
+   */
+  renewConnection(id: string): Promise<ConnectionStarted> {
+    return this.json('POST', `/api/connections/${id}/renew`);
+  }
+
+  /** Puts the connection's warning off for a day. */
+  async snoozeConnection(id: string): Promise<void> {
+    await this.send('POST', `/api/connections/${id}/snooze`);
+  }
+
+  /** Ends the access at the bank; the accounts and their transactions stay. */
+  async removeConnection(id: string): Promise<void> {
+    await this.send('DELETE', `/api/connections/${id}`);
+  }
+
+  /** Of a removed connection: deletes all it imported, and what was said about it. */
+  async deleteConnectionData(id: string): Promise<void> {
+    await this.send('DELETE', `/api/connections/${id}/data`);
   }
 
   /**

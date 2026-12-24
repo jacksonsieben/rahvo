@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import type { Api, Bank } from '../../lib/api/client';
-  import { COUNTRIES, countryName, initials, matches } from '../../lib/banks';
+  import { COUNTRIES, countryName, initials, matches, openBank } from '../../lib/banks';
   import { errorText } from '../../lib/errors';
   import { locale, t } from '../../lib/i18n/index.svelte';
   import ErrorBanner from '../../lib/ui/ErrorBanner.svelte';
@@ -60,25 +60,13 @@
     opening = null;
   });
 
-  /**
-   * The bank's page goes in a new tab, opened at once so that the browser
-   * doesn't take it for a pop-up; without a tab, this one goes to the bank.
-   */
   async function choose(bank: Bank) {
     opening = bank.name;
     error = '';
-    const tab = window.open?.('about:blank', '_blank') ?? null;
-    if (tab) tab.opener = null;
     try {
-      const { url } = await api.connect({ bank: bank.name, country: bank.country });
-      if (tab) {
-        tab.location.href = url;
-        open = false;
-      } else {
-        location.assign(url);
-      }
+      await openBank(() => api.connect({ bank: bank.name, country: bank.country }));
+      open = false;
     } catch (e) {
-      tab?.close();
       error = errorText(e);
       opening = null;
     }

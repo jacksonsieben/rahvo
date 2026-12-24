@@ -3,6 +3,7 @@ import type { Cascade } from "./Cascade";
 import type { CategoryTotal } from "./CategoryTotal";
 import type { ClosedPeriod } from "./ClosedPeriod";
 import type { MainIncome } from "./MainIncome";
+import type { MonthGap } from "./MonthGap";
 import type { MonthItem } from "./MonthItem";
 import type { MonthTransaction } from "./MonthTransaction";
 import type { Period } from "./Period";
@@ -41,4 +42,8 @@ categories: Array<CategoryTotal>, signals: Signals, main_income: MainIncome | nu
 /**
  * Transactions of this period in another currency, left out of the figures.
  */
-other_currencies: number, };
+other_currencies: number, 
+/**
+ * Days of this period that the bank of an account never gave.
+ */
+gaps: Array<MonthGap>, };

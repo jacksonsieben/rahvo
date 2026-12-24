@@ -31,8 +31,8 @@ pub struct NewConnection {
     pub country: String,
 }
 
-/// Answer to `POST /api/connections`: where the user signs in at the bank.
-/// Valid for 15 minutes, once.
+/// Answer to `POST /api/connections` and `POST /api/connections/{id}/renew`:
+/// where the user signs in at the bank. Valid for 15 minutes, once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct ConnectionStarted {
@@ -94,8 +94,39 @@ pub struct Connection {
     /// When "Sync now" works again (at most every 15 minutes). Null: now.
     #[ts(type = "string | null")]
     pub sync_again_at: Option<DateTime<Utc>>,
+    /// Ask for a renewal now: the access ends within 14 days or ended, and the
+    /// user did not put it off (`POST /api/connections/{id}/snooze`).
+    pub warning: bool,
+    /// Since when nothing syncs, once the access is over. Null while it lasts.
+    #[ts(type = "string | null")]
+    pub stopped_at: Option<DateTime<Utc>>,
+    /// The user removed it: only its accounts and their data are left.
+    pub removed: bool,
     /// Only for Trading 212.
     pub trading212: Option<Trading212Details>,
+}
+
+/// Why days are missing from an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum GapReason {
+    /// The access had ended, and at the renewal the bank no longer gave them.
+    ConsentLapsed,
+    /// The access was there, but nothing was read for longer than the bank
+    /// goes back.
+    NotSynced,
+}
+
+/// Days the bank never gave, both included.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct AccountGap {
+    #[ts(type = "string")]
+    pub from: NaiveDate,
+    #[ts(type = "string")]
+    pub to: NaiveDate,
+    pub reason: GapReason,
 }
 
 /// Which Trading 212: the two have separate accounts and keys.

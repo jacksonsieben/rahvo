@@ -358,9 +358,10 @@ the text above leaves room. The queue and the rules are below, on their own.
 
 - **Where the money can't be seen.** A debit to an own account is *in transit*
   only when that account would show it: synced, tracked, and with a history that
-  reaches that day. Otherwise (kept by hand, untracked, or older than the bank's
-  history) it is a one-sided transfer to it, at 0.95. The same holds for money
-  in: a credit from an own account that can't show its debit.
+  reaches that day. Otherwise (kept by hand, untracked, no longer shared, of a
+  removed connection, or older than the bank's history) it is a one-sided
+  transfer to it, at 0.95. The same holds for money in: a credit from an own
+  account that can't show its debit.
 - **A rejection reaches the one-sided case.** After "not a transfer" on a pair,
   neither side becomes in transit to the other's account; they are expense and
   income, as example 7 says. A one-sided transfer is rejected by its transaction
