@@ -5,6 +5,7 @@
 //! tests ts-rs adds). CI fails if the committed files differ from that output.
 
 pub mod bank;
+pub mod investment;
 pub mod month;
 pub mod review;
 

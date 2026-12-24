@@ -398,6 +398,15 @@ pub(crate) async fn carry_over(
 /* ----------------------------------------------------- what it reads */
 
 #[derive(sqlx::FromRow)]
+struct AccountRow {
+    id: Uuid,
+    currency: String,
+    iban: Option<String>,
+    tracked: bool,
+    seen_from: Option<NaiveDate>,
+}
+
+#[derive(sqlx::FromRow)]
 struct TxRow {
     id: Uuid,
     account_id: Uuid,
@@ -428,9 +437,10 @@ pub(crate) async fn load(
         .bind(user_id)
         .fetch_one(&mut *db)
         .await?;
-    let accounts: Vec<(Uuid, String, Option<String>, Option<NaiveDate>)> = sqlx::query_as(
-        "SELECT id, currency, iban,
+    let accounts: Vec<AccountRow> = sqlx::query_as(
+        "SELECT id, currency, iban, tracked,
                 CASE WHEN tracked AND connection_id IS NOT NULL THEN history_start END
+                    AS seen_from
          FROM accounts WHERE user_id = $1 ORDER BY id",
     )
     .bind(user_id)
@@ -438,11 +448,12 @@ pub(crate) async fn load(
     .await?;
     let accounts: Vec<Account> = accounts
         .into_iter()
-        .map(|(id, currency, iban, seen_from)| Account {
-            id,
-            currency,
-            iban,
-            seen_from,
+        .map(|row| Account {
+            id: row.id,
+            currency: row.currency,
+            iban: row.iban,
+            seen_from: row.seen_from,
+            tracked: row.tracked,
         })
         .collect();
 
@@ -460,7 +471,6 @@ pub(crate) async fn load(
              ON l.transaction_id = t.id AND l.user_id = t.user_id AND l.source <> 'suggestion'
          LEFT JOIN plan_items i ON i.id = l.plan_item_id AND i.user_id = l.user_id
          WHERE t.user_id = $1 AND t.voided_at IS NULL
-           AND (a.tracked OR a.connection_id IS NULL)
            AND NOT EXISTS (SELECT 1 FROM transfer_sides s
                            WHERE s.user_id = $1 AND s.transaction_id = t.id
                              AND s.source = 'user')

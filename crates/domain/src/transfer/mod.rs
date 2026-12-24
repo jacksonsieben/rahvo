@@ -31,7 +31,7 @@ pub use score::Signals;
 
 /// Stored with each transfer found. Raise it with any change to what is found:
 /// everybody's transfers are then worked out again.
-pub const MATCHER_VERSION: i32 = 1;
+pub const MATCHER_VERSION: i32 = 2;
 
 /// Confidence is in percent. From this on, a pair that has no rival counts
 /// without asking.
@@ -64,6 +64,9 @@ pub struct Account {
     /// is synced and tracked. `None` for an account kept by hand, an untracked
     /// one, or one not synced yet: nothing is expected to show up there.
     pub seen_from: Option<NaiveDate>,
+    /// Whether it counts in the month. What moves on an untracked account can
+    /// still be the other side of a transfer; nothing is asked about it alone.
+    pub tracked: bool,
 }
 
 /// A booked transaction that may be one side of a transfer ([`takes_part`]).

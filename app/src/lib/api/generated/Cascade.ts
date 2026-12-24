@@ -8,7 +8,15 @@ export type Cascade = { income_minor: number,
 /**
  * Null in the first period: there is none before it.
  */
-carried_minor: number | null, fixed_minor: number, saving_minor: number, variable_minor: number, free_to_spend_minor: number, unplanned_minor: number, overrun_minor: number, 
+carried_minor: number | null, fixed_minor: number, 
+/**
+ * What was taken from savings is already off it: it may be negative.
+ */
+saving_minor: number, 
+/**
+ * Taken out of investments to spend, positive.
+ */
+taken_from_savings_minor: number, variable_minor: number, free_to_spend_minor: number, unplanned_minor: number, overrun_minor: number, 
 /**
  * Not booked yet at the bank, spending positive: an estimate, already
  * counted in `free_now_minor`. Zero once closed.

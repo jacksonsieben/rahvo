@@ -943,3 +943,312 @@ async fn without_a_master_key_it_is_off_and_everything_else_works(pool: PgPool) 
     let answer = post("/api/trading212/values", None).await;
     assert_eq!(answer.body, json!({ "refreshed": 0 }));
 }
+
+/* ------------------------------------------------ the account's screens */
+
+const DAY: &str = "%Y-%m-%d";
+
+fn withdrawal(id: &str, days: u64, amount: f64) -> Value {
+    json!({ "type": "WITHDRAW", "amount": amount, "currency": "EUR",
+            "dateTime": ago(days), "reference": id })
+}
+
+impl World {
+    async fn by_hand(&self, name: &str, kind: &str) -> String {
+        let account = json!({ "name": name, "kind": kind, "currency": "EUR",
+                              "balance_minor": 200_000 });
+        let made = self
+            .call(Method::POST, "/api/accounts", Some(account))
+            .await;
+        made.body["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn write(&self, account: &str, days: u64, amount_minor: i64) -> String {
+        let body = json!({ "account_id": account, "amount_minor": amount_minor,
+                           "booked_on": ago(days).format(DAY).to_string(),
+                           "description": "Bank" });
+        let made = self
+            .call(Method::POST, "/api/transactions", Some(body))
+            .await;
+        assert!(made.status.is_success(), "{}", made.body);
+        made.body["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Says that two transactions are one transfer.
+    async fn pair(&self, debit: &str, credit: &str) {
+        let answer = json!({ "answer": "pair", "rule": null, "pairs": [
+            { "debit_transaction_id": debit, "credit_transaction_id": credit }] });
+        let said = self
+            .call(Method::POST, "/api/review/answers", Some(answer))
+            .await;
+        assert!(said.status.is_success(), "{} {}", said.status, said.body);
+    }
+
+    async fn moved(&self, reference: &str) -> String {
+        let id: Uuid = self
+            .one(&format!(
+                "SELECT id FROM transactions WHERE provider_tx_id = 'tx:{reference}'"
+            ))
+            .await;
+        id.to_string()
+    }
+
+    async fn account(&self) -> String {
+        let id: Uuid = self.one("SELECT id FROM accounts WHERE NOT by_hand").await;
+        id.to_string()
+    }
+
+    async fn month(&self) -> Value {
+        self.get("/api/month").await["month"].clone()
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_account_shows_what_it_holds_and_what_was_put_in(pool: PgPool) {
+    let world = world(pool).await;
+    world.connect().await;
+    let path = format!("/api/investments/{}", world.account().await);
+    let shown = world.get(&path).await;
+    assert_eq!(shown["currency"], "EUR");
+    assert_eq!(shown["worth"]["total_minor"], 104_532);
+    assert_eq!(shown["worth"]["cash_minor"], 24_532);
+    assert_eq!(shown["worth"]["invested_minor"], 80_000);
+    assert_eq!(shown["worth"]["cost_minor"], 75_526);
+    assert_eq!(shown["put_in_minor"], 100_000);
+    assert_eq!(shown["taken_out_minor"], 0);
+    assert_eq!(shown["cash_check"]["off_minor"], 0);
+    assert_eq!(shown["cash_check"]["since"], json!([]));
+
+    let holdings = shown["holdings"].as_array().unwrap();
+    assert_eq!(holdings.len(), 1);
+    let apple = &holdings[0];
+    assert_eq!(apple["ticker"], "AAPL_US_EQ");
+    assert_eq!(apple["symbol"], "AAPL");
+    assert_eq!(apple["quantity"], "3.5");
+    assert_eq!(apple["price"], "242.1");
+    assert_eq!(apple["price_currency"], "USD");
+    assert_eq!(apple["value_minor"], 80_000);
+    assert_eq!(apple["held_since"], ago(25).format(DAY).to_string());
+
+    // Nothing was read before today; the deposit is 30 days old.
+    let weeks = shown["over_time"].as_array().unwrap();
+    assert_eq!(weeks.len(), 5);
+    assert_eq!(weeks[0]["worth_minor"], Value::Null);
+    assert_eq!(weeks[0]["put_in_minor"], 100_000);
+    assert_eq!(weeks[4]["worth_minor"], 104_532);
+
+    // The movements of the last month that has one: the fee is the newest.
+    let newest = &shown["movements"][0];
+    assert_eq!(newest["kind"], "fee");
+    assert_eq!(newest["amount_minor"], -50);
+    assert_eq!(newest["counts"], "inside");
+
+    let history = world.get(&format!("{path}/holdings/AAPL_US_EQ")).await;
+    let fill = &history["fills"][0];
+    assert_eq!(fill["side"], "buy");
+    assert_eq!(fill["amount_minor"], -75_639);
+    assert_eq!(fill["fx_fee_minor"], 113);
+    assert_eq!(fill["other_fees_minor"], 0);
+    assert_eq!(fill["corporate"], false);
+    assert_eq!(history["dividends"][0]["amount_minor"], 221);
+    let none = world.get(&format!("{path}/holdings/NOTHING")).await;
+    assert_eq!(none, json!({ "fills": [], "dividends": [] }));
+
+    let year = ago(8).format("%Y").to_string();
+    let received = world.get(&format!("{path}/dividends?year={year}")).await;
+    assert_eq!(received["total_minor"], 221);
+    assert_eq!(received["interest_minor"], 0);
+    assert_eq!(
+        received["holdings"],
+        json!([{ "name": "Apple", "symbol": "AAPL", "payments": 1, "amount_minor": 221 }])
+    );
+    let empty = world.get(&format!("{path}/dividends?year=2001")).await;
+    assert_eq!(empty["total_minor"], 0);
+    assert_eq!(empty["payments"], json!([]));
+    let years = empty["years"].as_array().unwrap();
+    assert!(
+        years.contains(&json!(2001)) && years.len() == 2,
+        "{years:?}"
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_cash_that_is_off_shows_what_was_added_up(pool: PgPool) {
+    let world = world(pool).await;
+    let id = world.connect().await;
+    let path = format!("/api/investments/{}", world.account().await);
+    world.change(|broker| {
+        let mut new = deposit("dep-2", 0, 100.0);
+        new["dateTime"] = json!(Utc::now());
+        broker.items.get_mut(TRANSACTIONS).unwrap().insert(0, new);
+        let mut new = buy(2, 0, 50.0);
+        new["fill"]["filledAt"] = json!(Utc::now());
+        broker.items.get_mut(ORDERS).unwrap().insert(0, new);
+        broker.cash = 292.22;
+    });
+    world.sync(id, Trigger::Scheduled).await;
+    let check = world.get(&path).await["cash_check"].clone();
+    assert_eq!(check["reported_minor"], 29_222);
+    assert_eq!(check["off_minor"], -310);
+    assert_eq!(check["matched"]["cash_minor"], 24_532);
+    let since: Vec<_> = check["since"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["kind"].as_str().unwrap(),
+                c["amount_minor"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(since, [("deposit", 10_000), ("buy", -5_000)]);
+    // It adds up on the screen as it did in the check.
+    let expected = 24_532 + since.iter().map(|(_, minor)| minor).sum::<i64>();
+    assert_eq!(29_222 - expected, -310);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_month_counts_deposits_and_withdrawals_by_where_they_go(pool: PgPool) {
+    let world = world(pool).await;
+    let daily = world.by_hand("Daily", "checking").await;
+    let jar = world.by_hand("Jar", "savings").await;
+    world.change(|broker| {
+        broker.items.insert(
+            TRANSACTIONS,
+            vec![
+                deposit("in", 0, 300.0),
+                withdrawal("spent", 0, 250.0),
+                withdrawal("kept", 0, 40.0),
+            ],
+        );
+        let mut paid = broker.items[DIVIDENDS].clone();
+        paid[0]["paidOn"] = json!(Utc::now());
+        broker.items.insert(DIVIDENDS, paid);
+    });
+    world.connect().await;
+    let account = world.account().await;
+    let path = format!("/api/investments/{account}");
+    let sent = world.write(&daily, 0, -30_000).await;
+    let before = world.month().await;
+    // Until somebody says so, it is spent; what is at Trading 212 counts nowhere.
+    assert_eq!(before["cascade"]["unplanned_minor"], 30_000);
+    assert_eq!(before["cascade"]["income_minor"], 0);
+    let counts = async |reference: &str| {
+        let id = world.moved(reference).await;
+        let shown = world.get(&path).await;
+        let found = shown["movements"].as_array().unwrap();
+        found.iter().find(|m| m["id"] == id).unwrap()["counts"].clone()
+    };
+    assert_eq!(counts("in").await, "unmatched");
+
+    world.pair(&sent, &world.moved("in").await).await;
+    let month = world.month().await;
+    assert_eq!(month["cascade"]["saving_minor"], 30_000);
+    assert_eq!(month["cascade"]["unplanned_minor"], 0);
+    assert_eq!(month["cascade"]["free_now_minor"], -30_000);
+    let other = &month["other_saving"][0]["other_side"];
+    assert_eq!(other["account"], "Trading 212 Invest");
+    assert_eq!(other["kind"], "investment");
+    assert_eq!(other["amount_minor"], 30_000);
+    assert_eq!(counts("in").await, "saving");
+    // The dividend is said, and counted nowhere.
+    assert_eq!(
+        month["left_invested"],
+        json!([{ "account_id": account, "account": "Trading 212 Invest", "amount_minor": 221 }])
+    );
+
+    // To the checking account: taken from savings, once.
+    let back = world.write(&daily, 0, 25_000).await;
+    world.pair(&world.moved("spent").await, &back).await;
+    let month = world.month().await;
+    assert_eq!(month["cascade"]["saving_minor"], 5_000);
+    assert_eq!(month["cascade"]["taken_from_savings_minor"], 25_000);
+    assert_eq!(month["cascade"]["income_minor"], 0);
+    assert_eq!(month["cascade"]["free_now_minor"], -5_000);
+    let taken = month["taken_from_savings"].as_array().unwrap();
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0]["account"], "Trading 212 Invest");
+    assert_eq!(taken[0]["amount_minor"], -25_000);
+    assert_eq!(taken[0]["other_side"]["account"], "Daily");
+    assert_eq!(counts("spent").await, "taken_from_savings");
+
+    // To the jar: it is still saved.
+    let kept = world.write(&jar, 0, 4_000).await;
+    world.pair(&world.moved("kept").await, &kept).await;
+    assert_eq!(world.month().await["cascade"], month["cascade"]);
+    assert_ne!(counts("kept").await, "taken_from_savings");
+
+    // Untracked: the money only moves between the person's own accounts.
+    let untracked = Some(json!({ "tracked": false }));
+    world
+        .call(
+            Method::PATCH,
+            &format!("/api/accounts/{account}"),
+            untracked,
+        )
+        .await;
+    let month = world.month().await;
+    assert_eq!(month["cascade"]["saving_minor"], 0);
+    assert_eq!(month["cascade"]["unplanned_minor"], 0);
+    assert_eq!(month["cascade"]["income_minor"], 0);
+    assert_eq!(month["left_invested"], json!([]));
+    assert_eq!(counts("in").await, "transfer");
+    assert_eq!(counts("spent").await, "transfer");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_untracked_account_is_still_asked_about(pool: PgPool) {
+    let world = world(pool).await;
+    let daily = world.by_hand("Daily", "checking").await;
+    world.change(|broker| {
+        broker
+            .items
+            .insert(TRANSACTIONS, vec![deposit("in", 0, 300.0)]);
+    });
+    world.connect().await;
+    let account = world.account().await;
+    let untracked = Some(json!({ "tracked": false }));
+    world
+        .call(
+            Method::PATCH,
+            &format!("/api/accounts/{account}"),
+            untracked,
+        )
+        .await;
+    world.write(&daily, 0, -30_000).await;
+    let asked = world.get("/api/review").await;
+    assert_eq!(asked[0]["question"], "pair", "{asked}");
+    assert_eq!(
+        asked[0]["choices"][0]["credit"]["id"],
+        world.moved("in").await
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_investment_account_is_only_its_owners(pool: PgPool) {
+    let world = world(pool).await;
+    world.connect().await;
+    let account = world.account().await;
+    // An account kept by hand has nothing to show there.
+    let shares = world.by_hand("Shares", "investment").await;
+    // Sam, who has nothing here, uses the session after the first one.
+    let refused = async |path: String| {
+        let answer = world.call(Method::GET, &path, None).await;
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{path}");
+        assert_error(&answer.body, "not_found");
+    };
+    refused(format!("/api/investments/{shares}")).await;
+    world
+        .execute(
+            "INSERT INTO users (id, name, email)
+             VALUES ('00000000-0000-4000-8000-0000000000ff', 'Sam', 'sam@example.com')",
+        )
+        .await;
+    world
+        .execute("UPDATE sessions SET user_id = '00000000-0000-4000-8000-0000000000ff'")
+        .await;
+    for rest in ["", "/holdings/AAPL_US_EQ", "/dividends"] {
+        refused(format!("/api/investments/{account}{rest}")).await;
+    }
+}

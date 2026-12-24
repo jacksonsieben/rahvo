@@ -7,10 +7,12 @@ use std::{
 
 use chrono::NaiveDate;
 use rahvo_domain::{
-    flow::Flow,
+    flow::{Flow, Place, takes_from_savings},
+    investment::Movement,
     month::{
         Ledger, Tx,
         carry::{Carry, CarryChoice},
+        is_seen,
         period::StartOverride,
         plan::Skip,
         salary::{MainIncome, Payer},
@@ -36,11 +38,34 @@ pub(crate) struct Loaded {
     pub other_currencies: Vec<NaiveDate>,
     /// The payers the user said are not a salary.
     pub declined: Vec<String>,
+    /// What tracked investment accounts were paid and kept, in this currency.
+    pub kept: Vec<Kept>,
 }
 
 pub(crate) struct Label {
     pub name: String,
     pub account: String,
+    pub other_side: Option<OtherSide>,
+}
+
+/// The other side of a transfer.
+#[derive(Clone)]
+pub(crate) struct OtherSide {
+    pub account_id: Uuid,
+    pub account: String,
+    pub kind: AccountKind,
+    pub booked_on: Option<NaiveDate>,
+    pub amount_minor: Option<i64>,
+    pub currency: String,
+}
+
+/// A dividend or interest that stayed in an investment account.
+#[derive(sqlx::FromRow)]
+pub(crate) struct Kept {
+    pub account_id: Uuid,
+    pub account: String,
+    pub booked_on: NaiveDate,
+    pub amount_minor: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -57,7 +82,68 @@ struct TxRow {
     flow: Option<String>,
     plan_item_id: Option<Uuid>,
     transfer_into: Option<String>,
+    transfer_into_tracked: Option<bool>,
     saves: bool,
+    other_account_id: Option<Uuid>,
+    other_account: Option<String>,
+    other_kind: Option<String>,
+    other_tracked: Option<bool>,
+    other_currency: Option<String>,
+    other_booked_on: Option<NaiveDate>,
+    other_amount_minor: Option<i64>,
+}
+
+/// A transaction that the month sees.
+struct Seen {
+    row: TxRow,
+    flow: Flow,
+    holds_savings: bool,
+    other_side: Option<OtherSide>,
+    /// It says money was taken out of savings.
+    taken: bool,
+}
+
+impl TxRow {
+    /// The other side, when the transaction is one of a transfer that counts.
+    fn other_side(&self, flow: Flow) -> Result<Option<(OtherSide, Place)>, ApiError> {
+        let (Some(account_id), Some(account), Some(kind), Some(tracked), Some(currency)) = (
+            self.other_account_id,
+            self.other_account.clone(),
+            self.other_kind.as_deref(),
+            self.other_tracked,
+            self.other_currency.clone(),
+        ) else {
+            return Ok(None);
+        };
+        // Called something else since, it is no transfer.
+        if !flow.is_internal() {
+            return Ok(None);
+        }
+        let place = place(kind, tracked)?;
+        let side = OtherSide {
+            account_id,
+            account,
+            kind: place.kind,
+            booked_on: self.other_booked_on,
+            amount_minor: self.other_amount_minor,
+            currency,
+        };
+        Ok(Some((side, place)))
+    }
+
+    /// Whether this is the side that says money was taken out of savings: the one
+    /// that left, or the one that arrived when the month can't have the other.
+    fn takes_from_savings(&self, here: Place, other: Option<&(OtherSide, Place)>) -> bool {
+        let Some((side, there)) = other else {
+            return false;
+        };
+        if self.amount_minor < 0 {
+            takes_from_savings(here, *there)
+        } else {
+            takes_from_savings(*there, here)
+                && (side.booked_on.is_none() || side.currency != self.currency)
+        }
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -78,11 +164,23 @@ pub(crate) fn unexpected(what: &'static str, value: &str) -> ApiError {
     ApiError::internal()
 }
 
+pub(crate) fn account_kind(kind: &str) -> Result<AccountKind, ApiError> {
+    AccountKind::parse(kind).ok_or_else(|| unexpected("account kind", kind))
+}
+
+pub(crate) fn place(kind: &str, tracked: bool) -> Result<Place, ApiError> {
+    Ok(Place {
+        kind: account_kind(kind)?,
+        tracked,
+    })
+}
+
 /// [`Flow::of`] from what the database holds: the flow the user or a rule stated,
-/// and the kind of account a transfer that counts went into.
+/// and the account a transfer that counts went into (its kind, and whether it is
+/// tracked).
 pub(crate) fn flow_of(
     stated: Option<&str>,
-    into: Option<&str>,
+    into: Option<(&str, bool)>,
     saves: bool,
     amount_minor: i64,
 ) -> Result<Flow, ApiError> {
@@ -90,7 +188,7 @@ pub(crate) fn flow_of(
         .map(|flow| Flow::parse(flow).ok_or_else(|| unexpected("flow", flow)))
         .transpose()?;
     let into = into
-        .map(|kind| AccountKind::parse(kind).ok_or_else(|| unexpected("account kind", kind)))
+        .map(|(kind, tracked)| place(kind, tracked))
         .transpose()?;
     Ok(Flow::of(stated, into, saves, amount_minor))
 }
@@ -114,6 +212,10 @@ pub(crate) async fn load(
         "SELECT t.id, t.booked_on, t.amount_minor, t.currency, t.description,
                 t.counterparty_name, t.counterparty_iban, a.name AS account, a.kind,
                 f.flow, l.plan_item_id, x.kind AS transfer_into,
+                x.tracked AS transfer_into_tracked, o.id AS other_account_id,
+                o.name AS other_account, o.kind AS other_kind, o.tracked AS other_tracked,
+                o.currency AS other_currency, s.other_booked_on,
+                ot.amount_minor AS other_amount_minor,
                 COALESCE(i.type = 'saving', false) AS saves
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
@@ -125,12 +227,10 @@ pub(crate) async fn load(
          LEFT JOIN transfer_sides s
              ON s.transaction_id = t.id AND s.user_id = t.user_id AND s.review IS NULL
          LEFT JOIN accounts x ON x.id = s.to_account_id AND x.user_id = s.user_id
-         -- What moves inside a Trading 212 account is not the month's: a deposit
-         -- counts where it left. Its dividends come with the month's part of the
-         -- investments (spec 08).
-         LEFT JOIN connections k ON k.id = a.connection_id AND k.user_id = a.user_id
+         LEFT JOIN accounts o ON o.id = s.other_account_id AND o.user_id = s.user_id
+         LEFT JOIN transactions ot
+             ON ot.id = s.other_transaction_id AND ot.user_id = s.user_id
          WHERE t.user_id = $1 AND t.voided_at IS NULL AND a.tracked AND t.booked_on <= $2
-           AND k.provider IS DISTINCT FROM 'trading212'
          ORDER BY t.booked_on, t.id",
     )
     .bind(user_id)
@@ -138,9 +238,32 @@ pub(crate) async fn load(
     .fetch_all(&mut *db)
     .await?;
 
+    // What happens inside an investment account shows there, not here.
+    let mut seen = Vec::with_capacity(rows.len());
+    for row in rows {
+        let flow = flow_of(
+            row.flow.as_deref(),
+            row.transfer_into.as_deref().zip(row.transfer_into_tracked),
+            row.saves,
+            row.amount_minor,
+        )?;
+        let here = place(&row.kind, true)?;
+        let other = row.other_side(flow)?;
+        let taken = row.takes_from_savings(here, other.as_ref());
+        if is_seen(here.kind, taken) {
+            seen.push(Seen {
+                holds_savings: here.kind.holds_savings(),
+                row,
+                flow,
+                other_side: other.map(|(side, _)| side),
+                taken,
+            });
+        }
+    }
+
     let currency = match currency.or_else(|| income.as_ref().map(|row| row.currency.clone())) {
         Some(currency) => currency,
-        None => match most_common(&rows) {
+        None => match most_common(seen.iter().map(|seen| seen.row.currency.as_str())) {
             Some(currency) => currency,
             None => first_account_currency(db, user_id).await?,
         },
@@ -149,7 +272,8 @@ pub(crate) async fn load(
     let mut labels = HashMap::new();
     let mut txs = Vec::new();
     let mut other_currencies = Vec::new();
-    for row in rows {
+    for seen in seen {
+        let Seen { row, flow, .. } = seen;
         if row.currency != currency {
             other_currencies.push(row.booked_on);
             continue;
@@ -160,22 +284,17 @@ pub(crate) async fn load(
             Label {
                 name,
                 account: row.account,
+                other_side: seen.other_side,
             },
         );
         txs.push(Tx {
             id: row.id,
             booked_on: row.booked_on,
             amount_minor: row.amount_minor,
-            flow: flow_of(
-                row.flow.as_deref(),
-                row.transfer_into.as_deref(),
-                row.saves,
-                row.amount_minor,
-            )?,
+            flow,
             plan_item: row.plan_item_id,
-            on_savings_account: AccountKind::parse(&row.kind)
-                .ok_or_else(|| unexpected("account kind", &row.kind))?
-                .holds_savings(),
+            on_savings_account: seen.holds_savings,
+            taken_from_savings: seen.taken,
             payer: Payer {
                 name: row.counterparty_name,
                 iban: row.counterparty_iban,
@@ -211,12 +330,29 @@ pub(crate) async fn load(
             .fetch_all(&mut *db)
             .await?;
 
+    let kept: Vec<Kept> = sqlx::query_as(
+        "SELECT a.id AS account_id, a.name AS account, t.booked_on, t.amount_minor
+         FROM transactions t
+         JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
+         WHERE t.user_id = $1 AND t.voided_at IS NULL AND a.tracked AND a.kind = 'investment'
+           AND t.booked_on <= $2 AND t.currency = $3
+           AND (t.raw ->> 'history' = 'dividends' OR t.raw #>> '{item,type}' = ANY($4))
+         ORDER BY a.created_at, a.id, t.booked_on",
+    )
+    .bind(user_id)
+    .bind(today)
+    .bind(&currency)
+    .bind(Movement::INTEREST.map(Movement::as_str))
+    .fetch_all(&mut *db)
+    .await?;
+
     Ok(Loaded {
         ledger,
         currency,
         labels,
         other_currencies,
         declined,
+        kept,
     })
 }
 
@@ -235,10 +371,10 @@ impl Loaded {
 }
 
 /// The first in the alphabet when two are as common.
-fn most_common(rows: &[TxRow]) -> Option<String> {
+fn most_common<'a>(currencies: impl Iterator<Item = &'a str>) -> Option<String> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
-    for row in rows {
-        *counts.entry(&row.currency).or_default() += 1;
+    for currency in currencies {
+        *counts.entry(currency).or_default() += 1;
     }
     counts
         .into_iter()
