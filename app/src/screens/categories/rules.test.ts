@@ -38,6 +38,8 @@ const BANK: Account = {
   by_hand: false,
   connection_id: 'connection',
   tracked: true,
+  shared: true,
+  gaps: [],
   iban: null,
   balance_minor: 5000,
   transactions: 1,

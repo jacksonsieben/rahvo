@@ -437,9 +437,13 @@ pub(crate) async fn load(
         .fetch_one(&mut *db)
         .await?;
     let accounts: Vec<(Uuid, String, Option<String>, Option<NaiveDate>)> = sqlx::query_as(
-        "SELECT id, currency, iban,
-                CASE WHEN tracked AND connection_id IS NOT NULL THEN history_start END
-         FROM accounts WHERE user_id = $1 ORDER BY id",
+        "SELECT a.id, a.currency, a.iban,
+                CASE WHEN a.tracked AND a.shared AND c.id IS NOT NULL
+                          AND c.removed_at IS NULL
+                     THEN a.history_start END
+         FROM accounts a
+         LEFT JOIN connections c ON c.id = a.connection_id AND c.user_id = a.user_id
+         WHERE a.user_id = $1 ORDER BY a.id",
     )
     .bind(user_id)
     .fetch_all(&mut *db)

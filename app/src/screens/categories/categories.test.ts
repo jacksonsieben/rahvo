@@ -42,6 +42,8 @@ const CASH: Account = {
   pending: 0,
   history_start: null,
   balance_off_minor: null,
+  shared: true,
+  gaps: [],
   investment: null,
 };
 

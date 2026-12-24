@@ -14,6 +14,9 @@ const CONNECTION: Connection = {
   synced_at: null,
   last_error: null,
   sync_again_at: null,
+  warning: false,
+  stopped_at: null,
+  removed: false,
   trading212: null,
 };
 

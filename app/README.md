@@ -67,6 +67,10 @@ gets no answer, checks whether the server's certificate is why
 system webview libraries (on Debian/Ubuntu: `libwebkit2gtk-4.1-dev
 libsoup-3.0-dev librsvg2-dev`).
 
+It also sends the notifications of a bank access about to end, 14, 3 and 1 days
+before and on the day (`src/lib/notify.ts`): while it is open, or the next time it
+opens. Nothing is sent while it is closed.
+
 ```sh
 npm run tauri dev     # the window, on the Vite dev server
 npm run tauri build   # the installers, in src-tauri/target/release/bundle/
