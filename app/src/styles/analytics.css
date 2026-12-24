@@ -1,0 +1,346 @@
+/*
+ * Analytics, ported from the approved design (docs/design/analytics): the
+ * screen, its panel over the other column, and "Where it went" on the month.
+ */
+
+/* ---------------------------------------------------------------- layout */
+.an-cols {
+  display: grid;
+  gap: var(--s-5);
+}
+.an-hint {
+  display: none;
+}
+@media (min-width: 1100px) {
+  :root:has(.an) {
+    --content-w: 1240px;
+  }
+  .an-cols {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  /* Where the panels open: it says so while nothing else is there. */
+  .an-hint:only-child {
+    display: block;
+    padding: var(--s-5) var(--s-4);
+    border: 1px dashed var(--line);
+  }
+  /* On top of the page, which stays as it is and can still be used. */
+  .an-sheet {
+    pointer-events: none;
+  }
+  .an-sheet .sheet__scrim {
+    display: none;
+  }
+  .an-sheet .sheet__panel {
+    pointer-events: auto;
+    top: var(--s-4);
+    bottom: var(--s-4);
+    right: auto;
+    max-height: none;
+    transform: none;
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-lg);
+  }
+}
+
+/* ------------------------------------------------------------------- bar */
+.an-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.an-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: auto;
+}
+.an-step .icon-btn[disabled] {
+  opacity: 0.35;
+  cursor: default;
+}
+.an-step__name {
+  min-width: 9ch;
+  font: 600 13px/1 var(--font-mono);
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+}
+.an-pick {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 12px/1 var(--font-mono);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.an-pick:hover {
+  border-color: var(--ink-3);
+}
+
+/* -------------------------------------------------------------- headline */
+.an-head__fig {
+  margin-top: var(--s-3);
+}
+.an-head__facts {
+  padding: var(--s-3) 0 0;
+}
+.an-lines {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin-top: var(--s-4);
+  background: var(--line);
+  border: 1px solid var(--line);
+}
+.an-line {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: var(--tap);
+  padding: var(--s-3);
+  border: 0;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.an-line > span:first-child {
+  font: 500 11px/1.2 var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.an-line .amount {
+  font-size: 17px;
+  font-weight: 600;
+}
+.an-line:hover {
+  background: var(--surface-2);
+}
+
+/* ------------------------------------------------------------ categories */
+.an-cats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.an-cats > li + li {
+  border-top: 1px solid var(--line);
+}
+.an-cat {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto 20px;
+  grid-template-areas: 'lead body val chev' 'lead bar bar bar';
+  gap: 4px var(--s-3);
+  align-items: center;
+  width: 100%;
+  min-height: var(--tap);
+  padding: var(--s-3) var(--s-4);
+  border: 0;
+  border-left: 3px solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.an-cat:hover {
+  background: var(--surface-2);
+}
+.an-cat[aria-current='true'] {
+  border-left-color: var(--c-yellow);
+  background: var(--surface-2);
+}
+.an-cat__lead {
+  grid-area: lead;
+  display: flex;
+  justify-content: center;
+}
+.an-cat__body {
+  grid-area: body;
+  min-width: 0;
+}
+.an-cat__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 560;
+  overflow-wrap: anywhere;
+}
+.an-cat__meta {
+  display: block;
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+}
+.an-cat__val {
+  grid-area: val;
+  font-weight: 600;
+}
+.an-cat__bar {
+  grid-area: bar;
+}
+.an-cats--mini .an-cat {
+  grid-template-areas: 'lead body val chev';
+}
+.an-cats--mini .an-cat__bar {
+  display: none;
+}
+.an-cat--rest .an-cat__name {
+  color: var(--ink-2);
+}
+.an-cells {
+  display: block;
+  width: 100%;
+  max-width: 360px;
+  height: auto;
+}
+.an-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  width: 100%;
+  min-height: var(--tap);
+  padding: var(--s-3) var(--s-4);
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: 500 12px/1.2 var(--font-mono);
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.an-more:hover {
+  background: var(--surface-2);
+}
+.an-more svg,
+.an-out > svg:last-child {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* ------------------------------------------------------ the other column */
+.an-out {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  min-height: var(--tap);
+  padding: var(--s-3) var(--s-4);
+  border: 1px dashed var(--line);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.an-out > span {
+  flex: 1;
+}
+.an-late {
+  display: flex;
+  gap: var(--s-3);
+  font-size: var(--t-sm);
+}
+.an-late svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* ------------------------------------------------------------- the panel */
+.an-close {
+  float: right;
+  margin: calc(-1 * var(--s-1)) calc(-1 * var(--s-2)) 0 var(--s-2);
+}
+.an-d__h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  font-size: var(--t-lg);
+}
+.an-gap {
+  margin-top: var(--s-3);
+}
+.an-ov {
+  margin: var(--s-5) 0 var(--s-2);
+}
+.an-sheet .list {
+  margin: 0;
+}
+.an-sheet .lrow {
+  align-items: center;
+  min-height: 48px;
+  padding-left: 0;
+  padding-right: 0;
+}
+.an-sheet .an-cells {
+  max-width: 200px;
+  margin-top: 6px;
+}
+.an-trail {
+  display: grid;
+  justify-items: end;
+}
+.an-series {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.an-series text {
+  font: 600 0.5px var(--font-mono);
+  letter-spacing: 0.02px;
+  fill: var(--ink-2);
+}
+.an-series line {
+  stroke: var(--line);
+  stroke-width: 0.04;
+}
+.an-pickr fieldset {
+  margin-top: var(--s-4);
+}
+.an-pickr legend {
+  margin-bottom: var(--s-2);
+}
+/* Up to twelve: the accounts and the buttons stay in reach. */
+.an-periods {
+  max-height: 260px;
+  overflow: auto;
+}
+
+/* ------------------------------------------------------------ navigation
+ * Four places fit in a phone's bar: Review is in the top bar there. */
+.topbar__review {
+  position: relative;
+  text-decoration: none;
+}
+.topbar__review .badge {
+  position: absolute;
+  top: 2px;
+  right: 0;
+}
+@media (max-width: 719px) {
+  .nav__item--review {
+    display: none;
+  }
+  .nav__item--analytics {
+    order: 1;
+  }
+  .nav__item--accounts {
+    order: 2;
+  }
+}

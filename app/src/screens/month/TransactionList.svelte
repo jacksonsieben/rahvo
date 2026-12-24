@@ -1,5 +1,6 @@
 <!-- Transactions behind a line. With `onPick`, each one is a button. -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { MonthTransaction } from '../../lib/api/client';
   import { shortDay } from '../../lib/dates';
   import { t } from '../../lib/i18n/index.svelte';
@@ -12,6 +13,7 @@
     currency,
     suggested = null,
     disabled = false,
+    after,
     onPick,
   }: {
     transactions: MonthTransaction[];
@@ -19,6 +21,8 @@
     /** The id of the credit that may be a salary. */
     suggested?: string | null;
     disabled?: boolean;
+    /** What can be done with each one, under its amount. */
+    after?: Snippet<[MonthTransaction]>;
     onPick?: (transaction: MonthTransaction) => void;
   } = $props();
 </script>
@@ -41,6 +45,7 @@
       {amount(tx.amount_minor, currency, { sign: true })}
     {:else}
       <Amount value={money(tx.amount_minor, currency, { sign: true })} />
+      {#if after}<span class="d-block">{@render after(tx)}</span>{/if}
     {/if}
   </span>
 {/snippet}

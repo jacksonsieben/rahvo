@@ -5,19 +5,15 @@
 <script lang="ts">
   import type { Month } from '../../lib/api/client';
   import { monthName, shortDay } from '../../lib/dates';
-  import { text as draw } from '../../lib/dm';
   import { t, tn } from '../../lib/i18n/index.svelte';
-  import { money, moneyParts } from '../../lib/money';
-  import { amount, ending, expectedRange, HIDDEN, lineLabel } from '../../lib/month/text';
-  import { prefs } from '../../lib/prefs.svelte';
-  import Svg from '../../lib/ui/Svg.svelte';
+  import { amount, ending, expectedRange, lineLabel } from '../../lib/month/text';
+  import DotFigure from '../../lib/ui/DotFigure.svelte';
 
   let { month, currency, onOpen }: { month: Month; currency: string; onOpen: () => void } =
     $props();
 
   const free = $derived(month.cascade.free_now_minor);
   const bad = $derived(free < 0);
-  const parts = $derived(moneyParts(free, currency));
 
   /** Each fact leads with its figure. */
   const facts = $derived.by((): { lead: string; rest: string }[] => {
@@ -58,23 +54,7 @@
   <button type="button" class="mo-hero__btn" onclick={onOpen}>
     <span class="overline" id="free-now">{lineLabel('free_now', month)}</span>
     <span class="mo-hero__fig">
-      {#if prefs.hideAmounts}
-        <span class="figure mo-hero__hidden" role="img" aria-label={t('amounts.hidden')}>
-          {HIDDEN}
-        </span>
-      {:else}
-        <span class="figure" role="img" aria-label={money(free, currency)}>
-          <span class="figure__cur">
-            <Svg svg={draw(parts.sign + parts.currency, { height: '22px' })} />
-          </span>
-          <span class="figure__int">
-            <Svg svg={draw(parts.units, { height: '44px', shape: 'square' })} />
-          </span>
-          {#if parts.decimals}
-            <span class="figure__dec"><Svg svg={draw(parts.decimals, { height: '22px' })} /></span>
-          {/if}
-        </span>
-      {/if}
+      <DotFigure minor={free} {currency} height={44} />
     </span>
   </button>
   <ul class="mo-hero__facts">
