@@ -20,6 +20,10 @@ name: string | null, spent_minor: number, usual_minor: number | null,
  */
 above_usual: boolean, 
 /**
+ * Below its usual by enough to say so.
+ */
+below_usual: boolean, 
+/**
  * Its parts, largest first; empty when nothing is in a child.
  */
 parts: Array<CategoryPart>, 
