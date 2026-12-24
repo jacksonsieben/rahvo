@@ -322,6 +322,8 @@ struct Target {
     /// id is hashed with, so its id survives a merge and a new connection.
     identity: String,
     currency: String,
+    /// A credit card: only some balances say what is owed.
+    is_card: bool,
     history_start: Option<NaiveDate>,
     last_booked: Option<NaiveDate>,
     paused_until: Option<DateTime<Utc>>,
@@ -332,6 +334,7 @@ struct TargetRow {
     id: Uuid,
     provider_account_id: String,
     currency: String,
+    is_card: bool,
     uid_sealed: Vec<u8>,
     history_start: Option<NaiveDate>,
     last_booked: Option<NaiveDate>,
@@ -441,8 +444,8 @@ pub async fn run(
     }
 
     let rows: Vec<TargetRow> = sqlx::query_as(
-        "SELECT a.id, a.provider_account_id, a.currency, a.uid_sealed, a.history_start,
-                a.paused_until,
+        "SELECT a.id, a.provider_account_id, a.currency, a.kind = 'credit_card' AS is_card,
+                a.uid_sealed, a.history_start, a.paused_until,
                 (SELECT max(t.booked_on) FROM transactions t
                  WHERE t.account_id = a.id AND t.user_id = a.user_id AND t.source = 'import')
                     AS last_booked
@@ -472,6 +475,7 @@ pub async fn run(
             id: row.id,
             identity: row.provider_account_id,
             currency: row.currency,
+            is_card: row.is_card,
             history_start: row.history_start,
             last_booked: row.last_booked,
             paused_until: row.paused_until,
@@ -937,26 +941,19 @@ impl Context<'_> {
                 Some((b.kind.as_str(), day, amount))
             })
             .collect();
-        let Some(anchor) = sync::anchor(mine.iter().map(|(kind, day, _)| (*kind, *day))) else {
-            return Ok(());
+        let said = mine.iter().map(|(kind, day, _)| (*kind, *day));
+        let anchor = if target.is_card {
+            sync::card_anchor(said)
+        } else {
+            sync::anchor(said)
         };
-        let (_, day, reported) = mine[anchor];
-        let derived: Option<i64> = sqlx::query_scalar(
-            "SELECT (b.amount_minor + COALESCE((
-                        SELECT sum(t.amount_minor) FROM transactions t
-                        WHERE t.account_id = b.account_id AND t.user_id = b.user_id
-                          AND t.voided_at IS NULL
-                          AND t.booked_on > b.reference_date AND t.booked_on <= $3), 0))::bigint
-             FROM balance_snapshots b
-             WHERE b.user_id = $1 AND b.account_id = $2 AND b.anchor AND b.reference_date < $3
-             ORDER BY b.reference_date DESC, b.created_at DESC LIMIT 1",
-        )
-        .bind(self.user_id)
-        .bind(target.id)
-        .bind(day)
-        .fetch_optional(&mut *db)
-        .await?;
-        counts.balance_off_minor = derived.map(|derived| reported - derived);
+        if let Some(anchor) = anchor {
+            let (_, day, reported) = mine[anchor];
+            counts.balance_off_minor = self
+                .derived_balance(db, target, day)
+                .await?
+                .map(|derived| reported - derived);
+        }
         for (index, &(kind, day, amount)) in mine.iter().enumerate() {
             sqlx::query(
                 "INSERT INTO balance_snapshots
@@ -970,11 +967,36 @@ impl Context<'_> {
             .bind(&target.currency)
             .bind(day)
             .bind(kind)
-            .bind(index == anchor)
+            .bind(Some(index) == anchor)
             .execute(&mut *db)
             .await?;
         }
         Ok(())
+    }
+
+    /// What Rahvo thinks the account held at the end of `day`, from an anchor of
+    /// an earlier one.
+    async fn derived_balance(
+        &self,
+        db: &mut PgConnection,
+        target: &Target,
+        day: NaiveDate,
+    ) -> Result<Option<i64>, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT (b.amount_minor + COALESCE((
+                        SELECT sum(t.amount_minor) FROM transactions t
+                        WHERE t.account_id = b.account_id AND t.user_id = b.user_id
+                          AND t.voided_at IS NULL
+                          AND t.booked_on > b.reference_date AND t.booked_on <= $3), 0))::bigint
+             FROM balance_snapshots b
+             WHERE b.user_id = $1 AND b.account_id = $2 AND b.anchor AND b.reference_date < $3
+             ORDER BY b.reference_date DESC, b.created_at DESC LIMIT 1",
+        )
+        .bind(self.user_id)
+        .bind(target.id)
+        .bind(day)
+        .fetch_optional(db)
+        .await
     }
 
     async fn write_run(

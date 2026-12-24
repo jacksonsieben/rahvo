@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use api_types::{category::CategoryTotal, month as api};
+use api_types::{card::CardSignal, category::CategoryTotal, month as api};
 use chrono::NaiveDate;
 use rahvo_domain::month::{
     Month,
@@ -17,8 +17,13 @@ use uuid::Uuid;
 use super::load::Loaded;
 use crate::{ApiError, plan::kind_to_api};
 
-/// The period holding `wanted`, or the open one.
-pub(super) fn view(loaded: &Loaded, wanted: Option<NaiveDate>) -> Result<api::MonthView, ApiError> {
+/// The period holding `wanted`, or the open one, which says what is owed on the
+/// `cards`.
+pub(super) fn view(
+    loaded: &Loaded,
+    cards: Vec<CardSignal>,
+    wanted: Option<NaiveDate>,
+) -> Result<api::MonthView, ApiError> {
     let months = loaded.ledger.months();
     let index = match wanted {
         _ if months.is_empty() => None,
@@ -33,11 +38,11 @@ pub(super) fn view(loaded: &Loaded, wanted: Option<NaiveDate>) -> Result<api::Mo
     Ok(api::MonthView {
         today: loaded.ledger.today,
         currency: loaded.currency.clone(),
-        month: index.map(|index| month(loaded, &months, index)),
+        month: index.map(|index| month(loaded, cards, &months, index)),
     })
 }
 
-fn month(loaded: &Loaded, months: &[Month], index: usize) -> api::Month {
+fn month(loaded: &Loaded, cards: Vec<CardSignal>, months: &[Month], index: usize) -> api::Month {
     let ledger = &loaded.ledger;
     let this = &months[index];
     let arrivals = loaded.arrivals();
@@ -81,6 +86,7 @@ fn month(loaded: &Loaded, months: &[Month], index: usize) -> api::Month {
                 }),
             missing: this.missing().map(|item| item.id).collect(),
             suggestion: open.then(|| suggestion(loaded)).flatten(),
+            cards: if open { cards } else { Vec::new() },
         },
         main_income: main_income(loaded),
         other_currencies: count(

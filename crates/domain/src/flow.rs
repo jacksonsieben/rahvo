@@ -44,10 +44,11 @@ impl Flow {
         Self::ALL.into_iter().find(|flow| flow.as_str() == value)
     }
 
-    /// What a transaction is until a rule or the user says otherwise: money in
-    /// is income, money out is an expense.
-    pub fn by_default(amount_minor: i64) -> Self {
-        if amount_minor < 0 {
+    /// What a transaction on an account of this kind is until a rule or the user
+    /// says otherwise: money in is income, money out is an expense. Money in on
+    /// a credit card is a refund: an expense that lowers what was spent.
+    pub fn by_default(on: AccountKind, amount_minor: i64) -> Self {
+        if amount_minor < 0 || on == AccountKind::CreditCard {
             Self::Expense
         } else {
             Self::Income
@@ -57,8 +58,10 @@ impl Flow {
     /// What a transaction is, from what the user or a rule said it is and, when
     /// it is a side of a transfer that counts, the kind of account the money went
     /// into. A transfer into savings is a saving, and so is one that pays a saving
-    /// of the plan (`saves`), wherever that money is kept.
+    /// of the plan (`saves`), wherever that money is kept. A transfer to a credit
+    /// card pays a debt: it is never a saving.
     pub fn of(
+        on: AccountKind,
         stated: Option<Self>,
         into: Option<AccountKind>,
         saves: bool,
@@ -66,10 +69,11 @@ impl Flow {
     ) -> Self {
         match (stated, into) {
             (None | Some(Self::Transfer), Some(kind)) if kind.holds_savings() => Self::Saving,
+            (None, Some(AccountKind::CreditCard)) => Self::Transfer,
             (None, Some(_)) if saves => Self::Saving,
             (None, Some(_)) => Self::Transfer,
             (Some(flow), _) => flow,
-            (None, None) => Self::by_default(amount_minor),
+            (None, None) => Self::by_default(on, amount_minor),
         }
     }
 
@@ -88,6 +92,7 @@ impl Flow {
 #[cfg(test)]
 mod tests {
     use super::Flow::{self, *};
+    use crate::record::AccountKind::{Checking, CreditCard, Investment, Savings};
 
     #[test]
     fn transfers_and_savings_are_internal() {
@@ -108,21 +113,36 @@ mod tests {
 
     #[test]
     fn money_in_is_income_until_someone_says_otherwise() {
-        assert_eq!(Flow::by_default(-1), Expense);
-        assert_eq!(Flow::by_default(1), Income);
+        assert_eq!(Flow::by_default(Checking, -1), Expense);
+        assert_eq!(Flow::by_default(Checking, 1), Income);
+    }
+
+    #[test]
+    fn money_in_on_a_credit_card_is_a_refund() {
+        assert_eq!(Flow::by_default(CreditCard, 1), Expense);
+        assert_eq!(Flow::by_default(CreditCard, -1), Expense);
+        let of = |stated, into, saves| Flow::of(CreditCard, stated, into, saves, 1);
+        assert_eq!(of(None, None, false), Expense);
+        assert_eq!(of(Some(Income), None, false), Income);
+        assert_eq!(of(Some(Transfer), None, false), Transfer);
+        // The statement's payment, whatever it was linked to.
+        assert_eq!(of(None, Some(CreditCard), false), Transfer);
+        assert_eq!(
+            Flow::of(Checking, None, Some(CreditCard), true, -1),
+            Transfer
+        );
     }
 
     #[test]
     fn a_transfer_into_savings_is_a_saving() {
-        use crate::record::AccountKind::{Checking, Investment, Savings};
-        let of = |stated, into, amount| Flow::of(stated, into, false, amount);
+        let of = |stated, into, amount| Flow::of(Checking, stated, into, false, amount);
         assert_eq!(of(None, Some(Checking), -1), Transfer);
         assert_eq!(of(None, Some(Savings), -1), Saving);
         assert_eq!(of(Some(Transfer), Some(Investment), 1), Saving);
         assert_eq!(of(Some(Transfer), None, 1), Transfer);
         // The plan's saving, kept in a checking account.
-        assert_eq!(Flow::of(None, Some(Checking), true, -1), Saving);
-        assert_eq!(Flow::of(None, None, true, -1), Expense);
+        assert_eq!(Flow::of(Checking, None, Some(Checking), true, -1), Saving);
+        assert_eq!(Flow::of(Checking, None, None, true, -1), Expense);
         // What was said wins, and nothing said is the default.
         assert_eq!(of(Some(Expense), Some(Savings), -1), Expense);
         assert_eq!(of(None, None, 1), Income);

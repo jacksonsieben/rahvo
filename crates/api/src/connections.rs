@@ -469,8 +469,34 @@ fn bank_account(account: &Account) -> BankAccount<'_> {
             .map(|other| other.identification.as_str()),
         details: account.details.as_deref(),
         product: account.product.as_deref(),
-        cash_account_type: matches!(account.kind, BankKind::Savings).then_some("SVGS"),
+        cash_account_type: match account.kind {
+            BankKind::Savings => Some("SVGS"),
+            BankKind::Card => Some("CARD"),
+            _ => None,
+        },
     }
+}
+
+/// What a card's account says of the card: the end of its number and its limit
+/// in the account's currency.
+fn card_details(found: &Found<'_>) -> (Option<String>, Option<i64>) {
+    let account = found.account;
+    if account.kind != BankKind::Card {
+        return (None, None);
+    }
+    let end = account
+        .account_id
+        .as_ref()
+        .and_then(|id| id.other.as_ref())
+        .filter(|other| other.scheme_name.as_deref() == Some("CPAN"))
+        .and_then(|other| bank::card_end(&other.identification));
+    let limit = account
+        .credit_limit
+        .as_ref()
+        .filter(|limit| limit.currency == found.currency)
+        .and_then(|limit| rahvo_domain::sync::minor_units(&limit.amount, &limit.currency))
+        .filter(|limit| record::planned(*limit).is_ok());
+    (end, limit)
 }
 
 fn provider_account_id(institution: &str, found: &Found<'_>) -> String {
@@ -516,16 +542,21 @@ async fn keep(
         let account = bank_account(found.account);
         let provider_id = provider_account_id(&started.institution, found);
         let iban = account.iban.map(|iban| iban.replace(' ', ""));
+        let (card_end, limit) = card_details(found);
         // The same bank account from an earlier connection: the same row, so
         // its history stays with it.
         let known: Option<Uuid> = sqlx::query_scalar(
-            "UPDATE accounts SET connection_id = $3, iban = COALESCE($4, iban)
+            "UPDATE accounts SET connection_id = $3, iban = COALESCE($4, iban),
+                                 card_end = COALESCE($5, card_end),
+                                 credit_limit_minor = COALESCE($6, credit_limit_minor)
              WHERE user_id = $1 AND provider_account_id = $2 RETURNING id",
         )
         .bind(started.user_id)
         .bind(&provider_id)
         .bind(connection_id)
         .bind(&iban)
+        .bind(&card_end)
+        .bind(limit)
         .fetch_optional(&mut *tx)
         .await?;
         let id = match known {
@@ -539,8 +570,9 @@ async fn keep(
                 );
                 sqlx::query_scalar(
                     "INSERT INTO accounts (user_id, name, kind, currency, iban, by_hand,
-                                           connection_id, provider_account_id)
-                     VALUES ($1, $2, $3, $4, $5, false, $6, $7) RETURNING id",
+                                           connection_id, provider_account_id, card_end,
+                                           credit_limit_minor)
+                     VALUES ($1, $2, $3, $4, $5, false, $6, $7, $8, $9) RETURNING id",
                 )
                 .bind(started.user_id)
                 .bind(record::name(&name).unwrap_or_else(|_| started.institution.clone()))
@@ -549,6 +581,8 @@ async fn keep(
                 .bind(&iban)
                 .bind(connection_id)
                 .bind(&provider_id)
+                .bind(&card_end)
+                .bind(limit)
                 .fetch_one(&mut *tx)
                 .await?
             }
@@ -878,6 +912,7 @@ async fn merge(
         None => None,
     };
     crate::rules::move_account(&mut tx, user.id, synced.id, manual.id).await?;
+    crate::cards::move_account(&mut tx, user.id, synced.id, manual.id).await?;
     sqlx::query("DELETE FROM accounts WHERE user_id = $1 AND id = $2")
         .bind(user.id)
         .bind(synced.id)

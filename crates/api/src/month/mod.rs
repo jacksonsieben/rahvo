@@ -42,6 +42,7 @@ use uuid::Uuid;
 use crate::{
     ApiError, AppState,
     auth::CurrentUser,
+    cards,
     json::{JsonBody, PathParam, QueryParams},
 };
 use load::{Loaded, load};
@@ -68,6 +69,10 @@ pub(crate) struct Today {
 }
 
 impl Today {
+    pub(crate) fn at(today: Option<NaiveDate>) -> Self {
+        Self { today }
+    }
+
     /// Today where the user is.
     pub(crate) fn day(&self) -> Result<NaiveDate, record::Invalid> {
         match self.today {
@@ -88,10 +93,11 @@ async fn month(
     user: CurrentUser,
     QueryParams(query): QueryParams<MonthQuery>,
 ) -> Result<Json<api::MonthView>, ApiError> {
-    let today = Today { today: query.today }.day()?;
+    let today = Today::at(query.today).day()?;
     let mut db = state.pool.acquire().await?;
     let loaded = load(&mut db, user.id, today, None).await?;
-    Ok(Json(view::view(&loaded, query.period)?))
+    let cards = cards::signals(&mut db, user.id, today, &loaded.currency).await?;
+    Ok(Json(view::view(&loaded, cards, query.period)?))
 }
 
 /// The period of `user_id` that holds `day`.

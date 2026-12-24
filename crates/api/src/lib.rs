@@ -7,6 +7,7 @@
 pub mod auth;
 mod background;
 pub mod backup;
+mod cards;
 mod categories;
 pub mod cli;
 pub mod config;
@@ -152,6 +153,7 @@ fn money(state: AppState) -> Router<AppState> {
         .merge(month::routes())
         .merge(record::routes())
         .merge(plan::routes())
+        .merge(cards::routes())
         .merge(categories::routes())
         .merge(open_banking::routes())
         .merge(connections::routes())

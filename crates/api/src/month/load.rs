@@ -48,7 +48,7 @@ pub(crate) struct Label {
 #[derive(sqlx::FromRow)]
 struct TxRow {
     id: Uuid,
-    booked_on: NaiveDate,
+    counts_on: NaiveDate,
     amount_minor: i64,
     currency: String,
     description: String,
@@ -83,9 +83,15 @@ pub(crate) fn unexpected(what: &'static str, value: &str) -> ApiError {
     ApiError::internal()
 }
 
-/// [`Flow::of`] from what the database holds: the flow the user or a rule stated,
-/// and the kind of account a transfer that counts went into.
+pub(crate) fn account_kind(kind: &str) -> Result<AccountKind, ApiError> {
+    AccountKind::parse(kind).ok_or_else(|| unexpected("account kind", kind))
+}
+
+/// [`Flow::of`] from what the database holds: the kind of account it is on, the
+/// flow the user or a rule stated, and the kind of account a transfer that counts
+/// went into.
 pub(crate) fn flow_of(
+    on: &str,
     stated: Option<&str>,
     into: Option<&str>,
     saves: bool,
@@ -94,10 +100,14 @@ pub(crate) fn flow_of(
     let stated = stated
         .map(|flow| Flow::parse(flow).ok_or_else(|| unexpected("flow", flow)))
         .transpose()?;
-    let into = into
-        .map(|kind| AccountKind::parse(kind).ok_or_else(|| unexpected("account kind", kind)))
-        .transpose()?;
-    Ok(Flow::of(stated, into, saves, amount_minor))
+    let into = into.map(account_kind).transpose()?;
+    Ok(Flow::of(
+        account_kind(on)?,
+        stated,
+        into,
+        saves,
+        amount_minor,
+    ))
 }
 
 /// The ledger of `user_id` as of `today`, in `currency` if it is given.
@@ -116,7 +126,7 @@ pub(crate) async fn load(
     .fetch_optional(&mut *db)
     .await?;
     let rows: Vec<TxRow> = sqlx::query_as(
-        "SELECT t.id, t.booked_on, t.amount_minor, t.currency, t.description,
+        "SELECT t.id, d.counts_on, t.amount_minor, t.currency, t.description,
                 t.counterparty_name, t.counterparty_iban, a.name AS account, a.kind,
                 f.flow, l.plan_item_id, x.kind AS transfer_into,
                 COALESCE(i.type = 'saving', false) AS saves,
@@ -124,6 +134,8 @@ pub(crate) async fn load(
                 c.category_id, c.category_key
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id
+         -- What is bought with a credit card counts on the day it was bought.
+         CROSS JOIN LATERAL (SELECT counts_on(a.kind, t.booked_on, t.raw)) d(counts_on)
          LEFT JOIN transaction_flows f
              ON f.transaction_id = t.id AND f.user_id = t.user_id AND f.source <> 'suggestion'
          LEFT JOIN transaction_plan_items l
@@ -138,9 +150,9 @@ pub(crate) async fn load(
          -- counts where it left. Its dividends come with the month's part of the
          -- investments (spec 08).
          LEFT JOIN connections k ON k.id = a.connection_id AND k.user_id = a.user_id
-         WHERE t.user_id = $1 AND t.voided_at IS NULL AND a.tracked AND t.booked_on <= $2
+         WHERE t.user_id = $1 AND t.voided_at IS NULL AND a.tracked AND d.counts_on <= $2
            AND k.provider IS DISTINCT FROM 'trading212'
-         ORDER BY t.booked_on, t.id",
+         ORDER BY d.counts_on, t.id",
     )
     .bind(user_id)
     .bind(today)
@@ -162,7 +174,7 @@ pub(crate) async fn load(
     let mut other_currencies = Vec::new();
     for row in rows {
         if row.currency != currency {
-            other_currencies.push(row.booked_on);
+            other_currencies.push(row.counts_on);
             continue;
         }
         let name = row.counterparty_name.clone().unwrap_or(row.description);
@@ -174,6 +186,7 @@ pub(crate) async fn load(
             },
         );
         let flow = flow_of(
+            &row.kind,
             row.flow.as_deref(),
             row.transfer_into.as_deref(),
             row.saves,
@@ -186,14 +199,12 @@ pub(crate) async fn load(
         }
         txs.push(Tx {
             id: row.id,
-            booked_on: row.booked_on,
+            booked_on: row.counts_on,
             amount_minor: row.amount_minor,
             flow,
             plan_item: row.plan_item_id,
             category,
-            on_savings_account: AccountKind::parse(&row.kind)
-                .ok_or_else(|| unexpected("account kind", &row.kind))?
-                .holds_savings(),
+            on_savings_account: account_kind(&row.kind)?.holds_savings(),
             payer: Payer {
                 name: row.counterparty_name,
                 iban: row.counterparty_iban,

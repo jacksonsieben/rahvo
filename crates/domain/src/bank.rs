@@ -167,12 +167,23 @@ pub fn currencies<'a>(own: &'a str, balances: impl IntoIterator<Item = &'a str>)
     found
 }
 
-/// Checking, or savings when the bank says so. The user can change it.
+/// Checking, or savings or a credit card when the bank says so. The user can change it.
 pub fn kind(account: &BankAccount<'_>) -> AccountKind {
     match account.cash_account_type {
         Some("SVGS") => AccountKind::Savings,
+        Some("CARD") => AccountKind::CreditCard,
         _ => AccountKind::Checking,
     }
+}
+
+/// The last four digits of a card's number, masked or not: all that Rahvo keeps
+/// of it.
+pub fn card_end(number: &str) -> Option<String> {
+    let kept: Vec<char> = number.chars().filter(|c| !" -".contains(*c)).collect();
+    let end = kept.last_chunk::<4>()?;
+    end.iter()
+        .all(char::is_ascii_digit)
+        .then(|| end.iter().collect())
 }
 
 /// What to call a new account: the bank's or user's name for it, else the
@@ -316,18 +327,29 @@ mod tests {
     }
 
     #[test]
-    fn savings_when_the_bank_says_so() {
-        let savings = BankAccount {
-            cash_account_type: Some("SVGS"),
-            ..BankAccount::default()
-        };
-        assert_eq!(kind(&savings), AccountKind::Savings);
-        for other in [Some("CACC"), Some("CARD"), None] {
+    fn savings_or_a_card_when_the_bank_says_so() {
+        for (said, expected) in [
+            (Some("SVGS"), AccountKind::Savings),
+            (Some("CARD"), AccountKind::CreditCard),
+            (Some("CACC"), AccountKind::Checking),
+            (Some("LOAN"), AccountKind::Checking),
+            (None, AccountKind::Checking),
+        ] {
             let account = BankAccount {
-                cash_account_type: other,
+                cash_account_type: said,
                 ..BankAccount::default()
             };
-            assert_eq!(kind(&account), AccountKind::Checking);
+            assert_eq!(kind(&account), expected, "{said:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_end_of_a_card_number_is_kept() {
+        for masked in ["522185******4021", "5221 8500 0000 4021", "XXXX-4021"] {
+            assert_eq!(card_end(masked).as_deref(), Some("4021"), "{masked}");
+        }
+        for unknown in ["", "****", "21", "4021********"] {
+            assert_eq!(card_end(unknown), None, "{unknown}");
         }
     }
 

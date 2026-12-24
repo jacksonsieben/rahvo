@@ -173,6 +173,15 @@ pub struct Account {
     pub currency: String,
     #[serde(rename = "cash_account_type")]
     pub kind: AccountKind,
+    /// The most that may be owed on it.
+    #[serde(default, deserialize_with = "if_readable")]
+    pub credit_limit: Option<Amount>,
+}
+
+/// Something only shown never costs the account it comes with.
+fn if_readable<'de, D: Deserializer<'de>>(input: D) -> Result<Option<Amount>, D::Error> {
+    let value = Value::deserialize(input)?;
+    Ok(Amount::deserialize(&value).ok())
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize)]
