@@ -18,7 +18,7 @@ const TRANSFER_WORDS: &[&str] = &[
 ];
 
 /// The words of a text, whatever its case, accents and punctuation.
-pub(super) fn words(text: &str) -> Vec<String> {
+pub(crate) fn words(text: &str) -> Vec<String> {
     let folded: String = text.chars().flat_map(char::to_lowercase).fold(
         String::with_capacity(text.len()),
         |mut folded, letter| {
@@ -82,7 +82,7 @@ pub(super) fn says_transfer(description: &str) -> bool {
 }
 
 /// An IBAN as it is compared; `None` when there is nothing in it.
-pub(super) fn iban(text: Option<&str>) -> Option<String> {
+pub(crate) fn iban(text: Option<&str>) -> Option<String> {
     let iban: String = text?
         .chars()
         .filter(char::is_ascii_alphanumeric)

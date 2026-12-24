@@ -51,6 +51,8 @@ pub enum Invalid {
     DateInvalid,
     DueDayInvalid,
     RuleInvalid,
+    RuleEmpty,
+    RuleDaysInvalid,
 }
 
 impl Invalid {
@@ -65,6 +67,8 @@ impl Invalid {
             Self::DateInvalid => "date_invalid",
             Self::DueDayInvalid => "due_day_invalid",
             Self::RuleInvalid => "rule_invalid",
+            Self::RuleEmpty => "rule_empty",
+            Self::RuleDaysInvalid => "rule_days_invalid",
         }
     }
 
@@ -80,6 +84,8 @@ impl Invalid {
             Self::RuleInvalid => {
                 "A rule needs either an IBAN or at least 3 letters of the description"
             }
+            Self::RuleEmpty => "A rule needs a condition",
+            Self::RuleDaysInvalid => "The days of the month must be between 1 and 31",
         }
     }
 }

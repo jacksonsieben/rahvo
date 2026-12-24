@@ -8,6 +8,7 @@
 pub mod annotation;
 pub mod auth;
 pub mod bank;
+pub mod categorise;
 pub mod category;
 pub mod flow;
 pub mod history;

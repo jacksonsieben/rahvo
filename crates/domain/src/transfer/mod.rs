@@ -15,7 +15,7 @@ pub mod rule;
 #[cfg(test)]
 mod rule_tests;
 mod score;
-mod words;
+pub(crate) mod words;
 
 use std::collections::HashMap;
 
