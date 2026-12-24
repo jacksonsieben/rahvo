@@ -409,7 +409,12 @@ Bodies typed in `api-types`, errors as `{"error": {"code", "message"}}`.
 | `DELETE /api/categories/{id}` | Own only, and only when nothing ever pointed at it (`category_in_use` otherwise) |
 | `PUT /api/transactions/{id}/category` | Body: own category id or built-in key, or null to clear the `user` row. Optional `rule` to create with it |
 | `POST /api/transactions/category` | Bulk: ids and category |
-| `POST /api/rules/preview` | What a rule change would do (counts, closed periods, month effect); nothing stored |
+| `POST /api/transactions/category/undo` | Takes back a choice: the body is what the choice answered |
+| `GET /api/transactions/{id}/category-rules` | The rules that could be offered with a choice, the surest first |
+| `GET /api/review/categories` | What has no category, grouped by payee |
+| `GET /api/category-rules`, `POST`, `PUT` and `DELETE /api/category-rules/{id}` | The rules, in their order |
+| `PUT /api/category-rules/order` | Every rule's id, in the new order |
+| `POST /api/category-rules/preview` | What a rule change would do (counts, closed periods, month effect); nothing stored |
 
 ## Examples
 
@@ -462,10 +467,11 @@ Categories from the built-in list. Accounts as in [03](03-transfers.md):
 
 ## As built
 
-What the rules (`crates/domain/src/category.rs`) and their storage
-(`crates/api/src/categories.rs`, `migrations/0014_categories.sql`) settle where
-the text above leaves room. Rules, suggestions, their questions in the review
-queue and categorising several transactions at once are not there yet.
+What the code settles where the text above leaves room: the categories
+(`crates/domain/src/category.rs`, `crates/api/src/categories.rs`,
+`migrations/0014_categories.sql`), then the rules and suggestions
+(`crates/domain/src/categorise/`, `crates/api/src/categorise.rs` and
+`category_rules.rs`, `migrations/0017_category_rules.sql`).
 
 - **A category is one string in the API**: a built-in one's key (`groceries`) or
   an own one's id. Built-in names come in the language asked for
@@ -498,6 +504,37 @@ queue and categorising several transactions at once are not there yet.
   `category=none` for the expenses and incomes without one.
 - **Totals** (`Month.categories`) are in the main income's currency, as the rest
   of the month.
+- **Rules about categories are apart from the ones about transfers**
+  ([03](03-transfers.md)): their own table and routes. The transfer ones run
+  first, and the rules screen shows them on top.
+- **Conditions:** payee, words in the description, account number, account, side,
+  amount and days of the month (the last day may be before the first: 28 to 5).
+  The weekday is not one yet: the approved mockup has no field for it. Amounts are strict:
+  "above 15.00" leaves 15.00 out. The side alone is not a rule (`rule_empty`).
+  On a credit card the day is the one of the purchase, as in the month, and
+  money in is a refund: it takes an expense category ([07](07-credit-cards.md)).
+- **Where a kept rule goes.** When another of the same kind has the same
+  conditions, that one sets the new category instead. Otherwise it goes above the
+  first rule that would give the chosen transactions another category, or it
+  would do nothing for the next ones like them; with none, it goes last.
+- **A rule with no effect says why.** The list has how many transactions each
+  one set, how many of those are in closed months, and `overtaken`: how many it
+  fits but a rule above decides. Zero set and some overtaken means "move it up".
+- **Narrowing a rule** offers to keep the old one just below, for what the new
+  one no longer fits (`keep_rest`, checked by default): example 3 in one step.
+- **"Yes" and "Right" save with one tap**, as a choice of the person, without
+  offering a rule: the approved mockup shows none there. "Pick another" does.
+- **Several at once** offers no rule. All of them must take the same kind of
+  category. The approved mockup has it from 720 px; on a phone, the groups of
+  Review do it.
+- **Undo** sends back what the choice answered: what each transaction had been
+  given before, and the rule that was kept or changed.
+- **A question about categories is a group of one payee.** They are under the
+  questions about transfers; the badge in the navigation counts only the
+  latter, and the section has a count of its own. What moves inside an
+  investment account, or on one that isn't tracked, is not asked about: the
+  month doesn't see it ([08](08-investments.md)).
+- **Unplanned by category** is of the open month, by top-level category.
 
 ## Decided
 

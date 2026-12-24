@@ -42,6 +42,8 @@
   /** The places reached from another one, which stays marked. */
   const PART_OF: Partial<Record<Place, Place>> = {
     categories: 'settings',
+    'category-rules': 'settings',
+    unplanned: 'month',
     card: 'accounts',
     investment: 'accounts',
     dividends: 'accounts',
@@ -51,8 +53,9 @@
 
   /** Where the back button of a place under another leads. */
   const back = $derived.by((): { to: Path; label: MessageKey } | null => {
-    if (place === 'plan') return { to: '/', label: 'plan.back' };
-    if (place === 'categories') return { to: '/settings', label: 'categories.back' };
+    if (place === 'plan' || place === 'unplanned') return { to: '/', label: 'plan.back' };
+    if (place === 'categories' || place === 'category-rules')
+      return { to: '/settings', label: 'categories.back' };
     if (place === 'card') return { to: '/accounts', label: 'cards.back' };
     if (place === 'investment') return { to: '/accounts', label: 'invest.back_accounts' };
     if (place === 'dividends')

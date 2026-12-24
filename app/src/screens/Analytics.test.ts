@@ -82,6 +82,16 @@ const TRANSPORT = {
   plan_item_id: null,
 };
 
+const PARKING_RULE = {
+  payee: 'Parking',
+  description: null,
+  counterparty_iban: null,
+  account_id: null,
+  side: null,
+  amount: null,
+  days: null,
+};
+
 /** A server with one period per start asked for (`open` without one). */
 function server(
   periods: Record<string, Spending | null>,
@@ -94,8 +104,24 @@ function server(
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost');
     if ((init?.method ?? 'GET') !== 'GET') {
-      writes.push({ path: url.pathname, body: JSON.parse(String(init?.body)) });
-      return new Response(null, { status: 204 });
+      const body: unknown = JSON.parse(String(init?.body));
+      if (url.pathname === '/api/category-rules/preview') {
+        const month = { today: TODAY, currency: 'EUR', month: openMonth() };
+        return Response.json({
+          transactions: 0,
+          moves: [],
+          closed: [],
+          narrows: false,
+          before: month,
+          after: month,
+        });
+      }
+      writes.push({ path: url.pathname, body });
+      return Response.json({
+        before: [{ transaction_id: 't6', category: null }],
+        rule: { id: 'parking', was: null },
+        others: 0,
+      });
     }
     paths.push(url.pathname);
     switch (url.pathname) {
@@ -117,6 +143,8 @@ function server(
         return Response.json(url.searchParams.get('category') === 'none' ? [PARKING] : []);
       case '/api/categories':
         return Response.json([TRANSPORT]);
+      case '/api/transactions/t6/category-rules':
+        return Response.json([PARKING_RULE]);
       case '/api/analytics/spending': {
         asked.push(url.searchParams);
         const from = url.searchParams.get('from') ?? 'open';
@@ -226,11 +254,18 @@ describe('analytics', () => {
     expect(screen.getByRole('dialog', { name: 'Uncategorised' })).toBeVisible();
 
     await fireEvent.click(await row(/^Categorise: Parking/));
-    const before = asked.length;
     await fireEvent.click(await row(/^Transport/));
+    const offer = await screen.findByRole('dialog', { name: /^Parking/ });
+    await waitFor(() => expect(offer).toHaveTextContent('From now on, payments to Parking'));
+    expect(writes).toEqual([]);
+    const before = asked.length;
+    await fireEvent.click(await row(/^Save$/));
     await waitFor(() => expect(asked.length).toBeGreaterThan(before));
     expect(writes).toEqual([
-      { path: '/api/transactions/t6/category', body: { category: 'transport' } },
+      {
+        path: '/api/transactions/t6/category',
+        body: { category: 'transport', rule: PARKING_RULE },
+      },
     ]);
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Parking/ })).toBeNull());
     expect(screen.getByRole('dialog', { name: 'Uncategorised' })).toBeVisible();

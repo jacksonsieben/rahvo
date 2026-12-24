@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import type { Api, Change, MonthPreview } from '../../lib/api/client';
+  import { previewOf } from '../../lib/entry/preview.svelte';
   import { effects } from '../../lib/entry/text';
   import { t } from '../../lib/i18n/index.svelte';
 
@@ -32,39 +33,11 @@
     plan?: boolean;
   } = $props();
 
-  /** Long enough not to ask at every key. */
-  const PAUSE_MS = 250;
-
-  const asked = $derived(JSON.stringify(change));
-  let preview = $state.raw<MonthPreview | null>(null);
-  let failed = $state(false);
-
-  $effect(() => {
-    const key = asked;
-    if (key === 'null') {
-      preview = null;
-      failed = false;
-      return;
-    }
-    let current = true;
-    const timer = setTimeout(async () => {
-      try {
-        const answer = await api.previewMonth(today, JSON.parse(key));
-        if (!current) return;
-        preview = answer;
-        failed = false;
-      } catch {
-        if (current) {
-          preview = null;
-          failed = true;
-        }
-      }
-    }, PAUSE_MS);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  });
+  const tried = previewOf(
+    () => change,
+    (one) => api.previewMonth(today, one),
+  );
+  const preview = $derived(tried.answer);
 
   const rows = $derived(preview ? effects(preview.before, preview.after, { envelopes, plan }) : []);
   const under = $derived(preview && explain ? explain(preview) : '');
@@ -72,9 +45,9 @@
 
 <div class="en-fx" aria-live="polite">
   <p class="overline">{t('entry.fx_title')}</p>
-  {#if asked === 'null'}
+  {#if !tried.asked}
     <p>{note}</p>
-  {:else if failed}
+  {:else if tried.failed}
     <p>{t('entry.fx_failed')}</p>
   {:else if !preview}
     <p>{t('entry.fx_working')}</p>

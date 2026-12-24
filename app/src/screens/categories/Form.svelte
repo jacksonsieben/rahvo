@@ -14,7 +14,9 @@
   import Choice from '../entry/Choice.svelte';
   import Field from '../entry/Field.svelte';
   import Head from '../entry/Head.svelte';
+  import { navigate } from '../../lib/router.svelte';
   import Chip from './Chip.svelte';
+  import RuleText from './RuleText.svelte';
 
   let { desk, onSee }: { desk: Desk; onSee?: ((category: string) => void) | undefined } = $props();
 
@@ -27,6 +29,7 @@
   );
   const parent = $derived(desk.categoryOf(old?.parent ?? null));
   const count = $derived(old ? countOf(desk.categories, old.id) : 0);
+  const rules = $derived(desk.categoryRules.filter(({ category }) => category === old?.id));
   const merged = $derived(desk.categoryOf(old?.merged_into ?? null));
 
   // Where it can go: any top-level one of its kind. Where it is stays a choice.
@@ -75,6 +78,21 @@
       </div>
     {/each}
   </dl>
+  {#if rules.length > 0}
+    <div>
+      <p class="overline">{t('categories.rules_that_set')}</p>
+      <ul class="ca-list">
+        {#each rules as { id, when } (id)}
+          <li><RuleText {when} kind={category.kind} accounts={desk.accounts} /></li>
+        {/each}
+      </ul>
+      <p>
+        <a class="mo-act" href="/category-rules" onclick={(e) => navigate(e, '/category-rules')}>
+          {t('category.see_rules')}
+        </a>
+      </p>
+    </div>
+  {/if}
   {#if onSee && count > 0}
     <p>
       <button class="mo-act" type="button" onclick={() => onSee(category.id)}>

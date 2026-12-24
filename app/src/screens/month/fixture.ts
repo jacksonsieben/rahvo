@@ -18,6 +18,7 @@ export function transaction(
     booked_on,
     account: 'Everyday',
     main_income,
+    category: null,
     other_side: null,
     ...change,
   };

@@ -80,6 +80,14 @@ export type Errors = Partial<
     | 'balance'
     | 'text'
     | 'into'
+    // Of a rule about categories.
+    | 'payee'
+    | 'iban'
+    | 'description'
+    | 'above'
+    | 'below'
+    | 'days'
+    | 'shown'
     | 'limit'
     | 'closing',
     string

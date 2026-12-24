@@ -5,6 +5,7 @@ import {
   Api,
   type Account,
   type Category,
+  type Categorised,
   type CategoryUpdate,
   type Me,
   type NewCategory,
@@ -58,6 +59,7 @@ const category = (id: string, name: string, rest: Partial<Category> = {}): Categ
   archived_at: null,
   merged_into: null,
   transactions: 0,
+  rules: 0,
   in_use: true,
   plan_item_id: null,
   ...rest,
@@ -93,6 +95,8 @@ function tx(id: string, name: string, amount_minor: number, rest: Partial<Transa
     category_item_id: null,
     category: null,
     idle_category: null,
+    category_rule_id: null,
+    suggestion: null,
     transfer: null,
     ...rest,
   };
@@ -186,10 +190,22 @@ function server(change: Partial<State> = {}) {
     };
     if (place === 'transactions') {
       const given = body as Partial<Transaction>;
+      if (id === 'category') {
+        const [first] = (body as Categorised).before;
+        state.transactions = state.transactions.map((one) =>
+          one.id === first?.transaction_id ? { ...one, category: first.category } : one,
+        );
+        return done();
+      }
+      const old = state.transactions.find((one) => one.id === id);
       if (!id) return Response.json({ ...tx('new', '', 0), ...given }, { status: 201 });
       state.transactions = state.transactions.map((one) =>
         one.id === id ? { ...one, ...given } : one,
       );
+      if (action === 'category') {
+        const before = [{ transaction_id: id, category: old?.category ?? null }];
+        return Response.json({ before, rule: null, others: 0 });
+      }
       return done();
     }
     if (place !== 'categories') return done();
@@ -215,7 +231,7 @@ function server(change: Partial<State> = {}) {
         return update({ archived_at: null, merged_into: null });
       default:
         update({ archived_at, merged_into: (body as { into: string }).into });
-        return Response.json({ transactions: 3, plan_items: 0 });
+        return Response.json({ transactions: 3, rules: 0, plan_items: 0 });
     }
   });
   return { api: new Api('', fetchFn), state, writes };
@@ -419,7 +435,7 @@ describe('the category of a transaction', () => {
     expect(await button(/^Supermarket/)).toBeInTheDocument();
   });
 
-  it('is picked with one tap, and undo takes it away', async () => {
+  it('is picked, and undo takes it away', async () => {
     const { writes } = await show('/transactions');
     await press('Uncategorised · 1');
     await press(/^Parking/);
@@ -437,7 +453,11 @@ describe('the category of a transaction', () => {
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes).toEqual([
       { method: 'PUT', path: '/api/transactions/parking/category', body: { category: 'travel' } },
-      { method: 'PUT', path: '/api/transactions/parking/category', body: { category: null } },
+      {
+        method: 'POST',
+        path: '/api/transactions/category/undo',
+        body: { before: [{ transaction_id: 'parking', category: null }], rule: null, others: 0 },
+      },
     ]);
   });
 

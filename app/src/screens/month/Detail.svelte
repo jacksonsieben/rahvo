@@ -337,6 +337,17 @@
   {:else if line === 'unplanned'}
     {#if month.unplanned.length > 0}
       <TransactionList transactions={month.unplanned} {currency} />
+      {#if !closed}
+        <div class="mo-detail__acts">
+          <a
+            class="btn btn--secondary btn--block"
+            href="/unplanned"
+            onclick={(e) => navigate(e, '/unplanned')}
+          >
+            {t('unplanned.see')}
+          </a>
+        </div>
+      {/if}
     {:else}
       <p class="mo-detail__foot">
         {t(closed ? 'month.meta_nothing_closed' : 'month.meta_nothing')}.

@@ -130,7 +130,7 @@ pub(super) fn says_card_payment(description: &str) -> bool {
 }
 
 /// An IBAN as it is compared; `None` when there is nothing in it.
-pub(super) fn iban(text: Option<&str>) -> Option<String> {
+pub(crate) fn iban(text: Option<&str>) -> Option<String> {
     let iban: String = text?
         .chars()
         .filter(char::is_ascii_alphanumeric)

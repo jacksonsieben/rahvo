@@ -43,6 +43,19 @@ import type { CategoryMark } from './generated/CategoryMark';
 import type { CategoryMerged } from './generated/CategoryMerged';
 import type { CategoryTotal } from './generated/CategoryTotal';
 import type { CategoryUpdate } from './generated/CategoryUpdate';
+import type { Categorised } from './generated/Categorised';
+import type { CategoriseRequest } from './generated/CategoriseRequest';
+import type { CategoryMove } from './generated/CategoryMove';
+import type { CategoryQuestion } from './generated/CategoryQuestion';
+import type { CategoryRule } from './generated/CategoryRule';
+import type { CategoryRuleChange } from './generated/CategoryRuleChange';
+import type { CategoryRuleOrder } from './generated/CategoryRuleOrder';
+import type { CategoryRulePreview } from './generated/CategoryRulePreview';
+import type { CategoryRuleSaved } from './generated/CategoryRuleSaved';
+import type { CategoryRuleUpdate } from './generated/CategoryRuleUpdate';
+import type { CategorySuggestion } from './generated/CategorySuggestion';
+import type { NewCategoryRule } from './generated/NewCategoryRule';
+import type { RuleConditions } from './generated/RuleConditions';
 import type { ChildrenGo } from './generated/ChildrenGo';
 import type { MergeCategory } from './generated/MergeCategory';
 import type { NewCategory } from './generated/NewCategory';
@@ -167,6 +180,17 @@ export type {
   ReviewTransaction,
   Rule,
   TransferSignal,
+};
+export type {
+  Categorised,
+  CategoryMove,
+  CategoryQuestion,
+  CategoryRule,
+  CategoryRuleChange,
+  CategoryRulePreview,
+  CategorySuggestion,
+  NewCategoryRule,
+  RuleConditions,
 };
 export type {
   Category,
@@ -523,10 +547,77 @@ export class Api {
     await this.send('PUT', `/api/transactions/${id}/flow`, body);
   }
 
-  /** Null takes away the category the person chose. */
-  async setCategory(id: string, category: string | null): Promise<void> {
-    const body: TransactionCategoryRequest = { category };
-    await this.send('PUT', `/api/transactions/${id}/category`, body);
+  /**
+   * Null takes away the category the person chose, so rules and suggestions
+   * decide again. With `rule`, what fits it gets the category too. The answer
+   * says what was written, for `undoCategorised`.
+   */
+  setCategory(
+    id: string,
+    category: string | null,
+    rule: RuleConditions | null = null,
+  ): Promise<Categorised> {
+    const body: TransactionCategoryRequest = { category, ...(rule && { rule }) };
+    return this.json('PUT', `/api/transactions/${id}/category`, body);
+  }
+
+  /** One category for several transactions: all of them or none. */
+  categorise(
+    ids: string[],
+    category: string | null,
+    rule: RuleConditions | null = null,
+  ): Promise<Categorised> {
+    const body: CategoriseRequest = { transaction_ids: ids, category, ...(rule && { rule }) };
+    return this.json('POST', '/api/transactions/category', body);
+  }
+
+  async undoCategorised(done: Categorised): Promise<void> {
+    await this.send('POST', '/api/transactions/category/undo', done);
+  }
+
+  /** The ways a rule could know the next one like this, the surest first. */
+  ruleOffers(id: string): Promise<RuleConditions[]> {
+    return this.json('GET', `/api/transactions/${id}/category-rules`);
+  }
+
+  /** The transactions without a category, by payee, the largest group first. */
+  categoryQuestions(): Promise<CategoryQuestion[]> {
+    return this.json('GET', '/api/review/categories');
+  }
+
+  /** The rules about categories, in the order they apply. */
+  categoryRules(today: string): Promise<CategoryRule[]> {
+    return this.json('GET', `/api/category-rules?today=${today}`);
+  }
+
+  /** `at` is its place: 0 is the first. */
+  addCategoryRule(body: NewCategoryRule, at: number): Promise<CategoryRuleSaved> {
+    return this.json('POST', `/api/category-rules?at=${at}`, body);
+  }
+
+  /** With `keepRest`, what it no longer fits stays with the rule as it was. */
+  changeCategoryRule(
+    id: string,
+    rule: NewCategoryRule,
+    keepRest = false,
+  ): Promise<CategoryRuleSaved> {
+    const body: CategoryRuleUpdate = { rule, keep_rest: keepRest };
+    return this.json('PUT', `/api/category-rules/${id}`, body);
+  }
+
+  async deleteCategoryRule(id: string): Promise<void> {
+    await this.send('DELETE', `/api/category-rules/${id}`);
+  }
+
+  /** Every rule, in its new order. */
+  async orderCategoryRules(ids: string[]): Promise<void> {
+    const body: CategoryRuleOrder = { ids };
+    await this.send('PUT', '/api/category-rules/order', body);
+  }
+
+  /** What a change would do to the whole history; nothing is saved. */
+  previewCategoryRule(today: string, change: CategoryRuleChange): Promise<CategoryRulePreview> {
+    return this.json('POST', `/api/category-rules/preview?today=${today}`, change);
   }
 
   /*

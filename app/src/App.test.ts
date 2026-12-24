@@ -138,6 +138,8 @@ function server(
       case 'GET /api/plan-items':
       case 'GET /api/review':
       case 'GET /api/rules':
+      case 'GET /api/category-rules':
+      case 'GET /api/review/categories':
       case 'GET /api/transfers/rejected':
         return me ? Response.json([]) : error(401, 'unauthorized');
       case 'GET /api/open-banking':

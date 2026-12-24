@@ -34,6 +34,7 @@
   import Accounts from './screens/Accounts.svelte';
   import Card from './screens/Card.svelte';
   import Categories from './screens/Categories.svelte';
+  import CategoryRules from './screens/CategoryRules.svelte';
   import Analytics from './screens/Analytics.svelte';
   import AddButton from './screens/entry/AddButton.svelte';
   import Toast from './screens/entry/Toast.svelte';
@@ -47,6 +48,7 @@
   import Setup from './screens/Setup.svelte';
   import SignIn from './screens/SignIn.svelte';
   import Transactions from './screens/Transactions.svelte';
+  import Unplanned from './screens/Unplanned.svelte';
 
   let {
     api: given,
@@ -223,6 +225,8 @@
     'investment',
     'dividends',
     'categories',
+    'category-rules',
+    'unplanned',
   ];
 
   /** Loads what the place on screen shows, in the open month. */
@@ -356,6 +360,8 @@
     dividends: 'invest.dividends',
     settings: 'nav.settings',
     categories: 'categories.title',
+    'category-rules': 'crules.title',
+    unplanned: 'unplanned.title',
     account: 'account.yours',
     'sign-in': 'sign_in.title',
     setup: 'setup.title',
@@ -398,8 +404,15 @@
 {#snippet writeActions()}
   {#if place === 'accounts'}
     <AddButton label={t('accounts.add_title')} onclick={() => (adding = true)} />
-  {:else if place === 'transactions' && desk.handAccounts.length > 0}
-    <AddButton label={t('transactions.new')} onclick={() => desk.show('new-tx')} />
+  {:else if place === 'transactions'}
+    {#if desk.transactions.length > 0 && !desk.picked}
+      <button class="btn btn--ghost ca-select" type="button" onclick={() => desk.select(true)}>
+        {t('transactions.select')}
+      </button>
+    {/if}
+    {#if desk.handAccounts.length > 0}
+      <AddButton label={t('transactions.new')} onclick={() => desk.show('new-tx')} />
+    {/if}
   {:else if place === 'categories'}
     <AddButton label={t('categories.add')} onclick={() => desk.show('new-category')} />
   {/if}
@@ -469,6 +482,10 @@
       {#key account}<Dividends {api} {account} today={day} />{/key}
     {:else if place === 'categories'}
       <Categories {api} {desk} onRetry={load} onSee={see} />
+    {:else if place === 'category-rules'}
+      <CategoryRules {api} {desk} onRetry={load} />
+    {:else if place === 'unplanned'}
+      <Unplanned {desk} error={desk.error ?? month.error} onRetry={load} onSee={see} />
     {:else if place === 'account'}
       <Account {api} {me} onChanged={(next) => (me = next)} onSignOut={signOut} />
     {:else}

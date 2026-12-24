@@ -63,6 +63,10 @@
         <dd class="amount">{category.transactions}</dd>
       </div>
       <div>
+        <dt>{t('crules.title')}</dt>
+        <dd class="amount">{category.rules}</dd>
+      </div>
+      <div>
         <dt>{t('categories.plan_items')}</dt>
         <dd class="amount">{covering}</dd>
       </div>

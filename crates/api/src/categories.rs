@@ -1,6 +1,6 @@
 //! Categories (docs/spec/05-categories.md). The rules are in
-//! `rahvo_domain::category`; this keeps the user's own ones and which category
-//! each transaction was given.
+//! `rahvo_domain::category`; this keeps the user's own ones. Which one each
+//! transaction has is [`crate::categorise`]'s.
 //!
 //! | Route | What |
 //! |---|---|
@@ -13,7 +13,6 @@
 //! | `POST /api/categories/{id}/merge` | makes it count as another one |
 //! | `POST /api/categories/{key}/hide` | takes a built-in one out of the pickers |
 //! | `POST /api/categories/{key}/unhide` | brings it back |
-//! | `PUT /api/transactions/{id}/category` | gives a transaction a category, or none |
 //!
 //! `?language=` is the one the user reads Rahvo in: the built-in names are in it,
 //! and a name of the user's can't be one of them.
@@ -25,7 +24,7 @@ use axum::{
     Json, Router,
     extract::State,
     http::StatusCode,
-    routing::{get, patch, post, put},
+    routing::{get, patch, post},
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use rahvo_domain::{
@@ -33,7 +32,6 @@ use rahvo_domain::{
         BuiltIn, Categories, CategoryId, CategoryKind, ChildrenGo, Language, Mark, Merged, Own,
         Refused,
     },
-    flow::Flow,
     record,
 };
 use serde::Deserialize;
@@ -43,9 +41,10 @@ use uuid::Uuid;
 use crate::{
     ApiError, AppState,
     auth::CurrentUser,
+    categorise, category_rules,
     json::{JsonBody, PathParam, QueryParams},
     month::load::{self as ledger, unexpected},
-    record as transactions, transfers,
+    transfers,
 };
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -57,7 +56,6 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/categories/{id}/merge", post(merge))
         .route("/api/categories/{id}/hide", post(hide))
         .route("/api/categories/{id}/unhide", post(unhide))
-        .route("/api/transactions/{id}/category", put(set_category))
 }
 
 /// A field of a category that the domain refused, or a change to one.
@@ -256,7 +254,8 @@ async fn all(
         "SELECT c.category_id, c.category_key, count(*)
          FROM transaction_categories c
          JOIN transactions t ON t.id = c.transaction_id AND t.user_id = c.user_id
-         WHERE c.user_id = $1 AND c.source <> 'suggestion' AND t.voided_at IS NULL
+         WHERE c.user_id = $1 AND (c.source <> 'suggestion' OR c.accepted)
+           AND t.voided_at IS NULL
          GROUP BY c.category_id, c.category_key",
     )
     .bind(user_id)
@@ -266,6 +265,10 @@ async fn all(
     for (id, key, count) in given {
         let id = categories.resolve(id_of(id, key.as_deref())?);
         *transactions.entry(id).or_default() += count;
+    }
+    let mut rules: HashMap<CategoryId, usize> = HashMap::new();
+    for rule in category_rules::load(db, user_id).await? {
+        *rules.entry(categories.resolve(rule.category)).or_default() += 1;
     }
     let in_use: HashSet<Uuid> = in_use(db, user_id).await?.into_iter().collect();
 
@@ -298,6 +301,7 @@ async fn all(
                 transactions: transactions
                     .get(&id)
                     .map_or(0, |count| u32::try_from(*count).unwrap_or(u32::MAX)),
+                rules: rules.get(&id).copied().map_or(0, categorise::count),
                 in_use: own.is_none_or(|own| in_use.contains(&own.id)),
                 plan_item_id: coverage.item(categories, id),
             })
@@ -306,10 +310,12 @@ async fn all(
 }
 
 /// The user's categories something points at: a transaction (a deleted one can
-/// be brought back), a plan item, a child, or one merged into it.
+/// be brought back), a rule, a plan item, a child, or one merged into it.
 async fn in_use(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT category_id FROM transaction_categories
+         WHERE user_id = $1 AND category_id IS NOT NULL
+         UNION SELECT category_id FROM category_rules
          WHERE user_id = $1 AND category_id IS NOT NULL
          UNION SELECT category_id FROM plan_item_categories
          WHERE user_id = $1 AND category_id IS NOT NULL
@@ -469,6 +475,7 @@ async fn archive(
     .bind(&gone)
     .execute(&mut *tx)
     .await?;
+    categorise::recompute(&mut tx, user.id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -515,6 +522,7 @@ async fn unarchive(
     .bind(&back)
     .execute(&mut *tx)
     .await?;
+    categorise::recompute(&mut tx, user.id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -544,10 +552,13 @@ async fn merge(
         .filter(|other| categories.resolve(CategoryId::Own(other.id)) == CategoryId::Own(own.id))
         .map(|other| other.id)
         .collect();
-    let (transactions, plan_items): (i64, i64) = sqlx::query_as(
+    let (transactions, rules, plan_items): (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM transaction_categories c
                  JOIN transactions t ON t.id = c.transaction_id AND t.user_id = c.user_id
-                 WHERE c.user_id = $1 AND c.category_id = ANY($2) AND t.voided_at IS NULL),
+                 WHERE c.user_id = $1 AND c.category_id = ANY($2) AND t.voided_at IS NULL
+                   AND (c.source <> 'suggestion' OR c.accepted)),
+                (SELECT count(*) FROM category_rules
+                 WHERE user_id = $1 AND category_id = ANY($2)),
                 (SELECT count(DISTINCT plan_item_id) FROM plan_item_categories
                  WHERE user_id = $1 AND category_id = ANY($2))",
     )
@@ -568,10 +579,12 @@ async fn merge(
     .bind(children == ChildrenGo::UnderTarget)
     .execute(&mut *tx)
     .await?;
+    categorise::recompute(&mut tx, user.id).await?;
     tx.commit().await?;
     let count = |value: i64| u32::try_from(value).unwrap_or(u32::MAX);
     Ok(Json(api::CategoryMerged {
         transactions: count(transactions),
+        rules: count(rules),
         plan_items: count(plan_items),
     }))
 }
@@ -589,14 +602,20 @@ async fn hide(
     user: CurrentUser,
     PathParam(key): PathParam<String>,
 ) -> Result<StatusCode, ApiError> {
+    let key = built_in(&key)?;
+    let mut tx = state.pool.begin().await?;
+    transfers::lock(&mut tx, user.id).await?;
     sqlx::query(
         "INSERT INTO hidden_categories (user_id, category_key) VALUES ($1, $2)
          ON CONFLICT DO NOTHING",
     )
     .bind(user.id)
-    .bind(built_in(&key)?)
-    .execute(&state.pool)
+    .bind(key)
+    .execute(&mut *tx)
     .await?;
+    // What is hidden isn't suggested.
+    categorise::recompute(&mut tx, user.id).await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -608,80 +627,16 @@ async fn unhide(
 ) -> Result<StatusCode, ApiError> {
     let key = built_in(&key)?;
     let parent = BuiltIn::find(key).and_then(|category| category.parent);
+    let mut tx = state.pool.begin().await?;
+    transfers::lock(&mut tx, user.id).await?;
     sqlx::query("DELETE FROM hidden_categories WHERE user_id = $1 AND category_key IN ($2, $3)")
         .bind(user.id)
         .bind(key)
         .bind(parent)
-        .execute(&state.pool)
+        .execute(&mut *tx)
         .await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/* ------------------------------------------------------- on a transaction */
-
-async fn set_category(
-    State(state): State<AppState>,
-    user: CurrentUser,
-    PathParam(id): PathParam<Uuid>,
-    JsonBody(body): JsonBody<api::TransactionCategoryRequest>,
-) -> Result<StatusCode, ApiError> {
-    let mut tx = state.pool.begin().await?;
-    categorise(&mut tx, user.id, id, body.category.as_deref()).await?;
+    // What is hidden isn't suggested.
+    categorise::recompute(&mut tx, user.id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// Gives a transaction a category, or takes away the one the user chose:
-/// `PUT /api/transactions/{id}/category` and its preview.
-pub(crate) async fn categorise(
-    db: &mut PgConnection,
-    user_id: Uuid,
-    id: Uuid,
-    category: Option<&str>,
-) -> Result<(), ApiError> {
-    let flow = transactions::flow_now(db, user_id, id).await?;
-    match category {
-        Some(category) => give(db, user_id, id, category, flow).await,
-        None => {
-            sqlx::query(
-                "DELETE FROM transaction_categories
-                 WHERE transaction_id = $1 AND user_id = $2 AND source = 'user'",
-            )
-            .bind(id)
-            .bind(user_id)
-            .execute(db)
-            .await?;
-            Ok(())
-        }
-    }
-}
-
-/// Writes the category of a transaction that is of this `flow`.
-pub(crate) async fn give(
-    db: &mut PgConnection,
-    user_id: Uuid,
-    transaction: Uuid,
-    category: &str,
-    flow: Flow,
-) -> Result<(), ApiError> {
-    let categories = load(db, user_id).await?;
-    let id = known(&categories, category)?;
-    if categories.counted(id, flow).is_none() {
-        return Err(Refused::WrongKind.into());
-    }
-    sqlx::query(
-        "INSERT INTO transaction_categories
-             (transaction_id, user_id, category_id, category_key, source)
-         VALUES ($1, $2, $3, $4, 'user')
-         ON CONFLICT (transaction_id) DO UPDATE
-         SET category_id = excluded.category_id, category_key = excluded.category_key,
-             source = 'user'",
-    )
-    .bind(transaction)
-    .bind(user_id)
-    .bind(id.own())
-    .bind(id.key())
-    .execute(db)
-    .await?;
-    Ok(())
 }

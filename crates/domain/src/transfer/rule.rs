@@ -11,7 +11,7 @@ use crate::record::{Invalid, TEXT_MAX_CHARS};
 
 /// The fewest letters and digits a description is recognised by: less is in too
 /// many of them.
-const DESCRIPTION_MIN_CHARS: usize = 3;
+pub(crate) const DESCRIPTION_MIN_CHARS: usize = 3;
 
 /// "Money from this account to that payee is a transfer to that account", or is
 /// never one.
@@ -95,7 +95,7 @@ impl Payee {
 
 /// The part of a description that stays from one time to the next: without
 /// numbers, dates and references.
-fn steady(description: &str) -> String {
+pub(crate) fn steady(description: &str) -> String {
     let parts: Vec<&str> = description.split_whitespace().collect();
     let numbered = |at: usize| {
         parts

@@ -22,6 +22,10 @@ account: string,
  */
 main_income: boolean, 
 /**
+ * The category it counts in.
+ */
+category: string | null, 
+/**
  * The other side of a transfer; null when it is none.
  */
 other_side: OtherSide | null, };

@@ -36,6 +36,10 @@ merged_into: string | null,
  */
 transactions: number, 
 /**
+ * How many of the user's rules set it.
+ */
+rules: number, 
+/**
  * Something points at it, so it can't be deleted.
  */
 in_use: boolean, 

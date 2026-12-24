@@ -341,6 +341,9 @@ async fn the_open_period_and_its_year_are_projected(pool: PgPool) {
 async fn the_preview_has_analytics_to_show(pool: PgPool) {
     let seed = include_str!("../../../deploy/preview/seed.sql");
     sqlx::raw_sql(seed).execute(&pool).await.unwrap();
+    // Its transfers, rules and suggestions, as the server works them out on its own.
+    let users = rahvo_api::transfers::recompute_stale(&pool).await.unwrap();
+    assert!(users > 0);
     let today: String = sqlx::query_scalar("SELECT current_date::text")
         .fetch_one(&pool)
         .await
@@ -363,7 +366,14 @@ async fn the_preview_has_analytics_to_show(pool: PgPool) {
     assert!(alex["usual_minor"].is_number());
     assert_eq!(alex["categories"][0]["category"], "housing");
     let none = category(&alex, None);
-    assert_eq!(none["transactions"].as_array().unwrap().len(), 2);
+    // The pharmacy is only suggested, not surely enough to count.
+    let names: Vec<_> = none["transactions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tx| tx["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Pharmacy", "Bookshop", "Parking"]);
 
     let projected = async |who: &str| {
         let user = sign_in(&app, &format!("{who}@example.com"), "rahvo preview only").await;
@@ -381,9 +391,6 @@ async fn the_preview_has_analytics_to_show(pool: PgPool) {
     let tess = view("transfers").await;
     assert_eq!(tess["left_out"].as_array().unwrap().len(), 1);
 
-    // The server pairs the transfers on its own.
-    let users = rahvo_api::transfers::recompute_stale(&pool).await.unwrap();
-    assert!(users > 0);
     // As the month's Saving: €150.00 put in and €230.00 taken out to spend.
     let ivy = view("invest").await;
     assert_eq!(ivy["kept_minor"], -8_000);
