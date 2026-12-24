@@ -8,14 +8,17 @@
   import { MediaQuery } from 'svelte/reactivity';
   import type { Opened } from '../lib/analytics.svelte';
   import type { Api, Carry, Change, MonthItem, MonthTransaction } from '../lib/api/client';
-  import { capital, monthName, nextMonth, shortDay } from '../lib/dates';
+  import type { Connections } from '../lib/connections.svelte';
+  import { capital, dayRange, monthName, nextMonth, shortDay } from '../lib/dates';
   import { errorText } from '../lib/errors';
   import { locale, t, tn } from '../lib/i18n/index.svelte';
   import type { LineKey } from '../lib/month/cascade';
   import type { MonthData } from '../lib/month/data.svelte';
   import { lineTitle, subtitle, title } from '../lib/month/text';
   import ErrorBanner from '../lib/ui/ErrorBanner.svelte';
+  import Icon from '../lib/ui/Icon.svelte';
   import Sheet from '../lib/ui/Sheet.svelte';
+  import Warnings from './accounts/Warnings.svelte';
   import CarryForm from './month/CarryForm.svelte';
   import CarrySaved from './month/CarrySaved.svelte';
   import Cascade from './month/Cascade.svelte';
@@ -32,6 +35,7 @@
   let {
     api,
     data,
+    banks,
     today,
     questions = 0,
     onOpen,
@@ -39,6 +43,7 @@
   }: {
     api: Api;
     data: MonthData;
+    banks: Connections;
     /** The day it is for the person: "2026-12-18". */
     today: string;
     /** How many wait in Review. */
@@ -223,6 +228,20 @@
 
     <div class="stack-lg">
       {#if failed && !sheet}<ErrorBanner message={failed} />{/if}
+      <Warnings {api} connections={banks} />
+      {#if month.gaps.length > 0}
+        <div class="banner banner--warn" role="note">
+          <Icon name="info" />
+          <div>
+            {#each month.gaps as gap (gap.account + gap.from + gap.to)}
+              <b class="d-block">
+                {t('month.gap', { days: dayRange(gap.from, gap.to), account: gap.account })}
+              </b>
+            {/each}
+            {t('month.gap_text')}
+          </div>
+        </div>
+      {/if}
       {#if carrySaved === month.period.start && previous}
         <div class="mo-saved" tabindex="-1" bind:this={savedNote}>
           <CarrySaved
@@ -429,6 +448,7 @@
     {/if}
   </Sheet>
 {:else if data.view}
+  <Warnings {api} connections={banks} />
   <Empty today={new Date(`${today}T00:00:00`)} />
 {:else if data.loading}
   <p class="sr-only" role="status">{t('month.loading')}</p>

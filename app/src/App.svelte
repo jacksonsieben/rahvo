@@ -8,11 +8,13 @@
   import { untrack } from 'svelte';
   import { AnalyticsData, type Opened } from './lib/analytics.svelte';
   import { Api, ApiError, apiBaseUrl, type Me, type SetupStatus } from './lib/api/client';
+  import { Connections } from './lib/connections.svelte';
   import { capital, isoDay, monthName } from './lib/dates';
   import { Desk } from './lib/entry/desk.svelte';
   import { providerErrorText } from './lib/errors';
   import { t, type MessageKey } from './lib/i18n/index.svelte';
   import { MonthData } from './lib/month/data.svelte';
+  import { notifyEnding } from './lib/notify';
   import { current, go, guard, pathOf, PRIVATE, type Place } from './lib/router.svelte';
   import { hostOf, isApp, savedServer, savedToken, saveServer } from './lib/server';
   import ErrorBanner from './lib/ui/ErrorBanner.svelte';
@@ -131,9 +133,7 @@
   function chosen(chosenServer: string) {
     if (chosenServer !== server) {
       me = null;
-      month.clear();
-      analytics.clear();
-      desk.clear();
+      forget();
     }
     saveServer(chosenServer);
     server = chosenServer;
@@ -165,14 +165,22 @@
       }
     }
     me = null;
-    month.clear();
-    analytics.clear();
-    desk.clear();
+    forget();
     go('/sign-in', { replace: true });
   }
 
   const month = new MonthData();
   const analytics = new AnalyticsData();
+  const banks = new Connections();
+
+  /** What belongs to the person signed in: someone else may be next. */
+  function forget() {
+    month.clear();
+    analytics.clear();
+    desk.clear();
+    banks.clear();
+  }
+
   const dayItIs = () => isoDay(today ?? new Date());
   let day = $state(dayItIs());
 
@@ -206,6 +214,8 @@
   function load() {
     const byHand = BY_HAND.includes(place);
     if (place === 'month' || byHand) void openMonth(null);
+    // The accounts screen loads them itself: it waits for them.
+    if (place === 'month') void banks.load(api);
     if (byHand) void desk.load();
     if (place === 'analytics') void analytics.load(api, day);
     // Its count is in the navigation, wherever one is.
@@ -264,11 +274,24 @@
   $effect(() => {
     if (!(month.error instanceof ApiError) || month.error.status !== 401) return;
     untrack(() => {
-      month.clear();
-      analytics.clear();
-      desk.clear();
+      forget();
       void boot();
     });
+  });
+
+  const HOUR = 3_600_000;
+
+  // The apps notify an access about to end, also while left open.
+  $effect(() => {
+    if (!native || !me) return;
+    const from = api;
+    const check = async () => {
+      await banks.load(from);
+      await notifyEnding(banks.list, new Date());
+    };
+    untrack(() => void check());
+    const timer = setInterval(() => void check(), HOUR);
+    return () => clearInterval(timer);
   });
 
   /** Rahvo was opened: the investments are read again, at most once a minute. */
@@ -289,6 +312,8 @@
     if (document.hidden || !me) return;
     refreshValues();
     if (day !== dayItIs()) load();
+    // Maybe back from the bank's tab, where an access was renewed.
+    else if (place === 'month') void banks.load(api);
   }
 
   const shown = $derived(month.view?.month ?? null);
@@ -392,6 +417,7 @@
       <Month
         {api}
         data={month}
+        {banks}
         today={day}
         questions={desk.questions?.length ?? 0}
         onOpen={openMonth}
@@ -406,7 +432,7 @@
     {:else if place === 'review'}
       <Review {api} {desk} onRetry={load} />
     {:else if place === 'accounts'}
-      <Accounts {api} {me} {desk} bind:adding onRetry={load} onWrite={write} />
+      <Accounts {api} {me} {desk} {banks} bind:adding onRetry={load} onWrite={write} />
     {:else if place === 'categories'}
       <Categories {api} {desk} onRetry={load} onSee={see} />
     {:else if place === 'account'}

@@ -17,7 +17,12 @@
 //! or `none` for the ones that could have one and don't. Giving one is in
 //! [`crate::categories`].
 
-use api_types::month as api;
+use std::collections::HashMap;
+
+use api_types::{
+    bank::{AccountGap, GapReason},
+    month as api,
+};
 use axum::{
     Json, Router,
     extract::State,
@@ -75,10 +80,19 @@ struct AccountRow {
     pending: i64,
     history_start: Option<NaiveDate>,
     balance_off_minor: Option<i64>,
+    shared: bool,
     read_at: Option<DateTime<Utc>>,
     cash_minor: Option<i64>,
     invested_minor: Option<i64>,
     holdings: Option<i64>,
+}
+
+#[derive(sqlx::FromRow)]
+struct GapRow {
+    account_id: Uuid,
+    from_on: NaiveDate,
+    to_on: NaiveDate,
+    reason: String,
 }
 
 async fn accounts(
@@ -114,7 +128,7 @@ pub(crate) async fn list_accounts(
                  WHERE r.user_id = a.user_id AND r.account_id = a.id AND r.error IS NULL
                    AND r.job = 'history'
                  ORDER BY r.finished_at DESC LIMIT 1) AS balance_off_minor,
-                v.read_at, v.cash_minor, v.invested_minor, v.holdings
+                a.shared, v.read_at, v.cash_minor, v.invested_minor, v.holdings
          FROM accounts a
          LEFT JOIN LATERAL (
              SELECT s.amount_minor, s.reference_date, s.created_at, s.balance_type
@@ -143,8 +157,9 @@ pub(crate) async fn list_accounts(
     )
     .bind(user_id)
     .bind(only)
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await?;
+    let mut gaps = gaps(db, user_id).await?;
     rows.into_iter()
         .map(|row| {
             Ok(api::Account {
@@ -165,6 +180,8 @@ pub(crate) async fn list_accounts(
                 pending: u32::try_from(row.pending).unwrap_or(u32::MAX),
                 history_start: row.history_start,
                 balance_off_minor: row.balance_off_minor.filter(|off| *off != 0),
+                shared: row.shared,
+                gaps: gaps.remove(&row.id).unwrap_or_default(),
                 investment: match (row.read_at, row.cash_minor, row.invested_minor) {
                     (Some(read_at), Some(cash_minor), Some(invested_minor)) => {
                         Some(api::InvestmentValue {
@@ -179,6 +196,33 @@ pub(crate) async fn list_accounts(
             })
         })
         .collect()
+}
+
+/// The days missing from each of the user's accounts, oldest first.
+async fn gaps(
+    db: &mut PgConnection,
+    user_id: Uuid,
+) -> Result<HashMap<Uuid, Vec<AccountGap>>, ApiError> {
+    let rows: Vec<GapRow> = sqlx::query_as(
+        "SELECT account_id, from_on, to_on, reason FROM account_gaps
+         WHERE user_id = $1 ORDER BY from_on, to_on",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    let mut gaps: HashMap<Uuid, Vec<AccountGap>> = HashMap::new();
+    for row in rows {
+        gaps.entry(row.account_id).or_default().push(AccountGap {
+            from: row.from_on,
+            to: row.to_on,
+            reason: match row.reason.as_str() {
+                "consent_lapsed" => GapReason::ConsentLapsed,
+                "not_synced" => GapReason::NotSynced,
+                other => return Err(unexpected("gap reason", other)),
+            },
+        });
+    }
+    Ok(gaps)
 }
 
 pub(crate) fn api_kind(kind: AccountKind) -> api::AccountKind {

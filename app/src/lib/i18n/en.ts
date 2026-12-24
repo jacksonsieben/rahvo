@@ -428,7 +428,7 @@ export const en = {
   'sync.again_at': 'Again from {time}: a bank is read at most every 15 minutes.',
   'sync.auto': 'Rahvo also reads your accounts by itself, four times a day.',
   'sync.ended':
-    'This access ended at the bank. Connect the bank again to keep reading it; nothing read so far is lost.',
+    'This access ended at the bank. Renew it to keep reading; nothing read so far is lost.',
   'sync.history_from': 'history from {day}',
   'sync.balance_off':
     'The bank’s balance and Rahvo’s differ by {amount}: a transaction may be missing.',
@@ -447,13 +447,13 @@ export const en = {
   'sync.error_network': 'The bank didn’t answer. Rahvo tries again at the next sync.',
   'sync.error_bank_unavailable': 'The bank is down for now. Rahvo tries again at the next sync.',
   'sync.error_rate_limited': 'The bank limits how often it is read: Rahvo waits for the next sync.',
-  'sync.error_session_ended': 'The access ended at the bank: connect it again.',
+  'sync.error_session_ended': 'The access ended at the bank: renew it.',
   'sync.error_bank_refused': 'The bank refused to give the transactions.',
   'sync.error_paused': 'Waiting: the bank asked to be read less often.',
   'month.pending_one': '{count} pending at the bank, {amount}: counted as an estimate.',
   'month.pending_other': '{count} pending at the bank, {amount}: counted as an estimate.',
   'error.sync_too_soon': 'This bank was read a moment ago. Try again in a few minutes.',
-  'error.connection_ended': 'This access ended at the bank. Connect the bank again.',
+  'error.connection_ended': 'This access ended at the bank. Renew it to sync.',
   'banks.accounts_one': '{count} account',
   'banks.accounts_other': '{count} accounts',
   'banks.until': 'access until {day}',
@@ -474,7 +474,7 @@ export const en = {
   'banks.failed_server': 'Something went wrong on the server. Nothing was connected.',
   'error.open_banking_off': 'This server can’t connect banks: it has no open banking credentials.',
   'error.country_invalid': 'Choose a country from the list.',
-  'error.bank_unavailable': 'The bank list isn’t answering now. Try again later.',
+  'error.bank_unavailable': 'The bank isn’t answering now. Try again later.',
   'error.bank_unknown': 'This bank can’t be connected anymore. Choose it again from the list.',
   'error.bank_refused': 'The bank didn’t start the sign-in. Try again later.',
   'error.account_not_connected': 'This account isn’t from a bank connection.',
@@ -482,6 +482,46 @@ export const en = {
   'error.currency_differs': 'Both accounts need the same currency.',
   'error.account_has_history':
     'The bank already brought transactions to this account, so it can’t be merged.',
+
+  'consent.ends_one': '{bank} access ends in {count} day.',
+  'consent.ends_other': '{bank} access ends in {count} days.',
+  'consent.ends_today': '{bank} access ends today.',
+  'consent.ends_text': 'Renew it at your bank so that nothing is missed.',
+  'consent.stopped': '{bank} is not syncing since {day}.',
+  'consent.stopped_text': 'The access ended. What was read so far stays.',
+  'consent.renew': 'Renew',
+  'consent.snooze': 'Remind me tomorrow',
+  'consent.notify_text': 'Open Rahvo to renew it at your bank.',
+  'consent.until': 'Access until {day}',
+  'consent.not_syncing': 'not syncing since {day}',
+  'consent.renewed': '{bank} is renewed',
+  'consent.renewed_text':
+    'Your accounts are the same, with everything you said about them. Rahvo is reading what came since the last sync.',
+  'consent.renewed_new':
+    'Your bank also shares accounts that Rahvo didn’t have. Say what each one is, or turn off “Counts in the month”.',
+  'consent.renew_failed': '{bank} stays as it was, with everything read so far.',
+  'consent.new': 'New',
+  'consent.not_shared': 'No longer shared',
+  'consent.not_shared_text':
+    'You didn’t allow this account at the last renewal. What it has stays; nothing new comes.',
+  'consent.gap': 'No data: {days}.',
+  'consent.gap_consent_lapsed': 'The access had ended, and the bank no longer gives those days.',
+  'consent.gap_not_synced': 'Rahvo didn’t read the bank then, and it no longer gives those days.',
+  'consent.remove': 'Remove connection',
+  'consent.remove_ask':
+    'Remove {bank}? Rahvo ends the access at the bank and stops syncing. The accounts and their transactions stay.',
+  'consent.remove_do': 'Remove',
+  'consent.removed': 'Removed',
+  'consent.removed_text':
+    'You removed this connection. Its accounts and transactions are still here.',
+  'consent.connect_again': 'Connect again',
+  'consent.delete': 'Delete its data too',
+  'consent.delete_ask':
+    'Delete everything {bank} brought, and all you said about it? Past months change, and this can’t be undone. What you wrote by hand stays.',
+  'consent.delete_do': 'Delete for good',
+  'error.connection_in_use': 'Remove the connection first. Its data can be deleted after that.',
+  'month.gap': 'No data in {account}: {days}.',
+  'month.gap_text': 'The bank didn’t give those days, so this month may be missing transactions.',
 
   'open_banking.why':
     'To read bank accounts, Rahvo needs an application of your own at Enable Banking. The credentials stay on the server: never type them in the app.',

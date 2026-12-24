@@ -51,12 +51,30 @@
       const bank = query.get('bank');
       if (bank) document.getElementById('bank').textContent = bank + ' (pretend)';
 
+      // The seeded users' bank has one account; the others have three.
+      const ACCOUNTS =
+        bank === 'Banco Exemplo'
+          ? [
+              {
+                title: 'Allow my main account',
+                text: 'The one the preview’s users already have',
+                answer: { code: 'preview-allow-main' },
+              },
+            ]
+          : [
+              {
+                title: 'Allow my three accounts',
+                text: 'A current account, a savings account and a wallet in euros and dollars',
+                answer: { code: 'preview-allow' },
+              },
+              {
+                title: 'Allow the current account and a new one',
+                text: 'To renew: the savings account and the wallet are no longer shared',
+                answer: { code: 'preview-allow-others' },
+              },
+            ];
       const ANSWERS = [
-        {
-          title: 'Allow my three accounts',
-          text: 'A current account, a savings account and a wallet in euros and dollars',
-          answer: { code: 'preview-allow' },
-        },
+        ...ACCOUNTS,
         {
           title: 'Allow no account',
           text: 'The bank lets you through without choosing one',

@@ -38,6 +38,9 @@ function connection(change: Partial<Connection> = {}): Connection {
     synced_at: isoIn(0),
     last_error: null,
     sync_again_at: null,
+    warning: false,
+    stopped_at: null,
+    removed: false,
     trading212: {
       environment: 'live',
       key_end: '7Q2F',
@@ -63,6 +66,8 @@ const ACCOUNT: Account = {
   pending: 0,
   history_start: '2026-02-03',
   balance_off_minor: null,
+  shared: true,
+  gaps: [],
   investment: {
     read_at: '2026-12-16T14:00:00Z',
     cash_minor: 14_235,

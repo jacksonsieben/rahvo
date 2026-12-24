@@ -49,7 +49,10 @@ async fn the_preview_bank_lists_banks_and_gives_accounts() {
 
     let banks = client.banks("PT").await.unwrap();
     let names: Vec<_> = banks.iter().map(|bank| bank.name.as_str()).collect();
-    assert_eq!(names, ["Banco Imaginário", "Caixa Inventada"]);
+    assert_eq!(
+        names,
+        ["Banco Exemplo", "Banco Imaginário", "Caixa Inventada"]
+    );
     assert_eq!(client.banks("ES").await.unwrap()[0].country, "ES");
 
     let started = client
@@ -86,6 +89,14 @@ async fn the_preview_bank_lists_banks_and_gives_accounts() {
         .collect();
     assert_eq!(currencies, ["EUR", "USD"]);
     client.delete_session(&session.session_id).await.unwrap();
+
+    // The seeded users' account, and what a renewal can change.
+    let main = client.create_session("preview-allow-main").await.unwrap();
+    assert_eq!(main.accounts[0].identification_hash, "preview-main");
+    let others = client.create_session("preview-allow-others").await.unwrap();
+    let same = &session.accounts[0].identification_hash;
+    assert_eq!(others.accounts.len(), 2);
+    assert_eq!(&others.accounts[0].identification_hash, same);
 
     let none = client.create_session("preview-allow-none").await.unwrap();
     assert!(none.accounts.is_empty());
