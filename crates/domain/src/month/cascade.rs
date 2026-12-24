@@ -51,6 +51,7 @@ pub struct Cascade {
     pub income_minor: i64,
     /// `None` in the first period: there is none before it.
     pub carried_minor: Option<i64>,
+    /// The plan's fixed items, and the instalments of card purchases.
     pub fixed_minor: i64,
     pub saving_minor: i64,
     pub variable_minor: i64,
@@ -67,6 +68,11 @@ pub struct Cascade {
     pub income: Vec<Uuid>,
     /// Every plan item of the period, in the order of the plan.
     pub items: Vec<ItemLine>,
+    /// The part of the Fixed line that is instalments, the ones still to come in
+    /// an open period included.
+    pub instalments_minor: i64,
+    /// Oldest first. The ones to come are in [`Ledger::to_come`].
+    pub instalments: Vec<Uuid>,
     /// Savings linked to no plan item: they still count as saving.
     pub other_saving_minor: i64,
     pub other_saving: Vec<Uuid>,
@@ -139,6 +145,11 @@ impl Ledger {
                 (Flow::Transfer | Flow::Ignored, _) => {}
                 // The side that left the checking account counted it already.
                 (Flow::Saving, _) if tx.on_savings_account => {}
+                // Committed when it was bought, whatever it is linked to.
+                _ if self.instalments.contains(&tx.id) => {
+                    cascade.instalments_minor -= tx.amount_minor;
+                    cascade.instalments.push(tx.id);
+                }
                 // Money back on something planned is a refund, not income.
                 (_, Some((id, kind))) if kind != PlanItemType::ExpectedIncome => {
                     linked.entry(id).or_default().push(tx);
@@ -158,6 +169,13 @@ impl Ledger {
             }
         }
 
+        if !period.is_closed() {
+            for tx in self.to_come_in(period.start, period.end) {
+                cascade.instalments_minor -= tx.amount_minor;
+                cascade.instalments.push(tx.id);
+            }
+        }
+
         cascade.items = self
             .plan
             .iter()
@@ -173,7 +191,7 @@ impl Ledger {
                 .map(|item| item.counted_minor)
                 .sum::<i64>()
         };
-        let fixed = counted(PlanItemType::Fixed);
+        let fixed = counted(PlanItemType::Fixed) + cascade.instalments_minor;
         let saving = counted(PlanItemType::Saving) + cascade.other_saving_minor
             - cascade.taken_from_savings_minor;
         let variable = counted(PlanItemType::Variable);
@@ -263,9 +281,12 @@ impl Ledger {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::month::Committed;
     use crate::month::Month;
     use crate::month::plan::Skip;
-    use crate::month::testing::{credit, d, expense, item_id, linked, normal, over, saving};
+    use crate::month::testing::{
+        credit, d, expense, in_instalments, item_id, linked, normal, over, saving,
+    };
 
     fn december(ledger: &Ledger) -> Month {
         ledger.months().pop().unwrap()
@@ -708,5 +729,65 @@ mod tests {
         let months = ledger.months();
         assert_eq!(months[0].cascade.income_minor, first.income_minor + 1_000);
         assert_eq!(months[1].cascade.income_minor, 249_500);
+    }
+
+    #[test]
+    fn instalments_are_on_the_fixed_line_before_they_are_billed() {
+        let mut ledger = normal();
+        let before = ledger.months();
+        in_instalments(
+            &mut ledger,
+            &[
+                ("2026-11-20", 4_001),
+                ("2026-12-05", 4_000),
+                ("2026-12-24", 10_000),
+                ("2027-01-24", 10_000),
+                ("2027-01-05", 4_000),
+                ("2027-02-24", 10_000),
+            ],
+        );
+        let months = ledger.months();
+        let (november, december) = (&months[0].cascade, &months[1].cascade);
+        assert_eq!(november.instalments_minor, 4_001);
+        assert_eq!(
+            november.free_now_minor,
+            before[0].cascade.free_now_minor - 4_001
+        );
+        assert_eq!(december.instalments_minor, 14_000);
+        assert_eq!(december.instalments.len(), 2);
+        assert_eq!(december.fixed_minor, before[1].cascade.fixed_minor + 14_000);
+        assert_eq!(december.unplanned_minor, before[1].cascade.unplanned_minor);
+        sum_holds(december);
+        // January runs from the 27th to the 26th.
+        assert_eq!(
+            ledger.committed_next(),
+            Some(Committed {
+                count: 2,
+                amount_minor: 14_000
+            })
+        );
+    }
+
+    #[test]
+    fn an_instalment_counts_against_no_plan_item() {
+        let mut ledger = normal();
+        let before = december(&ledger).cascade;
+        let one = linked("Groceries", "2026-12-10", 4_000);
+        ledger.instalments.insert(one.id);
+        ledger.txs.push(one);
+        let after = december(&ledger).cascade;
+        assert_eq!(after.items, before.items);
+        assert_eq!(after.fixed_minor, before.fixed_minor + 4_000);
+    }
+
+    #[test]
+    fn a_late_instalment_stays_expected_while_its_period_is_open() {
+        let mut ledger = normal();
+        ledger.to_come.push(expense("2026-12-10", 4_000));
+        ledger.to_come.push(expense("2026-11-10", 4_000));
+        let months = ledger.months();
+        assert_eq!(months[1].cascade.instalments_minor, 4_000);
+        assert_eq!(months[0].cascade.instalments_minor, 0, "it never came");
+        assert_eq!(ledger.committed_next(), None);
     }
 }

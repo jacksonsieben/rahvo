@@ -18,7 +18,7 @@ const TRANSFER_WORDS: &[&str] = &[
 ];
 
 /// The words of a text, whatever its case, accents and punctuation.
-pub(super) fn words(text: &str) -> Vec<String> {
+pub(crate) fn words(text: &str) -> Vec<String> {
     let folded: String = text.chars().flat_map(char::to_lowercase).fold(
         String::with_capacity(text.len()),
         |mut folded, letter| {
@@ -81,6 +81,54 @@ pub(super) fn says_transfer(description: &str) -> bool {
         .any(|word| TRANSFER_WORDS.contains(&word.as_str()))
 }
 
+/// Whether it says that a credit card was paid ("PAG CARTAO GOLD", "Liquidação
+/// cartão crédito"), and not that something was paid with one.
+pub(super) fn says_card_payment(description: &str) -> bool {
+    const CARD: &[&str] = &[
+        "cartao",
+        "cartoes",
+        "card",
+        "tarjeta",
+        "visa",
+        "mastercard",
+        "amex",
+    ];
+    const PAID: &[&str] = &[
+        "pagamento",
+        "pagto",
+        "pgto",
+        "pag",
+        "liquidacao",
+        "liq",
+        "fatura",
+        "extrato",
+        "payment",
+        "pmt",
+        "statement",
+        "bill",
+        "pago",
+    ];
+    const SPENT: &[&str] = &[
+        "compra",
+        "compras",
+        "purchase",
+        "levantamento",
+        "withdrawal",
+        "anuidade",
+        "comissao",
+        "fee",
+        "juros",
+        "interest",
+        "debito",
+        "debit",
+    ];
+    // "Card payment to a shop", unless it says it is the credit card's.
+    const WITH: &[&str] = &["com", "with", "to", "at"];
+    let said = words(description);
+    let says = |any: &[&str]| said.iter().any(|word| any.contains(&word.as_str()));
+    says(CARD) && says(PAID) && !says(SPENT) && (says(&["credito", "credit"]) || !says(WITH))
+}
+
 /// An IBAN as it is compared; `None` when there is nothing in it.
 pub(super) fn iban(text: Option<&str>) -> Option<String> {
     let iban: String = text?
@@ -109,6 +157,30 @@ mod tests {
         assert!(says_transfer("Transferência SEPA"));
         assert!(!says_transfer("Transferwise card"));
         assert!(!says_transfer("Groceries"));
+    }
+
+    #[test]
+    fn a_card_payment_is_not_a_payment_by_card() {
+        for text in [
+            "PAG CARTAO GOLD",
+            "Liquidação cartão crédito",
+            "PAGAMENTO FATURA CARTAO",
+            "Payment to credit card",
+            "VISA BILL PAYMENT",
+        ] {
+            assert!(says_card_payment(text), "{text}");
+        }
+        for text in [
+            "COMPRA CARTAO 1234 PADARIA",
+            "Card payment to a shop",
+            "Pagamento com cartão",
+            "Anuidade cartão de crédito",
+            "Pag. cartão débito",
+            "Pagamento de serviços",
+            "Cartão",
+        ] {
+            assert!(!says_card_payment(text), "{text}");
+        }
     }
 
     #[test]

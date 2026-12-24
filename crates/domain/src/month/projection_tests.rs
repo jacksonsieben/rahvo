@@ -2,7 +2,7 @@ use super::*;
 use crate::month::Tx;
 use crate::month::plan::{PlanItem, PlanVersion, Skip};
 use crate::month::salary::MainIncome;
-use crate::month::testing::{credit, d, expense, item_id, linked, normal, saving};
+use crate::month::testing::{credit, d, expense, in_instalments, item_id, linked, normal, saving};
 
 fn projection(ledger: &Ledger) -> Projection {
     Analysis::new(ledger, |_| true).projection().unwrap()
@@ -267,4 +267,31 @@ fn a_year_is_the_periods_named_after_its_months() {
 fn nothing_to_project_without_a_period() {
     let ledger = Ledger::new(d("2026-06-12"));
     assert_eq!(Analysis::new(&ledger, |_| true).projection(), None);
+}
+
+#[test]
+fn instalments_to_come_are_expected_in_their_periods() {
+    let mut ledger = june(5);
+    let before = projection(&ledger);
+    in_instalments(
+        &mut ledger,
+        &[
+            ("2026-06-10", 5_000),
+            ("2026-06-27", 5_000),
+            ("2026-07-27", 5_000),
+            ("2026-08-27", 5_000),
+            ("2027-01-27", 5_000),
+        ],
+    );
+    let after = projection(&ledger);
+    let (was, close) = (before.close.unwrap(), after.close.unwrap());
+    assert_eq!(close.spent_so_far_minor, was.spent_so_far_minor + 5_000);
+    assert_eq!(close.fixed_to_come_minor, was.fixed_to_come_minor + 5_000);
+    assert_eq!(close.unplanned_to_come_minor, was.unplanned_to_come_minor);
+    assert_eq!(close.free_now_minor, was.free_now_minor - 10_000);
+    let to_come = |projection: &Projection| projection.year.projected.unwrap().to_come;
+    assert_eq!(
+        to_come(&after).spent_minor,
+        to_come(&before).spent_minor + 10_000
+    );
 }

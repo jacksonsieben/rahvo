@@ -33,6 +33,7 @@ pub(super) fn account(n: u128, currency: &str, iban: Option<&str>, synced: bool)
         iban: iban.map(str::to_owned),
         seen_from: synced.then(|| d("2026-01-01")),
         tracked: true,
+        card: None,
     }
 }
 

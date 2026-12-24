@@ -12,6 +12,7 @@ pub mod card;
 pub mod category;
 pub mod flow;
 pub mod history;
+pub mod instalment;
 pub mod investment;
 pub mod month;
 pub mod oauth;

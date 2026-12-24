@@ -164,3 +164,17 @@ pub fn over() -> Ledger {
     ]);
     ledger
 }
+
+/// Counts a card purchase of these amounts in instalments, one on each day: the
+/// ones up to today happened.
+pub fn in_instalments(ledger: &mut Ledger, all: &[(&str, i64)]) {
+    for (on, minor) in all {
+        let one = expense(on, *minor);
+        if one.booked_on <= ledger.today {
+            ledger.instalments.insert(one.id);
+            ledger.txs.push(one);
+        } else {
+            ledger.to_come.push(one);
+        }
+    }
+}

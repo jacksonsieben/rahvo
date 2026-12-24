@@ -44,6 +44,8 @@ pub enum LineKind {
     /// Money in from another account of the user's: it pays the statement
     /// closed before it.
     Payment,
+    /// What a statement bills of a purchase paid in instalments.
+    Instalment { plan: Uuid, number: u32 },
 }
 
 impl LineKind {
@@ -83,10 +85,12 @@ pub struct Statement {
     /// The same unless the user moved it.
     pub usually_closes_on: NaiveDate,
     pub due_on: NaiveDate,
-    /// The purchases and refunds on it, in the order they were given.
+    /// The purchases, instalments and refunds on it, in the order they were given.
     pub lines: Vec<Line>,
     pub purchases: usize,
     pub purchases_minor: i64,
+    pub instalments: usize,
+    pub instalments_minor: i64,
     pub refunds_minor: i64,
     /// Left unpaid from the statement before, or below zero when that one was
     /// paid more than it asked for.
@@ -175,6 +179,42 @@ struct Closing {
     on: NaiveDate,
 }
 
+/// When a card closes, as far as the user said. Without its days, a statement is
+/// a calendar month.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Calendar {
+    pub terms: Option<Terms>,
+    pub moves: Moves,
+}
+
+impl Calendar {
+    /// The day the statement of `month` closes on.
+    pub fn closes_on(&self, month: NaiveDate) -> NaiveDate {
+        self.terms
+            .and_then(|terms| {
+                terms
+                    .closings(&self.moves, month - Months::new(1))
+                    .nth(1)
+                    .map(|closing| closing.on)
+            })
+            .unwrap_or_else(|| day_in(month, 31))
+    }
+
+    /// The month of the statement that has what was bought on `day`.
+    pub fn month_on(&self, day: NaiveDate) -> NaiveDate {
+        let own = month_of(day);
+        self.terms
+            .and_then(|terms| {
+                terms
+                    .closings(&self.moves, own - Months::new(2))
+                    .skip(1)
+                    .find(|closing| closing.on >= day)
+                    .map(|closing| closing.month)
+            })
+            .unwrap_or(own)
+    }
+}
+
 /// The statements from the one with the first transaction to the open one,
 /// oldest first. Without a transaction there is only the open one.
 pub fn statements(terms: Terms, moves: &Moves, lines: &[Line], today: NaiveDate) -> Vec<Statement> {
@@ -217,6 +257,8 @@ pub fn statements(terms: Terms, moves: &Moves, lines: &[Line], today: NaiveDate)
             lines: Vec::new(),
             purchases: 0,
             purchases_minor: 0,
+            instalments: 0,
+            instalments_minor: 0,
             refunds_minor: 0,
             carried_minor,
             total_minor: 0,
@@ -230,13 +272,18 @@ pub fn statements(terms: Terms, moves: &Moves, lines: &[Line], today: NaiveDate)
                     statement.purchases += 1;
                     statement.purchases_minor -= line.amount_minor;
                 }
+                LineKind::Instalment { .. } => {
+                    statement.instalments += 1;
+                    statement.instalments_minor -= line.amount_minor;
+                }
                 LineKind::Refund => statement.refunds_minor += line.amount_minor,
                 LineKind::Payment => continue,
             }
             statement.lines.push(line.clone());
         }
-        statement.total_minor =
-            statement.purchases_minor - statement.refunds_minor + statement.carried_minor;
+        statement.total_minor = statement.purchases_minor + statement.instalments_minor
+            - statement.refunds_minor
+            + statement.carried_minor;
         statement.status = status(&statement, today);
         statements.push(statement);
     }
