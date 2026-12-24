@@ -335,7 +335,7 @@
 .ca-rule .lrow {
   flex: 1;
   min-width: 0;
-  padding-left: 0;
+  padding-left: var(--s-2);
 }
 .ca-rule .lrow__title,
 .ca-rule .lrow__meta {
@@ -378,12 +378,12 @@
   font-size: var(--t-sm);
   color: var(--ink-2);
 }
-.en-fx .ca-big-n {
+.en-fx p.ca-big-n {
   margin: 0 0 var(--s-2);
   color: var(--ink);
   font-weight: 650;
 }
-.en-fx .ca-closed {
+.en-fx p.ca-closed {
   display: flex;
   gap: 8px;
   align-items: center;

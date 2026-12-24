@@ -1048,7 +1048,6 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
         all.iter().find(|one| one["name"] == name).unwrap().clone()
     };
     assert_eq!(own("Pets")["in_use"], false);
-    assert_eq!(own("Hobbies")["transactions"], 1);
     assert_eq!(own("Snacks")["merged_into"], "eating_out");
 
     let over = view("over").await;
@@ -1137,8 +1136,81 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
             ("not_arrived", false),
         ]
     );
-    // Alex's month is the same after matching.
+    // Alex's month is the same after matching, and after categorising.
     assert_eq!(view("alex").await["cascade"], normal["cascade"]);
+    let rules = alex
+        .get(&format!("/api/category-rules?today={today}"))
+        .await;
+    let rules: Vec<(&str, bool, bool)> = rules
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|rule| {
+            let category = rule["category"].as_str().unwrap();
+            (
+                if category.len() == 36 {
+                    "own"
+                } else {
+                    category
+                },
+                rule["transactions"].as_u64().unwrap() > 0,
+                rule["overtaken"].as_u64().unwrap() > 0,
+            )
+        })
+        .collect();
+    assert_eq!(
+        rules,
+        [
+            ("public_transport", true, false),
+            ("utilities", false, true),
+            ("gifts", true, false),
+            ("own", true, false),
+            ("leisure", false, false),
+        ]
+    );
+    let categories = alex.get("/api/categories").await;
+    let hobbies = categories
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|one| one["name"] == "Hobbies")
+        .unwrap();
+    assert_eq!(hobbies["transactions"], 1);
+    assert_eq!(hobbies["rules"], 1);
+    let listed = alex.get("/api/transactions").await;
+    let phone = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tx| tx["counterparty_name"] == "Example Mobile")
+        .unwrap();
+    assert_eq!(phone["suggestion"]["accepted"], true);
+    assert_eq!(phone["category"], "phone_internet");
+    let mut groups: Vec<(String, usize, Value)> = alex
+        .get("/api/review/categories")
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|group| {
+            let asked = group["transactions"].as_array().unwrap();
+            (
+                asked[0]["description"].as_str().unwrap().to_owned(),
+                asked.len(),
+                group["suggestion"]["category"].clone(),
+            )
+        })
+        .collect();
+    groups[1..].sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        groups,
+        [
+            ("Weekend trip".to_owned(), 5, Value::Null),
+            ("Bookshop".to_owned(), 1, Value::Null),
+            ("Parking".to_owned(), 1, Value::Null),
+            ("Pharmacy".to_owned(), 1, json!("health")),
+        ]
+    );
 
     let close = view("close").await;
     assert_eq!(close["just_closed"], true);

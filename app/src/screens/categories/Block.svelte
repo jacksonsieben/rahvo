@@ -5,7 +5,7 @@
 <script lang="ts">
   import type { Transaction } from '../../lib/api/client';
   import { kindFor } from '../../lib/categories';
-  import { askedOf, suggestionText } from '../../lib/category-rules';
+  import { askedOf, setBy, suggestionText } from '../../lib/category-rules';
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { navigate } from '../../lib/router.svelte';
@@ -22,9 +22,6 @@
   /** Suggested, and sure enough to count without asking. */
   const accepted = $derived(category && tx.suggestion?.accepted ? tx.suggestion : null);
   const rule = $derived(desk.categoryRules.find(({ id }) => id === tx.category_rule_id));
-  const tag = $derived(
-    accepted ? t('category.auto_tag') : tx.category_rule_id ? t('category.rule_tag') : '',
-  );
   // The sentence has the rule in the middle of it.
   const byRule = $derived(t('category.by_rule').split('{rule}'));
   const idle = $derived(desk.categoryOf(tx.idle_category));
@@ -52,7 +49,7 @@
     <p class="ca-big">{t(none)}</p>
   {:else}
     <p class="ca-big">
-      {#if maybe}<Chip category={maybe} ask />{:else}<Chip {category} {tag} />{/if}
+      {#if maybe}<Chip category={maybe} ask />{:else}<Chip {category} tag={setBy(tx)} />{/if}
       {#if parent && category}<span class="ca-path">{parent.name} › {category.name}</span>{/if}
     </p>
     {#if asked && maybe}

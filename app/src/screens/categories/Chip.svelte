@@ -12,7 +12,7 @@
     tag = '',
   }: {
     category: Category | undefined;
-    /** Kept, but it doesn't count. */
+    /** Kept, but it doesn't count or can't be chosen any more. */
     off?: boolean;
     /** Only suggested: "Groceries?" */
     ask?: boolean;
@@ -26,7 +26,7 @@
     <Svg svg={markOf(category, 10)} />
     <span>{ask ? t('category.maybe', { name: category.name }) : category.name}</span>
     {#if tag}<i>{tag}</i>{/if}
-    {#if category.archived_at}<i>{t('categories.archived_tag')}</i>{/if}
+    {#if category.archived_at && !off}<i>{t('categories.archived_tag')}</i>{/if}
   </span>
 {:else}
   <span class="ca-chip ca-chip--none"><span>{t('category.none')}</span></span>

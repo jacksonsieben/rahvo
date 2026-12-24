@@ -6,7 +6,7 @@
   import type { Api, Transaction } from '../lib/api/client';
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
   import { familyOf, kindFor } from '../lib/categories';
-  import { askedOf } from '../lib/category-rules';
+  import { askedOf, setBy } from '../lib/category-rules';
   import { nameOf } from '../lib/entry/draft';
   import { dayHeading, isRefund, movement, shapeOf, whatFor } from '../lib/entry/text';
   import { locale, t, tn } from '../lib/i18n/index.svelte';
@@ -116,7 +116,7 @@
   <Chip
     category={desk.categoryOf(asked?.category ?? tx.category)}
     ask={asked !== null}
-    tag={tx.category && tx.suggestion?.accepted ? t('category.auto_tag') : ''}
+    tag={setBy(tx)}
   />
 {/snippet}
 

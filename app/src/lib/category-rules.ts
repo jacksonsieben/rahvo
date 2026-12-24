@@ -102,6 +102,13 @@ export function askedOf(tx: Pick<Transaction, 'category' | 'suggestion'>) {
   return tx.category === null && tx.suggestion && !tx.suggestion.accepted ? tx.suggestion : null;
 }
 
+/** What the chip says when the person didn't choose the category: "auto" or "rule". */
+export function setBy(tx: Pick<Transaction, 'category' | 'category_rule_id' | 'suggestion'>) {
+  if (tx.category === null) return '';
+  if (tx.suggestion?.accepted) return t('category.auto_tag');
+  return tx.category_rule_id ? t('category.rule_tag') : '';
+}
+
 /** "3 payments to Corner Kiosk" */
 export function groupTitle({ transactions }: CategoryQuestion): string {
   const [newest] = transactions;

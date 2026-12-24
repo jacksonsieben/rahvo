@@ -47,7 +47,7 @@
         <span class="lrow__title d-block">
           <RuleText when={rule.when} kind={category?.kind ?? 'expense'} accounts={desk.accounts} />
           →
-          <Chip {category} />
+          <Chip {category} off={category?.archived_at != null} />
           {#if category?.archived_at}
             <span class="chip chip--warn">{t('crules.archived')}</span>
           {/if}

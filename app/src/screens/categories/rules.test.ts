@@ -330,6 +330,8 @@ describe('the category of a transaction', () => {
   it('says whether Rahvo, a rule or the person chose it', async () => {
     await show('/transactions');
     expect(await button(/^Market/)).toHaveTextContent('Groceries auto');
+    expect(await button(/^City Rides/)).toHaveTextContent('Transport rule');
+    expect(await button(/^Train/)).toHaveTextContent(/Travel Everyday/);
     await press(/^Market/);
     expect(dialog().getByText(/^Suggested and accepted on its own/)).toBeInTheDocument();
     expect(dialog().getByRole('button', { name: 'Right' })).toBeInTheDocument();

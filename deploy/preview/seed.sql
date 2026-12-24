@@ -81,8 +81,10 @@ BEGIN
     END IF;
     INSERT INTO transactions
         (id, user_id, account_id, currency, source, provider_tx_id, booked_on, amount_minor,
-         description, counterparty_name)
-    SELECT tx, who, a.id, a.currency, 'import', tx::text, booked, amount, payer, payer
+         description, counterparty_name, counterparty_iban)
+    SELECT tx, who, a.id, a.currency, 'import', tx::text, booked, amount, payer, payer,
+           -- The one the bank tells: a suggestion that goes by it is sure.
+           CASE payer WHEN 'Example Mobile' THEN 'PT50000000000000000000802' END
     FROM accounts a WHERE a.user_id = who AND NOT a.by_hand;
     IF what IS NOT NULL THEN
         INSERT INTO transaction_flows (transaction_id, user_id, flow, source)
@@ -366,9 +368,22 @@ $$;
 --   Hobbies  archived, still on last month's concert
 --   Snacks   merged into Eating out
 --
--- Bookshop and Parking have no category, and the cash withdrawal had one before
--- it was called a transfer. Alex hid Education.
-CREATE OR REPLACE FUNCTION pg_temp.fake_categories(who uuid) RETURNS void LANGUAGE plpgsql AS $$
+-- The cash withdrawal had one before it was called a transfer. Alex hid Education.
+--
+-- What Alex didn't choose, the server works out within half a minute of loading
+-- this file:
+--
+--   City Transport   by the first rule, in every month
+--   Birthday gift    by a rule
+--   Example Mobile   this month's: suggested by its IBAN, sure enough to count
+--   Pharmacy         this month's: suggested by last month's, so Review asks
+--   Weekend trip     five in closed months, one group in Review
+--   Bookshop, Parking  nothing to go by: Review asks
+--
+-- Two of the rules set nothing: "city" fits what the one above it decides, and
+-- nothing was ever paid to Example Cinema. The one about the concert sets an
+-- archived category.
+CREATE OR REPLACE FUNCTION pg_temp.fake_categories(who uuid, start date) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
     gym uuid;
     hobbies uuid;
@@ -393,7 +408,6 @@ BEGIN
         ('Example Homes', NULL, 'rent'),
         ('City Utilities', NULL, 'utilities'),
         ('Example Mobile', NULL, 'phone_internet'),
-        ('City Transport', NULL, 'public_transport'),
         ('Example Gym', gym, NULL),
         ('Example Video', NULL, 'subscriptions'),
         ('Example Insurance', NULL, 'insurance'),
@@ -402,14 +416,19 @@ BEGIN
         ('Example Shop', NULL, 'shopping'),
         ('Pharmacy', NULL, 'health'),
         ('Dentist', NULL, 'health'),
-        ('Birthday gift', NULL, 'gifts'),
         ('Train tickets', NULL, 'travel'),
-        ('Weekend trip', NULL, 'travel'),
         ('Shoes', NULL, 'clothes'),
-        ('Concert', hobbies, NULL),
         ('Cash withdrawal', NULL, 'shopping')
     ) AS given (party, id, key)
-    JOIN transactions t ON t.user_id = who AND t.counterparty_name = given.party;
+    JOIN transactions t ON t.user_id = who AND t.counterparty_name = given.party
+    WHERE NOT (given.party IN ('Example Mobile', 'Pharmacy') AND t.booked_on >= start);
+    INSERT INTO category_rules (user_id, position, payee, description, category_id, category_key)
+    VALUES
+        (who, 1, 'City Transport', NULL, NULL, 'public_transport'),
+        (who, 2, NULL, 'city', NULL, 'utilities'),
+        (who, 3, 'Birthday gift', NULL, NULL, 'gifts'),
+        (who, 4, 'Concert', NULL, hobbies, NULL),
+        (who, 5, 'Example Cinema', NULL, NULL, 'leisure');
     -- One of them was a snack.
     UPDATE transaction_categories SET category_id = snacks, category_key = NULL
     WHERE transaction_id = (SELECT id FROM transactions
@@ -453,7 +472,7 @@ BEGIN
     PERFORM pg_temp.fake_spending(alex, start + 6, 2200, 3, 'Transport', 'City Transport');
     PERFORM pg_temp.fake_spending(alex, start + 9, 3500, 2, 'Personal', 'Example Shop');
     PERFORM pg_temp.fake_cash(alex);
-    PERFORM pg_temp.fake_categories(alex);
+    PERFORM pg_temp.fake_categories(alex, start);
 
     start := current_date - 25;
     PERFORM pg_temp.fake_history(olive, start, start, 6);
