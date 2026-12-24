@@ -38,6 +38,9 @@
 
   let menu = $state(false);
 
+  /** The places reached from another one, which stays marked. */
+  const PART_OF: Partial<Record<Place, Place>> = { categories: 'settings' };
+
   const PLACES: { id: Place; label: MessageKey; icon: DmIcon }[] = [
     { id: 'month', label: 'nav.month', icon: 'month' },
     { id: 'transactions', label: 'nav.transactions', icon: 'txs' },
@@ -57,7 +60,7 @@
       <a
         class="nav__item nav__item--{p.id}"
         href={pathOf(p.id)}
-        aria-current={place === p.id ? 'page' : undefined}
+        aria-current={(PART_OF[place] ?? place) === p.id ? 'page' : undefined}
         onclick={(e) => navigate(e, pathOf(p.id))}
       >
         {#if p.id === 'review' && questions > 0}
@@ -105,6 +108,16 @@
           href="/"
           aria-label={t('plan.back')}
           onclick={(e) => navigate(e, '/')}
+        >
+          <Icon name="back" />
+        </a>
+      {/if}
+      {#if place === 'categories'}
+        <a
+          class="icon-btn en-back"
+          href="/settings"
+          aria-label={t('categories.back')}
+          onclick={(e) => navigate(e, '/settings')}
         >
           <Icon name="back" />
         </a>

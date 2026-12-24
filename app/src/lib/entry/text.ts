@@ -12,7 +12,7 @@ import { TINT, type Shape } from '../dm';
 import { locale, t } from '../i18n/index.svelte';
 import { mark } from '../month/cascade';
 import { amount } from '../month/text';
-import { itemState, nameOf, versionOf } from './draft';
+import { countsIn, itemState, nameOf, versionOf } from './draft';
 
 /** Fixed items and envelopes: the two kinds of plan item edited by hand. */
 export function editable(item: PlanItem | undefined): item is PlanItem {
@@ -20,7 +20,8 @@ export function editable(item: PlanItem | undefined): item is PlanItem {
 }
 
 function itemOf(tx: Transaction, items: readonly PlanItem[]): PlanItem | undefined {
-  const item = items.find(({ id }) => id === tx.plan_item_id);
+  const wanted = countsIn(tx);
+  const item = items.find(({ id }) => id === wanted);
   return editable(item) ? item : undefined;
 }
 

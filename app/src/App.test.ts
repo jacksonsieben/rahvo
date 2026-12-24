@@ -134,6 +134,7 @@ function server(
       case 'POST /api/trading212/values':
         return Response.json({ refreshed: 0 });
       case 'GET /api/transactions':
+      case 'GET /api/categories':
       case 'GET /api/plan-items':
       case 'GET /api/review':
       case 'GET /api/rules':

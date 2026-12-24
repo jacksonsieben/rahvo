@@ -460,6 +460,45 @@ Categories from the built-in list. Accounts as in [03](03-transfers.md):
 - BPI −150 to Wise Jar: flow `saving`, no category. Analytics show it under
   "Kept: Wise Jar", not under any category.
 
+## As built
+
+What the rules (`crates/domain/src/category.rs`) and their storage
+(`crates/api/src/categories.rs`, `migrations/0014_categories.sql`) settle where
+the text above leaves room. Rules, suggestions, their questions in the review
+queue and categorising several transactions at once are not there yet.
+
+- **A category is one string in the API**: a built-in one's key (`groceries`) or
+  an own one's id. Built-in names come in the language asked for
+  (`GET /api/categories?language=pt-BR`), English when it has none.
+- **Names.** Two own categories can't have the same name in the same place
+  (whatever the case, archived ones included), and none can have the name of a
+  built-in one: `category_name_taken`.
+- **A merge is a pointer that is followed when reading.** No assignment and no
+  plan item is rewritten, so undoing it is taking the pointer away
+  (`POST /api/categories/{id}/unarchive`). Its children go to the top level
+  unless asked otherwise (`children: "under_target"`). When plan items covered
+  both, the target's item stands.
+- **Archiving a parent** archives its own children with it, and unarchiving it
+  brings back those, not the ones archived before. Unarchiving a child brings
+  its parent back too.
+- **Hiding a built-in parent** hides its built-in children; own children stay in
+  the pickers. Unhiding a child unhides its parent.
+- **A category that doesn't count is kept.** When a transaction becomes a
+  transfer, a saving or ignored, or changes sides, its category stays on it as
+  `idle_category` and counts again if that is undone. Giving one of the wrong
+  kind is refused (`category_wrong_kind`).
+- **The plan item that comes from the category is derived when reading**, never
+  stored: `plan_item_id` is what the user linked, `category_item_id` what the
+  category says, and `outside_plan` that the user said "in none of them".
+- **What an item covers** is part of its version. Fixed and variable items cover
+  expense categories, expected income covers income ones, savings none. A second
+  item for the same category, or for a parent or child of it, at the same time is
+  refused (`category_covered`).
+- **Filter:** `GET /api/transactions?category=<category>`, children included, or
+  `category=none` for the expenses and incomes without one.
+- **Totals** (`Month.categories`) are in the main income's currency, as the rest
+  of the month.
+
 ## Decided
 
 Answered by the operator on the spec's PR.

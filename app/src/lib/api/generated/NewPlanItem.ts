@@ -4,4 +4,8 @@ import type { PlanItemType } from "./PlanItemType";
 /**
  * Body of `POST /api/plan-items`.
  */
-export type NewPlanItem = { type: PlanItemType, applies_from: string, name: string, amount_minor: number, due_day: number | null, };
+export type NewPlanItem = { type: PlanItemType, applies_from: string, name: string, amount_minor: number, due_day: number | null, 
+/**
+ * As in a [`PlanItemVersion`].
+ */
+categories: Array<string>, };

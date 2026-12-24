@@ -15,6 +15,16 @@ import type { NewConnection } from './generated/NewConnection';
 import type { NewTrading212Connection } from './generated/NewTrading212Connection';
 import type { SyncRun } from './generated/SyncRun';
 import type { SyncTrigger } from './generated/SyncTrigger';
+import type { Category } from './generated/Category';
+import type { CategoryKind } from './generated/CategoryKind';
+import type { CategoryMark } from './generated/CategoryMark';
+import type { CategoryMerged } from './generated/CategoryMerged';
+import type { CategoryTotal } from './generated/CategoryTotal';
+import type { CategoryUpdate } from './generated/CategoryUpdate';
+import type { ChildrenGo } from './generated/ChildrenGo';
+import type { MergeCategory } from './generated/MergeCategory';
+import type { NewCategory } from './generated/NewCategory';
+import type { TransactionCategoryRequest } from './generated/TransactionCategoryRequest';
 import type { Trading212Environment } from './generated/Trading212Environment';
 import type { Trading212Key } from './generated/Trading212Key';
 import type { ValuesRefreshed } from './generated/ValuesRefreshed';
@@ -104,6 +114,16 @@ export type {
   ReviewTransaction,
   Rule,
   TransferSignal,
+};
+export type {
+  Category,
+  CategoryKind,
+  CategoryMark,
+  CategoryMerged,
+  CategoryTotal,
+  CategoryUpdate,
+  ChildrenGo,
+  NewCategory,
 };
 export type { Bank, Connection, ConnectionStatus, SyncRun, SyncTrigger };
 export type {
@@ -291,10 +311,18 @@ export class Api {
 
   /**
    * This transaction is the payment of that plan item, or money back on it
-   * when it is a credit; null links it to nothing.
+   * when it is a credit; null links it to nothing, so it follows its category.
+   * With `outside` it stays out of the plan, whatever its category.
    */
-  async linkPlanItem(transactionId: string, planItemId: string | null): Promise<void> {
-    const body: PlanItemLinkRequest = { plan_item_id: planItemId };
+  async linkPlanItem(
+    transactionId: string,
+    planItemId: string | null,
+    outside = false,
+  ): Promise<void> {
+    const body: PlanItemLinkRequest = {
+      plan_item_id: planItemId,
+      ...(outside && { outside_plan: true }),
+    };
     await this.send('PUT', `/api/transactions/${transactionId}/plan-item`, body);
   }
 
@@ -325,6 +353,14 @@ export class Api {
     return [...counted, ...deleted];
   }
 
+  /**
+   * The newest transactions of a category and its children, or with 'none' the
+   * expenses and income without one.
+   */
+  transactionsIn(category: string): Promise<Transaction[]> {
+    return this.json('GET', `/api/transactions?${new URLSearchParams({ category })}`);
+  }
+
   addTransaction(body: NewTransaction): Promise<Transaction> {
     return this.json('POST', '/api/transactions', body);
   }
@@ -352,6 +388,60 @@ export class Api {
   async setFlow(id: string, flow: Flow): Promise<void> {
     const body: FlowRequest = { flow };
     await this.send('PUT', `/api/transactions/${id}/flow`, body);
+  }
+
+  /** Null takes away the category the person chose. */
+  async setCategory(id: string, category: string | null): Promise<void> {
+    const body: TransactionCategoryRequest = { category };
+    await this.send('PUT', `/api/transactions/${id}/category`, body);
+  }
+
+  /*
+   * Categories (spec 05). `language` is the one Rahvo's own are named in; a name
+   * can't repeat one of those.
+   */
+
+  /** Rahvo's and the person's own, the hidden and archived ones too. */
+  categories(language: string, today: string): Promise<Category[]> {
+    return this.json('GET', `/api/categories?${new URLSearchParams({ language, today })}`);
+  }
+
+  addCategory(language: string, body: NewCategory): Promise<Category> {
+    return this.json('POST', `/api/categories?${new URLSearchParams({ language })}`, body);
+  }
+
+  async changeCategory(language: string, id: string, body: CategoryUpdate): Promise<void> {
+    const query = new URLSearchParams({ language });
+    await this.send('PATCH', `/api/categories/${id}?${query}`, body);
+  }
+
+  /** One of the person's own leaves the pickers; its transactions keep it. */
+  async archiveCategory(id: string): Promise<void> {
+    await this.send('POST', `/api/categories/${id}/archive`);
+  }
+
+  /** Brings back one that was archived, or merged into another. */
+  async unarchiveCategory(id: string): Promise<void> {
+    await this.send('POST', `/api/categories/${id}/unarchive`);
+  }
+
+  /** One of Rahvo's leaves the pickers. */
+  async hideCategory(id: string): Promise<void> {
+    await this.send('POST', `/api/categories/${id}/hide`);
+  }
+
+  async unhideCategory(id: string): Promise<void> {
+    await this.send('POST', `/api/categories/${id}/unhide`);
+  }
+
+  /** `unarchiveCategory` undoes it. */
+  mergeCategory(id: string, body: MergeCategory): Promise<CategoryMerged> {
+    return this.json('POST', `/api/categories/${id}/merge`, body);
+  }
+
+  /** Only for one nothing ever pointed at. */
+  async deleteCategory(id: string): Promise<void> {
+    await this.send('DELETE', `/api/categories/${id}`);
   }
 
   planItems(): Promise<PlanItem[]> {

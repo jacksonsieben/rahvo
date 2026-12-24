@@ -8,10 +8,11 @@
   } from '../../lib/api/client';
   import { weekDay } from '../../lib/dates';
   import type { Desk } from '../../lib/entry/desk.svelte';
-  import { nameOf } from '../../lib/entry/draft';
+  import { countsIn, nameOf } from '../../lib/entry/draft';
   import { historyLines, isRefund, otherSide, whatFor } from '../../lib/entry/text';
   import { t } from '../../lib/i18n/index.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
+  import CategoryBlock from '../categories/Block.svelte';
   import Actions from './Actions.svelte';
   import Figure from './Figure.svelte';
   import Head from './Head.svelte';
@@ -54,6 +55,10 @@
       tx.amount_minor > 0 &&
       (tx.flow === 'income' || tx.flow === 'expense'),
   );
+  /** The plan item it counts against comes from its category. */
+  const byCategory = $derived(
+    tx.category_item_id !== null && countsIn(tx) === tx.category_item_id && tx.flow === 'expense',
+  );
   const refund = $derived(isRefund(tx, desk.items));
   const other = $derived(otherSide(tx, desk.accounts));
   const matchedBy = ({ auto, rule_id }: NonNullable<Transaction['transfer']>) =>
@@ -92,11 +97,17 @@
 <div class="en-form">
   <Head {desk} {over} title={nameOf(tx) || '—'} />
   <Figure {tx} />
+  <CategoryBlock {desk} {tx} />
   <dl class="en-fields">
     {#each fields as [label, value] (label)}
       <div>
         <dt>{label}</dt>
-        <dd>{value}</dd>
+        <dd>
+          {value}
+          {#if byCategory && label === t('entry.plan')}
+            <span class="ca-sub">{t('category.from_category')}</span>
+          {/if}
+        </dd>
       </div>
     {/each}
   </dl>

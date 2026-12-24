@@ -16,4 +16,9 @@ due_day: number | null,
 /**
  * False ends the item.
  */
-active: boolean, };
+active: boolean, 
+/**
+ * The categories whose transactions count against it. A parent stands for
+ * its children too.
+ */
+categories: Array<string>, };
