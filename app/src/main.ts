@@ -8,6 +8,7 @@ import './styles/month.css';
 import './styles/entry.css';
 import './styles/review.css';
 import './styles/categories.css';
+import './styles/investments.css';
 
 document.documentElement.lang = locale();
 applyTheme();

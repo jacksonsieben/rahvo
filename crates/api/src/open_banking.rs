@@ -11,10 +11,10 @@ use std::{
 
 use api_types::OpenBankingStatus;
 use axum::{Json, Router, extract::State, routing::get};
-use tokio::task::JoinSet;
 
 use crate::{
     AppState,
+    background::Background,
     enable_banking::{self, Bank, EnableBanking, Environment},
     vault::Vault,
 };
@@ -36,7 +36,7 @@ pub struct OpenBanking {
     pub retry_delays: Vec<Duration>,
     banks: Mutex<BankLists>,
     /// What runs in the background, such as the first sync of a connection.
-    background: Mutex<JoinSet<()>>,
+    background: Background,
 }
 
 impl OpenBanking {
@@ -50,27 +50,19 @@ impl OpenBanking {
                 .map(|&seconds| Duration::from_secs(seconds))
                 .collect(),
             banks: Mutex::default(),
-            background: Mutex::default(),
+            background: Background::default(),
         }
     }
 
     /// Runs `task` in the background, for [`OpenBanking::settled`] to wait for.
     pub(crate) fn spawn(&self, task: impl Future<Output = ()> + Send + 'static) {
-        let mut background = self.background.lock().expect("not poisoned");
-        while background.try_join_next().is_some() {}
-        background.spawn(task);
+        self.background.spawn(task);
     }
 
     /// Waits until nothing runs in the background: for tests, and for a
     /// server that stops.
     pub async fn settled(&self) {
-        loop {
-            let mut running = std::mem::take(&mut *self.background.lock().expect("not poisoned"));
-            if running.is_empty() {
-                return;
-            }
-            while running.join_next().await.is_some() {}
-        }
+        self.background.settled().await;
     }
 
     /// Other waits between tries: none, in tests.
@@ -110,6 +102,7 @@ async fn status(State(state): State<AppState>) -> Json<OpenBankingStatus> {
     Json(OpenBankingStatus {
         configured: state.open_banking.is_some(),
         country: state.country.clone(),
+        trading212: state.trading212.is_some(),
     })
 }
 

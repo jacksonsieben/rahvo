@@ -40,6 +40,7 @@ const CASH: Account = {
   pending: 0,
   history_start: null,
   balance_off_minor: null,
+  investment: null,
 };
 const BANK: Account = {
   ...CASH,
@@ -123,6 +124,8 @@ function server(change: Partial<State> = {}) {
     const view = { today: TODAY, currency: 'EUR', month: state.month };
     const [, , place, id, action] = pathname.split('/');
     if (place === 'month' && id === 'preview') return Response.json({ before: view, after: view });
+    // What every opening of the app asks: no write of the person.
+    if (pathname === '/api/trading212/values') return Response.json({ refreshed: 0 });
     if (method === 'GET') {
       if (place === 'setup')
         return Response.json({ needed: false, sign_up_open: false, providers: [] });
@@ -621,7 +624,8 @@ describe('skipping a fixed item', () => {
 describe('an account kept by hand', () => {
   it('is added, and its first transaction starts in it', async () => {
     const { writes } = await show('/accounts');
-    await openNew('Add account by hand');
+    await openNew('Add an account');
+    await fireEvent.click(screen.getByRole('button', { name: /^Kept by hand/ }));
     await type('Name', 'Meal card');
     await type('How much is in it today?', '80');
     await submit('Add account');

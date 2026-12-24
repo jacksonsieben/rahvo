@@ -463,7 +463,7 @@ Categories from the built-in list. Accounts as in [03](03-transfers.md):
 ## As built
 
 What the rules (`crates/domain/src/category.rs`) and their storage
-(`crates/api/src/categories.rs`, `migrations/0013_categories.sql`) settle where
+(`crates/api/src/categories.rs`, `migrations/0014_categories.sql`) settle where
 the text above leaves room. Rules, suggestions, their questions in the review
 queue and categorising several transactions at once are not there yet.
 

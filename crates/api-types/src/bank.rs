@@ -1,4 +1,4 @@
-//! Connecting a bank (spec 02).
+//! Connecting a bank (spec 02) or a Trading 212 account (spec 08).
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -54,29 +54,175 @@ pub enum ConnectionStatus {
     Error,
 }
 
-/// An item of `GET /api/connections`: one access to one bank.
+/// What a connection reads from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum ConnectionProvider {
+    /// A bank, through Enable Banking.
+    Bank,
+    /// A Trading 212 account, with a key its owner made.
+    Trading212,
+}
+
+/// An item of `GET /api/connections`: one access to one bank, or one Trading 212
+/// account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct Connection {
     pub id: Uuid,
-    /// The bank's name.
+    pub provider: ConnectionProvider,
+    /// The bank's name, or `Trading 212`.
     pub institution: String,
-    pub country: String,
+    /// The bank's; null for Trading 212.
+    pub country: Option<String>,
     pub status: ConnectionStatus,
-    /// When the access ends, in RFC 3339.
-    #[ts(type = "string")]
-    pub consent_expires_at: DateTime<Utc>,
+    /// When the access ends, in RFC 3339. Null for a Trading 212 key without an
+    /// end date.
+    #[ts(type = "string | null")]
+    pub consent_expires_at: Option<DateTime<Utc>>,
     #[ts(type = "string")]
     pub created_at: DateTime<Utc>,
     /// When the last sync of every account ended well. Null before the first.
     #[ts(type = "string | null")]
     pub synced_at: Option<DateTime<Utc>>,
     /// Why the last syncs failed, while they do: `network`, `bank_unavailable`,
-    /// `rate_limited`, `session_ended` or `bank_refused`.
+    /// `rate_limited`, `session_ended` or `bank_refused`. For Trading 212 also
+    /// `key_refused`, `key_lost`, `unexpected_answer`, and `scope_…` for a
+    /// permission the key lacks.
     pub last_error: Option<String>,
     /// When "Sync now" works again (at most every 15 minutes). Null: now.
     #[ts(type = "string | null")]
     pub sync_again_at: Option<DateTime<Utc>>,
+    /// Only for Trading 212.
+    pub trading212: Option<Trading212Details>,
+}
+
+/// Which Trading 212: the two have separate accounts and keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum Trading212Environment {
+    /// Real money.
+    Live,
+    /// The practice account.
+    Demo,
+}
+
+/// What a Trading 212 connection says besides what a bank's does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct Trading212Details {
+    pub environment: Trading212Environment,
+    /// The last four characters of the key; empty when it is too short to tell.
+    pub key_end: String,
+    #[ts(type = "string")]
+    pub key_added_at: DateTime<Utc>,
+    /// How far its first sync has got, while it runs.
+    pub first_sync: Option<FirstSync>,
+}
+
+/// The first sync of a Trading 212 account, which may take minutes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct FirstSync {
+    /// In the order they run.
+    pub steps: Vec<FirstSyncStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct FirstSyncStep {
+    pub part: FirstSyncPart,
+    pub state: FirstSyncState,
+    /// How many pages were read.
+    pub pages: u32,
+    /// The day the oldest item read is from.
+    #[ts(type = "string | null")]
+    pub back_to: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum FirstSyncPart {
+    /// What the account and its holdings are worth.
+    Value,
+    /// Deposits, withdrawals, interest and fees.
+    Transactions,
+    Dividends,
+    Orders,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum FirstSyncState {
+    Waiting,
+    Running,
+    Done,
+    Failed,
+}
+
+/// Body of `POST /api/trading212/connections`: a key made in Trading 212, which
+/// is checked before anything is stored.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct NewTrading212Connection {
+    pub key: String,
+    pub secret: String,
+    pub environment: Trading212Environment,
+    /// What the account is called in Rahvo.
+    pub name: String,
+    /// The last day the key works, if it was given one: Rahvo warns before.
+    #[serde(default)]
+    #[ts(optional, type = "string | null")]
+    pub expires_on: Option<NaiveDate>,
+}
+
+/// Body of `PUT /api/trading212/connections/{id}/key`: another key of the same
+/// account.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct Trading212Key {
+    pub key: String,
+    pub secret: String,
+    #[serde(default)]
+    #[ts(optional, type = "string | null")]
+    pub expires_on: Option<NaiveDate>,
+}
+
+// By hand, so that no log ever has a key.
+impl std::fmt::Debug for NewTrading212Connection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NewTrading212Connection(…)")
+    }
+}
+
+impl std::fmt::Debug for Trading212Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Trading212Key(…)")
+    }
+}
+
+/// Answer to `POST /api/trading212/values`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct ValuesRefreshed {
+    /// How many accounts were read just now: none within a minute of the last
+    /// time.
+    pub refreshed: u32,
+}
+
+/// What a sync read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum SyncJob {
+    /// The transactions.
+    History,
+    /// What an investment account is worth.
+    Value,
 }
 
 /// What started a sync.
@@ -90,8 +236,10 @@ pub enum SyncTrigger {
     OnDemand,
     /// Right after the account was connected.
     First,
-    /// Right after its connection was made again.
+    /// Right after its connection was made again, or its key replaced.
     Renewal,
+    /// The app was opened.
+    Opened,
 }
 
 /// An item of `GET /api/connections/{id}/runs` and of the answer to
@@ -101,6 +249,7 @@ pub enum SyncTrigger {
 pub struct SyncRun {
     pub id: Uuid,
     pub account_id: Option<Uuid>,
+    pub job: SyncJob,
     pub trigger: SyncTrigger,
     /// The days asked for.
     #[ts(type = "string | null")]

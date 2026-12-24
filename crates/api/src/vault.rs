@@ -1,4 +1,5 @@
-//! Encryption of bank session data in the database (spec 02, "Session data").
+//! Encryption of what opens a connection: bank session data (spec 02, "Session
+//! data") and Trading 212 keys (spec 08, "Credentials").
 //!
 //! Each value is encrypted with AES-256-GCM under the **data key**, with a new
 //! random nonce, and bound to its [`Place`] (table, column and row), so a value
@@ -29,12 +30,19 @@ const HEADER_LEN: usize = 1 + 16 + NONCE_LEN;
 
 /// Every column that holds encrypted values, for the rotation. `tests/vault.rs`
 /// fails when a column named `…_sealed` is missing here.
-pub const SEALED_COLUMNS: &[SealedColumn] = &[CONNECTION_SESSION, ACCOUNT_UID];
+pub const SEALED_COLUMNS: &[SealedColumn] =
+    &[CONNECTION_SESSION, CONNECTION_CREDENTIALS, ACCOUNT_UID];
 
 /// A connection's Enable Banking session id.
 pub const CONNECTION_SESSION: SealedColumn = SealedColumn {
     table: "connections",
     column: "session_sealed",
+};
+
+/// A connection's Trading 212 key and secret.
+pub const CONNECTION_CREDENTIALS: SealedColumn = SealedColumn {
+    table: "connections",
+    column: "credentials_sealed",
 };
 
 /// An account's id in its connection's current session (`uid`).
