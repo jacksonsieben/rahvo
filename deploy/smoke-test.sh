@@ -81,6 +81,9 @@ docker exec "$name" cat "/var/lib/rahvo/backups/$(backups)" >"$work/rahvo.backup
 chmod 644 "$work/backup.key"
 docker run --rm -i -v "$work/backup.key:/backup.key:ro" "$image" backup-decrypt /backup.key \
   <"$work/rahvo.backup" >"$work/rahvo.dump"
+# To a file, not a pipe into grep -q: with pipefail, grep closing the pipe early
+# fails the docker exec that still writes to it.
+docker exec -i "$name-db" pg_restore --list <"$work/rahvo.dump" >"$work/rahvo.list"
 check "the backup opens and holds the database" \
-  "docker exec -i '$name-db' pg_restore --list <'$work/rahvo.dump' | grep -q 'TABLE public users'"
+  "grep -q 'TABLE public users' '$work/rahvo.list' || { cat '$work/rahvo.list' >&2; false; }"
 echo "The image $image works."
