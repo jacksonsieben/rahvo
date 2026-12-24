@@ -74,11 +74,16 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \
 ENTRYPOINT ["/usr/local/bin/rahvo-preview"]
 
 # 5. The image: Alpine for busybox wget (the health check), a non-root user.
+#    pg_dump (the major version of compose.yml's Postgres) for rahvo-backup, the
+#    encrypted backup that a scheduler runs in the container (README, "Back up").
+#    The backup folder belongs to rahvo, so a new volume mounted there does too.
 FROM alpine:3.23 AS runtime
-RUN apk add --no-cache ca-certificates \
+RUN apk add --no-cache ca-certificates postgresql18-client \
  && addgroup -S -g 10001 rahvo \
- && adduser -S -D -H -u 10001 -G rahvo -s /sbin/nologin rahvo
+ && adduser -S -D -H -u 10001 -G rahvo -s /sbin/nologin rahvo \
+ && install -d -m 700 -o rahvo -g rahvo /var/lib/rahvo /var/lib/rahvo/backups
 COPY --from=build /src/target/release/rahvo-api /usr/local/bin/rahvo-api
+COPY --chmod=755 deploy/rahvo-backup.sh /usr/local/bin/rahvo-backup
 COPY --from=app /app/dist /usr/share/rahvo/web
 USER rahvo:rahvo
 ENV RAHVO_LISTEN=0.0.0.0:8080 \

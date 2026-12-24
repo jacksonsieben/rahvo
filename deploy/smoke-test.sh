@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starts the image (the Dockerfile's last stage) next to a throwaway Postgres and checks
-# that it answers as Rahvo does: the health check, the app's page and a JSON error.
+# that it answers as Rahvo does: the health check, the app's page, a JSON error and an
+# encrypted backup (rahvo-backup) that opens.
 # The Release workflow runs it before it pushes a release's image (docs/releases.md).
 #
 #   deploy/smoke-test.sh <image>      e.g. deploy/smoke-test.sh rahvo:release
@@ -62,4 +63,27 @@ check "GET / is the app" "grep -q '<title>Rahvo</title>' '$work/index.html' && g
 code=$(curl -s -o "$work/error.json" -w '%{http_code}' "$base/api/nope")
 check "an unknown API route is a JSON 404" "[ '$code' = 404 ] && grep -q '\"code\":\"not_found\"' '$work/error.json'"
 check "the container runs as a non-root user" "[ \"\$(docker exec '$name' id -u)\" != 0 ]"
+
+# rahvo-backup in the container, as a scheduler runs it; the backup opens with the
+# private key and holds a dump that pg_restore reads.
+docker run --rm "$image" backup-keygen >"$work/backup.key" 2>/dev/null
+public=$(grep -o 'rahvo-backup-public-1:[^[:space:]]*' "$work/backup.key")
+backups() { docker exec "$name" ls -1A /var/lib/rahvo/backups; }
+check "rahvo-backup refuses to run without a public key" "! docker exec '$name' rahvo-backup 2>/dev/null"
+docker exec -e RAHVO_BACKUP_PUBLIC_KEY="$public" "$name" rahvo-backup
+sleep 1 # a backup is named by the second
+docker exec -e RAHVO_BACKUP_PUBLIC_KEY="$public" "$name" rahvo-backup
+check "rahvo-backup keeps two backups by default" "[ \"\$(backups | wc -l)\" = 2 ]"
+sleep 1
+docker exec -e RAHVO_BACKUP_PUBLIC_KEY="$public" -e RAHVO_BACKUP_KEEP=1 "$name" rahvo-backup
+check "rahvo-backup keeps the newest RAHVO_BACKUP_KEEP" "[ \"\$(backups | wc -l)\" = 1 ] && backups | grep -qE '^rahvo-[0-9]{8}T[0-9]{6}Z\.backup\$'"
+docker exec "$name" cat "/var/lib/rahvo/backups/$(backups)" >"$work/rahvo.backup"
+chmod 644 "$work/backup.key"
+docker run --rm -i -v "$work/backup.key:/backup.key:ro" "$image" backup-decrypt /backup.key \
+  <"$work/rahvo.backup" >"$work/rahvo.dump"
+# To a file, not a pipe into grep -q: with pipefail, grep closing the pipe early
+# fails the docker exec that still writes to it.
+docker exec -i "$name-db" pg_restore --list <"$work/rahvo.dump" >"$work/rahvo.list"
+check "the backup opens and holds the database" \
+  "grep -q 'TABLE public users' '$work/rahvo.list' || { cat '$work/rahvo.list' >&2; false; }"
 echo "The image $image works."
