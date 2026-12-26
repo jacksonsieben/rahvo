@@ -54,6 +54,8 @@ struct Bank {
     /// What `GET /accounts/{uid}/balances` answers, by uid; the same ones for
     /// the others.
     balances: HashMap<String, Value>,
+    /// One more bank that `GET /aspsps` lists.
+    also: Option<&'static str>,
     /// An error that route answers instead: its status and Enable Banking's code.
     refuse: Option<(StatusCode, &'static str)>,
     /// Whether the bank gives the days a call for transactions asks for;
@@ -184,10 +186,16 @@ async fn pretend_bank() -> (String, Shared) {
                 let shared = shared.clone();
                 move |Query(query): Query<Vec<(String, String)>>| async move {
                     seen(&shared, format!("GET /aspsps {query:?}"));
-                    Json(json!({ "aspsps": [
+                    let mut banks = json!([
                         { "name": "Example Bank", "country": "PT", "logo": "https://bank.example.com/logo.png", "maximum_consent_validity": 15_552_000, "beta": false },
                         { "name": "another bank", "country": "PT", "logo": "https://bank.example.com/logo.png", "maximum_consent_validity": 7_776_000, "beta": true },
-                    ] }))
+                    ]);
+                    if let Some(name) = shared.lock().unwrap().also {
+                        let mut bank = banks[0].clone();
+                        bank["name"] = json!(name);
+                        banks.as_array_mut().unwrap().push(bank);
+                    }
+                    Json(json!({ "aspsps": banks }))
                 }
             }),
         )
@@ -357,7 +365,11 @@ impl User<'_> {
 
     /// Starts connecting Example Bank and returns the `state` it was given.
     async fn start(&self, shared: &Shared) -> String {
-        let body = json!({ "bank": "Example Bank", "country": "pt" });
+        self.start_at("Example Bank", shared).await
+    }
+
+    async fn start_at(&self, bank: &str, shared: &Shared) -> String {
+        let body = json!({ "bank": bank, "country": "pt" });
         let (status, answer) = self
             .try_to(Method::POST, "/api/connections", Some(body))
             .await;
@@ -838,8 +850,9 @@ async fn a_card_comes_as_a_credit_card(pool: PgPool) {
     assert_eq!(merged["card"]["settings"]["closing_day"], 27);
 }
 
-/// A bank whose balance has only what it billed, and whose limit is wrong: with
-/// instalments to come it said "you owe 0.00, limit 20.00".
+/// Issue #107: a bank whose balance has only what it billed, and that sends a
+/// hundredth of the limit. With instalments to come, the card said "you owe
+/// 0.00, limit 20.00".
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_card_the_bank_says_owes_nothing_still_has_its_instalments(pool: PgPool) {
     let (app, shared) = server(pool.clone()).await;
@@ -853,7 +866,7 @@ async fn a_card_the_bank_says_owes_nothing_still_has_its_instalments(pool: PgPoo
         "product": "Blue",
         "currency": "EUR",
         "cash_account_type": "CARD",
-        // In euros, as the API says: 20.00 and not 2000 cents.
+        // Of a card with a limit of 2,000.00.
         "credit_limit": { "currency": "EUR", "amount": "20.00" },
     }]));
     let balance = |kind: &str, amount: &str| {
@@ -863,6 +876,7 @@ async fn a_card_the_bank_says_owes_nothing_still_has_its_instalments(pool: PgPoo
     {
         let mut bank = shared.lock().unwrap();
         bank.session = Some(offered);
+        bank.also = Some("ActivoBank");
         bank.transactions.insert(
             uid.to_owned(),
             vec![sent(Some("B-1"), "BOOK", 2, "-600.00", "Sofa")],
@@ -872,7 +886,7 @@ async fn a_card_the_bank_says_owes_nothing_still_has_its_instalments(pool: PgPoo
             json!([balance("ITAV", "20.00"), balance("CLBD", "0.00")]),
         );
     }
-    let state = alex.start(&shared).await;
+    let state = alex.start_at("ActivoBank", &shared).await;
     connected(&alex.back(&format!("code=c&state={state}")).await);
     settle(&shared).await;
 
@@ -881,7 +895,7 @@ async fn a_card_the_bank_says_owes_nothing_still_has_its_instalments(pool: PgPoo
         blue["balance_minor"], 0,
         "the record keeps what the bank said"
     );
-    assert_eq!(blue["card"]["bank_limit_minor"], 2_000);
+    assert_eq!(blue["card"]["bank_limit_minor"], 200_000);
     let id = blue["id"].as_str().unwrap().to_owned();
 
     // It closes in some days, so the first of the six is on the open statement.
@@ -912,17 +926,17 @@ async fn a_card_the_bank_says_owes_nothing_still_has_its_instalments(pool: PgPoo
     assert_eq!(cards[0]["owed"], owed);
 
     // The bank says its limit again: the one typed stays, until it is taken off.
-    let state = alex.start(&shared).await;
+    let state = alex.start_at("ActivoBank", &shared).await;
     connected(&alex.back(&format!("code=c&state={state}")).await);
     settle(&shared).await;
     let blue = alex.accounts().await.remove(0);
     assert_eq!(blue["card"]["settings"]["credit_limit_minor"], 150_000);
-    assert_eq!(blue["card"]["bank_limit_minor"], 2_000);
+    assert_eq!(blue["card"]["bank_limit_minor"], 200_000);
     let mut back = settings;
     back["credit_limit_minor"] = Value::Null;
     let (_, blue) = alex.try_to(Method::PUT, &path, Some(back)).await;
     assert_eq!(blue["card"]["settings"]["credit_limit_minor"], Value::Null);
-    assert_eq!(blue["card"]["bank_limit_minor"], 2_000);
+    assert_eq!(blue["card"]["bank_limit_minor"], 200_000);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

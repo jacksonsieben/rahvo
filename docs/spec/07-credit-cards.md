@@ -339,7 +339,7 @@ What the Enable Banking API can carry for a card, from its API reference:
 |---|---|---|
 | A card account | `cash_account_type: CARD` | "Used for card payments only". Rahvo today maps every non-`SVGS` type to `checking`; M5 maps `CARD` to `credit_card` (the user can change it, as for `kind` today) |
 | The masked card number | `account_id.other` with `scheme_name: CPAN` | "Card PAN (masked or plain)". A card account usually has no IBAN, so identity falls back to `identification_hash`, or to the masked PAN in place of the IBAN (spec 02, *Account identity*) |
-| The limit | `credit_limit` | "Maximum credit or overdraft allowed", a decimal number in the currency's major units, like every amount. Stored as `bank_limit_minor`. A bank may send a wrong one (seen: 20.00), so the user's wins |
+| The limit | `credit_limit` | "Maximum credit or overdraft allowed", a decimal number in the currency's major units, like every amount. Stored as `bank_limit_minor`. ActivoBank sends a hundredth of it ("20.00" for 2,000.00): Rahvo multiplies it by 100, for that bank only, and only below 500.00, so that a limit sent right one day stays. Any bank may send a wrong one, so the user's wins |
 | The purchase date | `transaction_date` | "For card transaction: date of the transaction" |
 | The merchant's category | `merchant_category_code` | ISO 18245. Useful to categories (spec 05), not to this spec |
 | Foreign currency | `exchange_rate`, `instructed_amount` | As in spec 02: kept in `raw`, shown, not in totals |
@@ -365,7 +365,7 @@ instalment plan (decision 4): the wording on the lines, and any field in
 | Bank | Credit cards | Expected through Enable Banking | To check |
 |---|---|---|---|
 | **BPI** | Issues credit cards | Unknown. PSD2 requires access to card accounts that are payment accounts, but many Portuguese banks share only current and savings accounts | Does the session list a `CARD` account? With transactions? `transaction_date`? `credit_limit`? Which balance types? Where does an instalment plan show? |
-| **ActivoBank** | Issues credit cards | Unknown, same questions | Same |
+| **ActivoBank** | Issues credit cards | Shares the card, with its transactions, a balance that may leave out instalments not billed yet, and a hundredth of its limit (issue #107) | Which balance types? |
 | **Wise** | **No credit card**: its card is a debit card on the balances | Nothing to bring: card payments are already transactions on the Wise balances | — |
 
 ## What stays by hand
