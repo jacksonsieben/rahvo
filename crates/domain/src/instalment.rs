@@ -202,7 +202,7 @@ impl Worked {
                 .filter(|one| one.state != State::Dropped)
         };
         // The one it ends at has the rest, whatever it is.
-        let end = self.ended.and(billed().last()).map(|one| one.number);
+        let end = self.ended.and(billed().next_back()).map(|one| one.number);
         if end == Some(number) || !billed().any(|one| one.number == number) {
             return false;
         }
@@ -488,10 +488,10 @@ fn split_up(
                     by_hand: false,
                 },
             };
-            let (interest, tax) = interest.on(left);
+            let charged = one(Charge::Interest, interest.on(left));
             Charges {
-                interest: one(Charge::Interest, interest),
-                tax: one(Charge::Tax, tax),
+                interest: charged,
+                tax: one(Charge::Tax, interest.tax_on(charged.amount_minor)),
             }
         });
         let charges_minor =

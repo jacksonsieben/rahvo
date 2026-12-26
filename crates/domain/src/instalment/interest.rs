@@ -62,11 +62,14 @@ impl Interest {
         rounded(i128::from(cost_minor) * ONE, all.max(1))
     }
 
-    /// A month's interest on what is owed, and the tax on it.
-    pub fn on(self, owed_minor: i64) -> (i64, i64) {
-        let interest = rounded(i128::from(owed_minor) * i128::from(self.rate), 12 * WHOLE);
-        let tax = rounded(i128::from(interest) * i128::from(self.tax), WHOLE);
-        (interest, tax)
+    /// A month's interest on what is owed.
+    pub fn on(self, owed_minor: i64) -> i64 {
+        rounded(i128::from(owed_minor) * i128::from(self.rate), 12 * WHOLE)
+    }
+
+    /// The tax on a month's interest.
+    pub fn tax_on(self, interest_minor: i64) -> i64 {
+        rounded(i128::from(interest_minor) * i128::from(self.tax), WHOLE)
     }
 }
 

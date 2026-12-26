@@ -539,7 +539,7 @@ fn the_user_says_which_line_it_is() {
     let interest = first.charges.unwrap().interest;
     assert_eq!(interest.transaction, Some(Uuid::from_u128(3)));
     assert!(interest.by_hand);
-    assert_eq!((first.amount_minor, first.capital_minor), (24_752, 23_978));
+    assert_eq!((first.amount_minor, first.capital_minor), (24_752, 23_972));
     // The other is a line of the statement again.
     let statement = &billed(&found, &lines, &[], "2026-12-30")[0];
     assert_eq!(statement.total_minor, 24_752 + 602);
