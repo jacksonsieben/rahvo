@@ -13,6 +13,7 @@
   import ItemDelete from './ItemDelete.svelte';
   import ItemForm from './ItemForm.svelte';
   import ItemSkip from './ItemSkip.svelte';
+  import TransactionBetween from './TransactionBetween.svelte';
   import TransactionDelete from './TransactionDelete.svelte';
   import TransactionDetail from './TransactionDetail.svelte';
   import TransactionForm from './TransactionForm.svelte';
@@ -97,6 +98,8 @@
     <TransactionIgnore {api} {desk} tx={desk.transaction} />
   {:else if mode === 'refund-tx' && desk.transaction}
     <TransactionRefund {desk} tx={desk.transaction} />
+  {:else if mode === 'between-tx' && desk.transaction}
+    <TransactionBetween {api} {desk} tx={desk.transaction} />
   {:else if mode === 'undo-transfer' && desk.transaction}
     <TransferUndo {api} {desk} tx={desk.transaction} />
   {:else if mode === 'split-tx'}
@@ -105,8 +108,8 @@
     <PlanDetail {desk} plan={desk.plan} />
   {:else if mode === 'end-plan' && desk.plan}
     <PlanEnd {api} {desk} plan={desk.plan} />
-  {:else if mode === 'edit-rule' && desk.openRule}
-    <RuleForm {desk} transfers={desk.openRule.transfers} />
+  {:else if mode === 'new-rule' || (mode === 'edit-rule' && desk.openRule)}
+    <RuleForm {desk} />
   {:else if mode === 'new-item' || mode === 'edit-item'}
     <ItemForm {api} {desk} />
   {:else if mode === 'delete-item' && desk.planItem}

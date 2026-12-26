@@ -1,5 +1,6 @@
 /* The words of the review queue and of the rules its answers make (spec 03). */
 import type {
+  MoneySide,
   NewRule,
   PairChoice,
   RejectedTransfer,
@@ -16,9 +17,11 @@ export const NEVER = 'never';
 
 export interface RuleDraft {
   account: string;
+  /** Whether the money leaves that account or arrives in it. */
+  way: MoneySide;
   by: 'iban' | 'description';
   text: string;
-  /** The account it goes to, or `NEVER` a transfer. */
+  /** The account on the other side, or `NEVER` a transfer. */
   to: string;
 }
 
@@ -27,22 +30,24 @@ type Named = readonly { id: string; name: string }[];
 const nameIn = (accounts: Named, id: string) => accounts.find((one) => one.id === id)?.name ?? '—';
 
 export function emptyRule(): RuleDraft {
-  return { account: '', by: 'description', text: '', to: NEVER };
+  return { account: '', way: 'out', by: 'description', text: '', to: NEVER };
 }
 
 export function ruleDraft(rule: Rule | NewRule): RuleDraft {
   return {
     account: rule.account_id,
+    way: rule.way,
     by: rule.counterparty_iban ? 'iban' : 'description',
     text: rule.counterparty_iban ?? rule.description ?? '',
     to: rule.to_account_id ?? NEVER,
   };
 }
 
-export function ruleBody({ account, by, text, to }: RuleDraft): NewRule {
+export function ruleBody({ account, way, by, text, to }: RuleDraft): NewRule {
   const said = text.trim();
   return {
     account_id: account,
+    way,
     counterparty_iban: by === 'iban' ? said : null,
     description: by === 'description' ? said : null,
     to_account_id: to === NEVER ? null : to,
@@ -63,8 +68,16 @@ export function ruleText(rule: Rule | NewRule, accounts: Named): string {
   };
   const by = rule.counterparty_iban ? 'iban' : 'text';
   return rule.to_account_id
-    ? t(`rules.${by}_transfer`, { ...values, to: nameIn(accounts, rule.to_account_id) })
-    : t(`rules.${by}_never`, values);
+    ? t(`rules.${by}_transfer_${rule.way}`, {
+        ...values,
+        to: nameIn(accounts, rule.to_account_id),
+      })
+    : t(`rules.${by}_never_${rule.way}`, values);
+}
+
+/** Whether the words of a rule are enough to try it: the API asks for as many. */
+export function wordsSayEnough(words: string): boolean {
+  return words.split('*').some((part) => (part.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= 3);
 }
 
 /** What a side of a question says under its amount. */
