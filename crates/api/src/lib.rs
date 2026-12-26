@@ -22,6 +22,7 @@ pub mod https;
 mod instalments;
 mod investments;
 mod json;
+pub mod mail;
 mod month;
 pub mod open_banking;
 mod plan;
@@ -75,6 +76,9 @@ pub struct AppState {
     pub trading212: Option<Arc<trading212::Trading212>>,
     /// The country whose banks the app lists first.
     pub country: String,
+    /// What sends email. `None` without `RAHVO_SMTP_*`: then sign-up stays
+    /// closed and only accounts made by signing up must confirm their email.
+    pub mail: Option<mail::Mailer>,
 }
 
 impl AppState {
@@ -90,7 +94,20 @@ impl AppState {
             open_banking: None,
             trading212: None,
             country: config::DEFAULT_COUNTRY.to_owned(),
+            mail: None,
         }
+    }
+
+    /// Sends email through `mail` (none by default).
+    pub fn with_mail(mut self, mail: Option<mail::Mailer>) -> Self {
+        self.mail = mail;
+        self
+    }
+
+    /// Whether people may create their own account now: when the server lets
+    /// them and can send the code that confirms their email.
+    pub fn sign_up_open(&self) -> bool {
+        self.sign_up == config::SignUp::Open && self.mail.is_some()
     }
 
     /// Lists the banks of `country` first (Portugal's by default).

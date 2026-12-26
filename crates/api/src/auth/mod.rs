@@ -12,6 +12,11 @@
 //! | `PATCH /api/me` | signed in | changes their name |
 //! | `PUT /api/me/password` | signed in | changes their password and signs out their other devices |
 //! | `POST /api/users` | the admin | adds a person |
+//! | `POST /api/me/email/code`, `…/confirm`, `PUT /api/me/email` | signed in | confirms their email ([`confirm`]) |
+//!
+//! An account that must confirm its email ([`rahvo_domain::email::must_confirm`])
+//! only signs out, reads `GET /api/me` and confirms: every other private route
+//! answers 403 `email_unconfirmed` ([`session::require_session`]).
 //!
 //! A person is a row of `users`; how they sign in is an `identities` row: a
 //! password, or an account at a provider. Both end in [`session::start`].
@@ -20,6 +25,7 @@
 //! it (a provider never does), so what a new account gets (later, a plan or a trial) is added there
 //! once. Data hangs off `users.id`, which never changes.
 
+mod confirm;
 pub mod oauth;
 mod password;
 pub mod session;
@@ -39,10 +45,10 @@ use axum::{
     routing::{get, post, put},
 };
 use rahvo_domain::auth::{check_new_password, initials, normalize_email, normalize_name};
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::{ApiError, AppState, config::SignUp, json::JsonBody};
+use crate::{ApiError, AppState, json::JsonBody};
 pub use session::CurrentUser;
 
 /// The throttle's key for setup codes, apart from any email.
@@ -62,21 +68,32 @@ pub(crate) fn public() -> Router<AppState> {
 /// The routes that need a session: [`session::require_session`] answers 401
 /// before any of them runs. A new private route goes here.
 pub(crate) fn private(state: AppState) -> Router<AppState> {
-    Router::new()
-        .route("/api/session", axum::routing::delete(sign_out))
-        .route("/api/me", get(me).patch(update_profile))
+    let confirmed = Router::new()
+        .route("/api/me", axum::routing::patch(update_profile))
         .route("/api/me/password", put(change_password))
         .route("/api/users", post(add_user))
         .route_layer(middleware::from_fn_with_state(
-            state,
+            state.clone(),
             session::require_session,
-        ))
+        ));
+    // What an account that must confirm its email may still do.
+    let unconfirmed = Router::new()
+        .route("/api/session", axum::routing::delete(sign_out))
+        .route("/api/me", get(me))
+        .route("/api/me/email", put(confirm::change))
+        .route("/api/me/email/code", post(confirm::send))
+        .route("/api/me/email/confirm", post(confirm::confirm))
+        .route_layer(middleware::from_fn_with_state(
+            state,
+            session::require_any_session,
+        ));
+    confirmed.merge(unconfirmed)
 }
 
 async fn setup_status(State(state): State<AppState>) -> Result<Json<SetupStatus>, ApiError> {
     Ok(Json(SetupStatus {
         needed: setup::needed(&state.pool).await?,
-        sign_up_open: state.sign_up == SignUp::Open,
+        sign_up_open: state.sign_up_open(),
         providers: state.providers.offered(),
     }))
 }
@@ -123,7 +140,7 @@ async fn create_first_account(
     state.throttle.succeeded(SETUP_KEY);
     tracing::info!("the first account was created; the setup code no longer works");
 
-    signed_in(&state.pool, id, &headers, StatusCode::CREATED).await
+    signed_in(&state, id, &headers, StatusCode::CREATED).await
 }
 
 async fn sign_in(
@@ -156,7 +173,7 @@ async fn sign_in(
     }
     state.throttle.succeeded(&email);
     let id = id.ok_or_else(ApiError::internal)?;
-    signed_in(&state.pool, id, &headers, StatusCode::OK).await
+    signed_in(&state, id, &headers, StatusCode::OK).await
 }
 
 /// Someone creates their own account, when the server allows it. Never the
@@ -166,7 +183,8 @@ async fn sign_up(
     headers: HeaderMap,
     JsonBody(body): JsonBody<SignUpRequest>,
 ) -> Result<Response, ApiError> {
-    if state.sign_up != SignUp::Open {
+    // Without email, nobody could confirm theirs: sign-up waits for it.
+    if !state.sign_up_open() {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "sign_up_closed",
@@ -188,7 +206,11 @@ async fn sign_up(
     let email = Email::Unconfirmed(&email);
     let id = create_account(&mut tx, &name, email, Role::Member, &hash).await?;
     tx.commit().await?;
-    signed_in(&state.pool, id, &headers, StatusCode::CREATED).await
+    // The code goes at once. If it doesn't, the app offers to send it again.
+    if let Err(error) = confirm::send_code(&state, id, confirm::language(&headers)).await {
+        tracing::warn!(user = %id, "no code was sent after signing up: {error:?}");
+    }
+    signed_in(&state, id, &headers, StatusCode::CREATED).await
 }
 
 async fn sign_out(
@@ -206,7 +228,7 @@ async fn sign_out(
 
 async fn me(State(state): State<AppState>, user: CurrentUser) -> Result<Json<Me>, ApiError> {
     let signed_in_with = session::signed_in_with(&state.pool, user).await?;
-    Ok(Json(load_me(&state.pool, user.id, signed_in_with).await?))
+    Ok(Json(load_me(&state, user.id, signed_in_with).await?))
 }
 
 async fn update_profile(
@@ -307,13 +329,13 @@ enum Role {
 }
 
 /// The email of a new account, and whether a provider that confirms it may open
-/// the account (`users.email_trusted`).
+/// the account before the person confirms it with a code (`users.email_trusted`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Email<'a> {
     /// From whoever runs the server: it may.
     Given(&'a str),
-    /// Typed by somebody signing up. Rahvo doesn't check that it is theirs, so
-    /// it may not: the email's owner would end up in a stranger's account.
+    /// Typed by somebody signing up. Until they type the code sent to it, it may
+    /// not: the email's owner would end up in a stranger's account.
     Unconfirmed(&'a str),
 }
 
@@ -360,14 +382,14 @@ async fn create_account(
 }
 
 async fn load_me(
-    pool: &PgPool,
+    state: &AppState,
     user_id: Uuid,
     signed_in_with: Option<String>,
 ) -> Result<Me, ApiError> {
     let (id, name, email, is_admin): (Uuid, String, Option<String>, bool) =
         sqlx::query_as("SELECT id, name, email, is_admin FROM users WHERE id = $1")
             .bind(user_id)
-            .fetch_one(pool)
+            .fetch_one(&state.pool)
             .await?;
     Ok(Me {
         id,
@@ -376,19 +398,20 @@ async fn load_me(
         email,
         is_admin,
         signed_in_with,
+        email_confirmation: confirm::confirmation(state, user_id).await?,
     })
 }
 
 /// Starts a session after a password: the user as the body, the cookie in `Set-Cookie`, or for
 /// one of Rahvo's apps that asks for it the token in [`session::TOKEN_HEADER`].
 async fn signed_in(
-    pool: &PgPool,
+    state: &AppState,
     user_id: Uuid,
     headers: &HeaderMap,
     status: StatusCode,
 ) -> Result<Response, ApiError> {
-    let token = session::start(pool, user_id, None).await?;
-    let me = load_me(pool, user_id, None).await?;
+    let token = session::start(&state.pool, user_id, None).await?;
+    let me = load_me(state, user_id, None).await?;
     let header = if session::wants_token(headers) {
         (
             HeaderName::from_static(session::TOKEN_HEADER),
