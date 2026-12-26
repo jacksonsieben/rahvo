@@ -341,7 +341,8 @@ pub struct Owed {
     pub to_come_minor: i64,
 }
 
-/// The instalments not billed yet, by how the bank writes them.
+/// What the instalments not billed yet pay of their purchases, by how the bank
+/// writes them. The interest of the ones to come isn't owed yet.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ToCome {
     /// On the open statement, of purchases booked whole.
@@ -350,6 +351,11 @@ pub struct ToCome {
     pub whole_minor: i64,
     /// Of purchases with a line for each instalment.
     pub each_minor: i64,
+    /// Interest and tax with no line of their own, in the instalments of the open
+    /// statement.
+    pub open_charges_minor: i64,
+    /// The same, in the ones already billed.
+    pub billed_charges_minor: i64,
 }
 
 /// What is owed on a card whose balance is `balance_minor` (below zero is owed).
@@ -359,6 +365,9 @@ pub struct ToCome {
 /// neither: some count only what they have billed, so a card with instalments to
 /// come says that nothing is owed. What the balance has beyond the statements
 /// tells which it is, and what it lacks is added.
+///
+/// No balance has the interest inside an instalment before there is a line of it.
+/// What a bank has billed is in its balance, whatever the line says.
 pub fn owed(
     balance_minor: i64,
     from_bank: bool,
@@ -375,7 +384,8 @@ pub fn owed(
     let carried = closed.is_some_and(|last| today > last.due_on);
     let open_minor = open.map_or(0, Statement::left_minor) - if carried { closed_minor } else { 0 };
     let counted = if from_bank && !statements.is_empty() {
-        let beyond = -balance_minor - closed_minor - (open_minor - to_come.open_minor);
+        let instalments = to_come.open_minor + to_come.open_charges_minor;
+        let beyond = -balance_minor - closed_minor - (open_minor - instalments);
         [0, whole, each, whole + each]
             .into_iter()
             .min_by_key(|counted| (beyond - counted).abs())
@@ -383,8 +393,14 @@ pub fn owed(
     } else {
         whole
     };
+    let charges = to_come.open_charges_minor
+        + if from_bank {
+            0
+        } else {
+            to_come.billed_charges_minor
+        };
     Owed {
-        total_minor: whole + each - counted - balance_minor,
+        total_minor: whole + each - counted - balance_minor + charges,
         closed_minor,
         open_minor,
         to_come_minor: to_come.whole_minor + each,
@@ -476,6 +492,8 @@ mod tests {
         open_minor: 10_000,
         whole_minor: 40_000,
         each_minor: 0,
+        open_charges_minor: 0,
+        billed_charges_minor: 0,
     };
 
     fn one_of_six_paid() -> Vec<Statement> {

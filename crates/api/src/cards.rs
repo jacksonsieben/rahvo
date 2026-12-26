@@ -257,7 +257,12 @@ struct Label {
 
 impl Card {
     pub fn instalments(&self, calendar: &Calendar, today: NaiveDate) -> Instalments {
-        let plans: Vec<Plan> = self.said.plans.iter().map(|(plan, _)| *plan).collect();
+        let plans: Vec<Plan> = self
+            .said
+            .plans
+            .iter()
+            .map(|(plan, _)| plan.clone())
+            .collect();
         Instalments::of(
             &plans,
             &self.said.declined,

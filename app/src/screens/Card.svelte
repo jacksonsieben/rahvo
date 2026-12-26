@@ -22,7 +22,15 @@
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
   import { errorText } from '../lib/errors';
   import { locale, t, tn } from '../lib/i18n/index.svelte';
-  import { isRunning, planCells, planMeta, statesOf, sumOf, toCome } from '../lib/instalments';
+  import {
+    chargesIn,
+    isRunning,
+    planCells,
+    planMeta,
+    statesOf,
+    sumOf,
+    toCome,
+  } from '../lib/instalments';
   import { typedMoney } from '../lib/money';
   import { mark } from '../lib/month/cascade';
   import { amount } from '../lib/month/text';
@@ -60,6 +68,7 @@
     'split-tx',
     'plan',
     'end-plan',
+    'correct-instalment',
   ];
   /** How many of the other statements show at first. */
   const FEW = 6;
@@ -174,8 +183,9 @@
       const later = plans.flatMap(toCome);
       const months = later.map(({ month }) => month).sort();
       const until = monthName(months.at(-1) ?? desk.today());
+      const label = tn('cards.owe_later', later.length, { last: until });
       list.push({
-        label: tn('cards.owe_later', later.length, { last: until }),
+        label: later.some(chargesIn) ? t('cards.owe_no_interest', { label }) : label,
         minor: to_come_minor,
       });
     }

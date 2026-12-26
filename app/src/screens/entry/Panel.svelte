@@ -29,6 +29,7 @@
   import PickForSeveral from '../categories/PickForSeveral.svelte';
   import GroupForm from '../review/GroupForm.svelte';
   import CardForm from '../cards/CardForm.svelte';
+  import InstalmentForm from '../cards/InstalmentForm.svelte';
   import PlanDetail from '../cards/PlanDetail.svelte';
   import PlanEnd from '../cards/PlanEnd.svelte';
   import SplitForm from '../cards/SplitForm.svelte';
@@ -108,6 +109,8 @@
     <PlanDetail {desk} plan={desk.plan} />
   {:else if mode === 'end-plan' && desk.plan}
     <PlanEnd {api} {desk} plan={desk.plan} />
+  {:else if mode === 'correct-instalment' && desk.plan}
+    <InstalmentForm {api} {desk} plan={desk.plan} />
   {:else if mode === 'new-rule' || (mode === 'edit-rule' && desk.openRule)}
     <RuleForm {desk} />
   {:else if mode === 'new-item' || mode === 'edit-item'}

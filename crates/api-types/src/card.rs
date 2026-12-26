@@ -137,7 +137,8 @@ pub struct CardOwed {
     /// On the open statement so far.
     #[ts(type = "number")]
     pub open_minor: i64,
-    /// The instalments of the statements after it.
+    /// What the instalments of the statements after it pay of their purchases:
+    /// their interest isn't owed yet.
     #[ts(type = "number")]
     pub to_come_minor: i64,
 }

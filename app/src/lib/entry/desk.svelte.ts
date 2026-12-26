@@ -13,6 +13,7 @@ import {
   type ChildrenGo,
   type DeclinedInstalment,
   type Flow,
+  type InstalmentCorrection,
   type InstalmentPlan,
   type InstalmentsEnd,
   type MonthItem,
@@ -63,13 +64,19 @@ import {
   checkAccount,
   checkCard,
   checkItem,
+  checkCorrection,
   checkSplit,
+  correctionBody,
+  correctionDraft,
+  correctionOf,
   checkTransaction,
   emptyCard,
+  emptyCorrection,
   emptySplit,
   itemBody,
   itemDraft,
   itemState,
+  isCorrected,
   splitBody,
   splitOf,
   transactionBody,
@@ -80,6 +87,7 @@ import {
   type CardDraft,
   type Errors,
   type ItemDraft,
+  type CorrectionDraft,
   type SplitDraft,
   type TransactionDraft,
 } from './draft';
@@ -103,6 +111,7 @@ export type Mode =
   | 'split-tx'
   | 'plan'
   | 'end-plan'
+  | 'correct-instalment'
   | 'new-rule'
   | 'edit-rule'
   | 'new-item'
@@ -177,6 +186,8 @@ export class Desk {
   category = $state<CategoryDraft>(emptyCategory());
   merge = $state<{ into: string; children: ChildrenGo }>({ into: '', children: 'top_level' });
   split = $state<SplitDraft>(emptySplit());
+  /** What is said of one instalment of the open plan. */
+  correction = $state<CorrectionDraft>(emptyCorrection());
   /** How the open plan ends, and on which statement. */
   end = $state<InstalmentsEnd>({ month: '', why: 'paid_off' });
   rule = $state<RuleDraft>(emptyRule());
@@ -445,6 +456,8 @@ export class Desk {
         return JSON.stringify(this.between);
       case 'split-tx':
         return JSON.stringify(this.split);
+      case 'correct-instalment':
+        return JSON.stringify(this.correction);
       case 'edit-category-rule':
         return JSON.stringify(this.categoryRule);
       case 'offer-category':
@@ -541,6 +554,20 @@ export class Desk {
     this.split = { ...emptySplit(), ...of };
     this.#was = this.#typed();
     this.focus = { on: 'field' };
+  }
+
+  /** Corrects one instalment of the open plan. */
+  startCorrection(number: number): void {
+    const { plan } = this;
+    const one = plan?.instalments.find((other) => other.number === number);
+    if (!plan || !one) return;
+    this.show('correct-instalment', plan.id);
+    this.correction = correctionDraft(one, this.#currencyOf(plan));
+    this.#was = this.#typed();
+  }
+
+  #currencyOf(plan: InstalmentPlan): string {
+    return this.accountOf(plan.account_id)?.currency ?? this.currency;
   }
 
   /** What was left of the open plan is on one statement: the open one at first. */
@@ -1106,10 +1133,28 @@ export class Desk {
         const id = isSplit(old)
           ? (await api.splitPurchase(today, splitOf(old))).id
           : (await api.answerReview({ answer: 'instalments', transaction_id })).instalment_plan_id;
-        if (id && ended) await api.endInstalments(today, id, ended);
+        if (!id) return;
+        for (const one of old.instalments.filter(isCorrected))
+          await api.correctInstalment(today, id, one.number, correctionOf(one));
+        if (ended) await api.endInstalments(today, id, ended);
       },
     );
     this.shut();
+  }
+
+  async saveCorrection(): Promise<void> {
+    const { plan } = this;
+    const { number } = this.correction;
+    const old = plan?.instalments.find((other) => other.number === number);
+    if (!plan || !old) return;
+    const currency = this.#currencyOf(plan);
+    if (!this.#valid(checkCorrection(this.correction, currency))) return;
+    const body = correctionBody(this.correction, old, currency);
+    const save = (api: Api, said: InstalmentCorrection) =>
+      api.correctInstalment(this.today(), plan.id, number, said);
+    if (!(await this.#run((api) => save(api, body)))) return;
+    this.#say(t('cards.correct_done'), (api) => save(api, correctionOf(old)));
+    this.#enter('plan', 'panel');
   }
 
   async endPlan(): Promise<void> {

@@ -646,3 +646,220 @@ async fn the_payment_of_a_card_kept_by_hand_is_asked_once(pool: PgPool) {
     alex.post("/api/review/undo", answered).await;
     assert_eq!(alex.questions().await.len(), 1);
 }
+
+/// In 3, at 9.9% a year and 4% of tax on the interest.
+fn fixed(purchase: &str) -> Value {
+    json!({ "transaction_id": purchase, "count": 3, "first_statement": null,
+            "total_minor": null,
+            "interest": { "rate_millipct": 9_900, "tax_millipct": 4_000 } })
+}
+
+const NOVEMBER: &str = "/api/instalments?today=2026-11-20";
+
+/// The plan of a purchase, as of 20 November.
+async fn plan_of(user: &User<'_>, name: &str) -> Value {
+    let plans = user.get(NOVEMBER).await["plans"].clone();
+    let mut plans = plans.as_array().unwrap().iter();
+    plans.find(|plan| plan["name"] == name).unwrap().clone()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_statement_of_fixed_payments_is_paid_by_what_the_bank_asked_for(pool: PgPool) {
+    let app = server(pool);
+    let (alex, _) = two_users(&app).await;
+    let gold = alex.gold(None).await;
+    for (on, amount, what) in [
+        ("2026-10-02", -73_000, "Sofa"),
+        ("2026-10-03", -30_000, "Lamp"),
+        ("2026-10-04", -45_000, "Desk"),
+    ] {
+        let id = alex.write(&gold, on, amount, what).await;
+        alex.post(NOVEMBER, fixed(&id)).await;
+    }
+    let sofa = plan_of(&alex, "Sofa").await;
+    assert_eq!(
+        sofa["interest"],
+        json!({ "rate_millipct": 9_900, "tax_millipct": 4_000 })
+    );
+    assert_eq!(sofa["total_minor"], 74_255);
+    let parts = |plan: &Value| -> Vec<(i64, i64)> {
+        let all = plan["instalments"].as_array().unwrap().iter();
+        all.map(|one| {
+            let minor = |field: &str| one[field].as_i64().unwrap();
+            (minor("amount_minor"), minor("capital_minor"))
+        })
+        .collect()
+    };
+    assert_eq!(
+        parts(&sofa),
+        [(24_752, 24_126), (24_752, 24_333), (24_751, 24_541)]
+    );
+
+    // What the bank writes of the first month, a cent more for the desk.
+    let mut lines = Vec::new();
+    for (on, amount, what) in [
+        ("2026-10-05", -103, "IMP DO SELO S/PAG FRAC"),
+        ("2026-10-05", -42, "IMP DO SELO S/PAG FRAC"),
+        ("2026-10-05", -63, "IMP DO SELO S/PAG FRAC"),
+        ("2026-10-20", -2_000, "Bakery"),
+        ("2026-10-27", -602, "JUROS PAG FRAC"),
+        ("2026-10-27", -248, "JUROS PAG FRAC"),
+        ("2026-10-27", -372, "JUROS PAG FRAC"),
+        ("2026-10-27", -24, "IMP DO SELO S/JUROS"),
+        ("2026-10-27", -10, "IMP DO SELO S/JUROS"),
+        ("2026-10-27", -15, "IMP DO SELO S/JUROS"),
+    ] {
+        lines.push(alex.write(&gold, on, amount, what).await);
+    }
+    let desk = plan_of(&alex, "Desk").await;
+    let first = &desk["instalments"][0];
+    assert_eq!(first["amount_minor"], 15_258, "the payment is the same");
+    assert_eq!(first["capital_minor"], 15_258 - 372 - 15);
+    assert_eq!(
+        first["charges"],
+        json!({
+            "interest": { "amount_minor": 372, "transaction_id": lines[6], "by_hand": false },
+            "tax": { "amount_minor": 15, "transaction_id": lines[9], "by_hand": false },
+        })
+    );
+    let payments = 24_752 + 10_172 + 15_258;
+    let asked = payments + 103 + 42 + 63 + 2_000;
+    let mut paid = written(&gold, "2026-11-08", asked, "Payment received");
+    paid["flow"] = json!("transfer");
+    alex.add("/api/transactions", paid).await;
+
+    let october = alex.statement(&gold, "2026-11-20", "2026-10-01").await["statement"].clone();
+    assert_eq!(october["total_minor"], asked);
+    assert_eq!(october["instalments_minor"], payments);
+    assert_eq!(october["purchases"], 4, "the taxes charged once stay lines");
+    assert_eq!(october["status"], "paid");
+    assert_eq!(october["left_minor"], 0);
+    let november = alex.statement(&gold, "2026-11-20", "2026-11-01").await["statement"].clone();
+    assert_eq!(november["carried_minor"], 0);
+    assert_eq!(november["total_minor"], payments);
+
+    // The interest is inside the instalments of the month, and counts once.
+    let month = alex
+        .get("/api/month?today=2026-11-20&period=2026-10-15")
+        .await["month"]
+        .clone();
+    assert_eq!(month["cascade"]["fixed_minor"], payments);
+    assert_eq!(month["cascade"]["unplanned_minor"], 2_208);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_instalment_is_corrected_by_its_owner(pool: PgPool) {
+    let app = server(pool);
+    let (alex, rui) = two_users(&app).await;
+    let gold = alex.gold(None).await;
+    let sofa = alex.write(&gold, "2026-10-02", -73_000, "Sofa").await;
+    let lamp = alex.write(&gold, "2026-10-03", -30_000, "Lamp").await;
+    let fee = alex.write(&gold, "2026-10-27", -650, "Encargos").await;
+    let mut wrong = fixed(&sofa);
+    wrong["interest"]["rate_millipct"] = json!(0);
+    alex.refused(Method::POST, NOVEMBER, wrong, "instalment_interest_invalid")
+        .await;
+    let mut wrong = fixed(&sofa);
+    wrong["total_minor"] = json!(75_000);
+    alex.refused(Method::POST, NOVEMBER, wrong, "instalments_total_invalid")
+        .await;
+    let one = alex.post(NOVEMBER, fixed(&sofa)).await;
+    let other = alex.post(NOVEMBER, fixed(&lamp)).await;
+
+    let path = |plan: &Value, number: u32| {
+        let id = plan["id"].as_str().unwrap();
+        format!("/api/instalments/{id}/{number}?today=2026-11-20")
+    };
+    let said = |capital: Option<i64>, interest: Option<&str>, tax: Option<&str>| {
+        json!({ "capital_minor": capital, "interest_transaction_id": interest,
+                "tax_transaction_id": tax })
+    };
+    let put = Method::PUT;
+    let first = path(&one, 1);
+    for (path, body, code) in [
+        (
+            &first,
+            said(Some(73_001), None, None),
+            "instalment_capital_invalid",
+        ),
+        (
+            &first,
+            said(None, Some(&lamp), None),
+            "not_an_instalment_charge",
+        ),
+        (
+            &first,
+            said(None, Some(&fee), Some(&fee)),
+            "not_an_instalment_charge",
+        ),
+        (&path(&one, 4), said(Some(100), None, None), "not_found"),
+    ] {
+        alex.refused(put.clone(), path, body, code).await;
+    }
+    rui.refused(
+        put.clone(),
+        &first,
+        said(Some(100), None, None),
+        "not_found",
+    )
+    .await;
+
+    alex.does(
+        put.clone(),
+        &first,
+        Some(said(Some(24_000), Some(&fee), None)),
+    )
+    .await;
+    alex.refused(
+        put.clone(),
+        &path(&other, 1),
+        said(None, Some(&fee), None),
+        "not_an_instalment_charge",
+    )
+    .await;
+    let plan = plan_of(&alex, "Sofa").await;
+    let corrected = &plan["instalments"][0];
+    assert_eq!(corrected["capital_minor"], 24_000);
+    assert_eq!(corrected["by_hand"], true);
+    assert_eq!(corrected["amount_minor"], 24_000 + 650 + 26);
+    assert_eq!(corrected["charges"]["interest"]["by_hand"], true);
+    let capital: i64 = plan["instalments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| one["capital_minor"].as_i64().unwrap())
+        .sum();
+    assert_eq!(capital, 73_000);
+    let statement = alex.statement(&gold, "2026-11-20", "2026-10-01").await["statement"].clone();
+    assert_eq!(
+        statement["purchases"], 0,
+        "the fee is inside the instalment"
+    );
+
+    // The line written again is still its interest.
+    let body = written(&gold, "2026-10-27", -660, "Encargos");
+    alex.does(put.clone(), &format!("/api/transactions/{fee}"), Some(body))
+        .await;
+    let interest = plan_of(&alex, "Sofa").await["instalments"][0]["charges"]["interest"].clone();
+    assert_eq!(interest["amount_minor"], 660);
+    assert_eq!(interest["by_hand"], true);
+
+    // The purchase cost something else: what each one pays is worked out again.
+    let body = written(&gold, "2026-10-02", -72_000, "Sofa");
+    alex.does(
+        put.clone(),
+        &format!("/api/transactions/{sofa}"),
+        Some(body),
+    )
+    .await;
+    let plan = plan_of(&alex, "Sofa").await;
+    assert_eq!(plan["instalments"][0]["by_hand"], false);
+
+    // Nothing said is as it was worked out.
+    alex.does(put, &first, Some(said(None, None, None))).await;
+    let interest = plan_of(&alex, "Sofa").await["instalments"][0]["charges"]["interest"].clone();
+    assert_eq!(
+        interest,
+        json!({ "amount_minor": 594, "transaction_id": null, "by_hand": false })
+    );
+}

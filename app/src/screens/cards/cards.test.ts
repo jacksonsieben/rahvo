@@ -163,6 +163,7 @@ const LAPTOP: InstalmentPlan = {
   bought_on: '2026-10-02',
   purchase_minor: 60_000,
   total_minor: 60_000,
+  interest: null,
   instalments: ['2026-11', '2026-12', '2027-01', '2027-02', '2027-03', '2027-04'].map(
     (month, i) => ({
       number: i + 1,
@@ -171,10 +172,42 @@ const LAPTOP: InstalmentPlan = {
       amount_minor: 10_000,
       state: i < 2 ? 'billed' : i === 2 ? 'open' : 'to_come',
       transaction_id: null,
+      capital_minor: 10_000,
+      by_hand: false,
+      charges: null,
     }),
   ),
   ended: null,
   made_on: '2026-10-03',
+};
+
+/** €730.00 in 3 at 9.9% and 4% of tax: the bank's lines of the first are found. */
+const SOFA: InstalmentPlan = {
+  ...LAPTOP,
+  id: 'sofa',
+  transaction_id: 'Sofa',
+  name: 'Sofa',
+  purchase_minor: 73_000,
+  total_minor: 74_255,
+  interest: { rate_millipct: 9_900, tax_millipct: 4_000 },
+  instalments: [
+    { month: '2026-12', capital: 24_126, interest: 602, tax: 24, found: true },
+    { month: '2027-01', capital: 24_333, interest: 403, tax: 16, found: false },
+    { month: '2027-02', capital: 24_541, interest: 202, tax: 8, found: false },
+  ].map(({ month, capital, interest, tax, found }, i) => ({
+    number: i + 1,
+    month: `${month}-01`,
+    on: `${month}-04`,
+    amount_minor: capital + interest + tax,
+    state: (['billed', 'open', 'to_come'] as const)[i] ?? 'to_come',
+    transaction_id: null,
+    capital_minor: capital,
+    by_hand: false,
+    charges: {
+      interest: { amount_minor: interest, transaction_id: found ? 'juros' : null, by_hand: false },
+      tax: { amount_minor: tax, transaction_id: found ? 'selo' : null, by_hand: false },
+    },
+  })),
 };
 
 interface State {
@@ -226,7 +259,10 @@ function server(change: Partial<State> = {}) {
       });
     }
     if (place === 'instalments' && id === 'preview') {
-      const { count, total_minor } = body as NewInstalments;
+      const { count, total_minor, interest } = body as NewInstalments;
+      const { instalments } = SOFA;
+      if (interest)
+        return Response.json({ first_statements: [], instalments, total_minor: 74_255 });
       const each = (total_minor ?? 60_000) / count;
       const months = Array.from({ length: count }, (_, i) => LAPTOP.instalments[i % 6]);
       return Response.json({
@@ -466,7 +502,7 @@ describe('a card and its statement', () => {
     expect(open.nextElementSibling).toHaveTextContent('€100.00');
     const later = screen.getByText('3 instalments after that · until April');
     expect(later.nextElementSibling).toHaveTextContent('€300.00');
-    expect(screen.getByText(/The bank says €0.00: it leaves some of them out/)).toBeInTheDocument();
+    expect(screen.getByText(/The bank says €0.00: it leaves some of that out/)).toBeInTheDocument();
     expect(screen.getByText(/That is more than the limit/)).toBeInTheDocument();
     expect(screen.queryByText('On no statement here')).not.toBeInTheDocument();
   });
@@ -475,6 +511,21 @@ describe('a card and its statement', () => {
     await show('/accounts', BLUE);
     const link = await screen.findByRole('link', { name: /Gold card/ });
     await waitFor(() => expect(link).toHaveTextContent('−€400.00'));
+  });
+
+  it('says that the interest to come is not in what is owed', async () => {
+    const owed = {
+      total_minor: 49_293,
+      closed_minor: 0,
+      open_minor: 24_752,
+      to_come_minor: 24_541,
+    };
+    await card({ ...BLUE, plans: [SOFA], owed });
+    const later = await screen.findByText(
+      '1 instalment after that · February, without the interest to come',
+    );
+    expect(later.nextElementSibling).toHaveTextContent('€245.41');
+    expect(screen.queryByText('On no statement here')).not.toBeInTheDocument();
   });
 
   it('says what the balance knows of and no statement has', async () => {
@@ -648,6 +699,7 @@ describe('purchases in instalments', () => {
       count: 6,
       first_statement: '2026-12-01',
       total_minor: 63_000,
+      interest: null,
     };
     expect(writes).toEqual([{ method: 'POST', path: '/api/instalments', body }]);
     await press('Undo');
@@ -706,7 +758,124 @@ describe('purchases in instalments', () => {
       count: 6,
       first_statement: '2026-11-01',
       total_minor: 60_000,
+      interest: null,
     });
+  });
+
+  it('splits one in fixed payments with interest inside', async () => {
+    const { writes } = await card({ detail: { lines: [line('Sofa', '2026-12-02', -73_000)] } });
+    await press('Split a purchase in instalments');
+    await fireEvent.click((await dialog()).getByRole('button', { name: /Sofa/ }));
+    const form = await dialog();
+    const type = (label: string, value: string) =>
+      fireEvent.input(form.getByLabelText(label), { target: { value } });
+    await type('In how many?', '3');
+    await fireEvent.click(form.getByLabelText('Fixed payment with interest'));
+    expect(form.queryByLabelText(/^What you’ll pay in the end/)).not.toBeInTheDocument();
+    await type('Tax on the interest, %', '400');
+    await fireEvent.click(form.getByRole('button', { name: 'Split in 3' }));
+    expect(form.getByText('Above 0 and up to 1000, like 9.9.')).toBeInTheDocument();
+    expect(form.getByText('From 0 to 100, like 4.')).toBeInTheDocument();
+    await type('Interest a year, % (TAN)', '9,9 %');
+    await type('Tax on the interest, %', '4');
+    expect(await form.findByText('3 instalments, Dec – Feb')).toBeInTheDocument();
+    expect(form.getByText('€247.52')).toBeInTheDocument();
+    expect(form.getByText('€12.55')).toBeInTheDocument();
+    await fireEvent.click(form.getByRole('button', { name: 'Split in 3' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.body).toEqual({
+      transaction_id: 'Sofa',
+      count: 3,
+      first_statement: null,
+      total_minor: null,
+      interest: { rate_millipct: 9_900, tax_millipct: 4_000 },
+    });
+  });
+
+  it('says what a fixed payment is made of, and corrects one', async () => {
+    const fee = { ...line('Encargos', '2026-12-04', -750), id: 'fee' };
+    const { writes } = await card({ plans: [SOFA], detail: { lines: [fee] } });
+    await fireEvent.click(await button(/€742.55 in 3/));
+    const plan = await dialog();
+    expect(plan.getByText('9.9% a year + 4% tax on it')).toBeInTheDocument();
+    const first = plan.getByRole('button', { name: /^Instalment 1 of 3/ });
+    expect(first).toHaveTextContent(
+      '€241.26 of the purchase · €6.26 interest and tax · from the bank’s lines',
+    );
+    expect(plan.getByRole('button', { name: /^Instalment 2 of 3/ })).toHaveTextContent(
+      '€243.33 of the purchase · €4.19 interest and tax · worked out',
+    );
+    await fireEvent.click(first);
+
+    const form = await dialog();
+    const capital = form.getByLabelText('How much of the purchase it pays');
+    expect(capital).toHaveValue('241.26');
+    const interest = form.getByLabelText('Its interest, on the bank’s lines');
+    expect(within(interest).getByRole('option', { name: /^Found by Rahvo/ })).toHaveTextContent(
+      '€6.02',
+    );
+    await waitFor(() =>
+      expect(within(interest).getByRole('option', { name: /^Encargos/ })).toBeInTheDocument(),
+    );
+    // Left as it was, the capital goes on being worked out.
+    await fireEvent.change(interest, { target: { value: 'fee' } });
+    await fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    const path = '/api/instalments/sofa/1';
+    const chosen = {
+      capital_minor: null,
+      interest_transaction_id: 'fee',
+      tax_transaction_id: null,
+    };
+    await waitFor(() => expect(writes).toEqual([{ method: 'PUT', path, body: chosen }]));
+    await press('Undo');
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.body).toEqual({ ...chosen, interest_transaction_id: null });
+  });
+
+  it('corrects the capital of an instalment, also of equal parts', async () => {
+    const { writes } = await card({ plans: [LAPTOP] });
+    await fireEvent.click(await button(/€600.00 in 6/));
+    await fireEvent.click((await dialog()).getByRole('button', { name: /^Instalment 4 of 6/ }));
+    const form = await dialog();
+    expect(form.queryByLabelText('The tax on that interest')).not.toBeInTheDocument();
+    const capital = form.getByLabelText('How much of the purchase it pays');
+    await fireEvent.input(capital, { target: { value: 'ten' } });
+    await fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    expect(form.getByText('An amount, like 241.26.')).toBeInTheDocument();
+    await fireEvent.input(capital, { target: { value: '110' } });
+    await fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toMatchObject({
+      path: '/api/instalments/plan/4',
+      body: { capital_minor: 11_000 },
+    });
+  });
+
+  it('keeps what was corrected when undoing a split is taken back', async () => {
+    const instalments = SOFA.instalments.map((one, i) =>
+      i === 0 ? { ...one, by_hand: true, capital_minor: 24_000 } : one,
+    );
+    const { writes } = await card({ plans: [{ ...SOFA, instalments }] });
+    await fireEvent.click(await button(/in 3/));
+    await fireEvent.click((await dialog()).getByRole('button', { name: 'Undo the split' }));
+    await closed();
+    await press('Undo');
+    await waitFor(() => expect(writes).toHaveLength(3));
+    expect(writes[1]?.body).toMatchObject({ total_minor: null, interest: SOFA.interest });
+    // The server of these tests always makes the same plan.
+    expect(writes[2]).toMatchObject({
+      path: '/api/instalments/plan/1',
+      body: { capital_minor: 24_000, interest_transaction_id: null },
+    });
+  });
+
+  it('says on the statement how much interest an instalment has', async () => {
+    const one = { ...line('Sofa', '2026-12-04', -24_752), booked_on: '2026-12-02' };
+    const billedSofa = { ...one, instalment: { plan_id: 'sofa', number: 1, count: 3 } };
+    await card({ plans: [SOFA], detail: { lines: [billedSofa] } });
+    expect(
+      await button(/Instalment 1 of 3 · €6.26 interest and tax · bought 2 Oct/),
+    ).toBeInTheDocument();
   });
 
   it('says on the Fixed line what this month has, and what the next one has already', async () => {

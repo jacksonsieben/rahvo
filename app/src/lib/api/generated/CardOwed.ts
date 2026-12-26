@@ -19,6 +19,7 @@ closed_minor: number,
  */
 open_minor: number, 
 /**
- * The instalments of the statements after it.
+ * What the instalments of the statements after it pay of their purchases:
+ * their interest isn't owed yet.
  */
 to_come_minor: number, };

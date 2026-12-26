@@ -6,6 +6,7 @@
 //! | `GET /api/instalments` | the purchases paid in instalments, and the lines said to be none |
 //! | `POST /api/instalments` | splits a purchase booked whole |
 //! | `POST /api/instalments/preview` | what splitting it gives; nothing is saved |
+//! | `PUT /api/instalments/{id}/{number}` | corrects one: its capital, and the bank's lines of its interest |
 //! | `DELETE /api/instalments/{id}` | undoes it; lines that read like instalments are not asked about again |
 //! | `PUT /api/instalments/{id}/end` | what was left is all on one statement: paid off, or refunded |
 //! | `DELETE /api/instalments/{id}/end` | it goes on as before |
@@ -13,7 +14,7 @@
 //! Lines that read like instalments become a plan through the review queue. All
 //! but the `DELETE`s take `?today=`, as the month does.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use api_types::{instalment as api, review::ReviewQuestion};
 use axum::{
@@ -25,8 +26,8 @@ use axum::{
 use chrono::NaiveDate;
 use rahvo_domain::{
     instalment::{
-        COUNT_MAX, COUNT_MIN, Instalment, Instalments, Plan, Split, State as Stands, Worked,
-        first_months,
+        COUNT_MAX, COUNT_MIN, Charged, Correction, Instalment, Instalments, Plan, Split,
+        State as Stands, Worked, first_months, interest::Interest,
     },
     record,
 };
@@ -48,6 +49,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/instalments", get(list).post(split))
         .route("/api/instalments/preview", post(preview))
         .route("/api/instalments/{id}", delete(undo))
+        .route("/api/instalments/{id}/{number}", put(correct))
         .route("/api/instalments/{id}/end", put(end).delete(go_on))
 }
 
@@ -75,9 +77,57 @@ struct PlanRow {
     count: Option<i32>,
     total_minor: Option<i64>,
     first_month: Option<NaiveDate>,
+    rate_millipct: Option<i32>,
+    tax_millipct: Option<i32>,
     ended_month: Option<NaiveDate>,
     ended_why: Option<String>,
     made_on: NaiveDate,
+}
+
+#[derive(sqlx::FromRow)]
+struct CorrectionRow {
+    plan_id: Uuid,
+    number: i32,
+    capital_minor: Option<i64>,
+    interest_id: Option<Uuid>,
+    tax_id: Option<Uuid>,
+}
+
+/// What the user corrected of the instalments of each plan.
+async fn corrections(
+    db: &mut PgConnection,
+    user_id: Uuid,
+) -> Result<HashMap<Uuid, BTreeMap<u32, Correction>>, ApiError> {
+    let rows: Vec<CorrectionRow> = sqlx::query_as(
+        "SELECT plan_id, number, capital_minor, interest_id, tax_id
+         FROM instalment_corrections WHERE user_id = $1",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    let mut all: HashMap<Uuid, BTreeMap<u32, Correction>> = HashMap::new();
+    for row in rows {
+        let number = u32::try_from(row.number)
+            .map_err(|_| unexpected("instalment number", &row.number.to_string()))?;
+        all.entry(row.plan_id).or_default().insert(
+            number,
+            Correction {
+                capital_minor: row.capital_minor,
+                interest: row.interest_id,
+                tax: row.tax_id,
+            },
+        );
+    }
+    Ok(all)
+}
+
+/// The interest of a plan as it is stored.
+fn stored_interest(rate: i32, tax: i32) -> Result<Interest, ApiError> {
+    u32::try_from(rate)
+        .ok()
+        .zip(u32::try_from(tax).ok())
+        .and_then(|(rate, tax)| Interest::new(rate, tax))
+        .ok_or_else(|| unexpected("interest of instalments", &format!("{rate} {tax}")))
 }
 
 /// What the user said, by card.
@@ -88,7 +138,7 @@ pub(crate) async fn said(
 ) -> Result<HashMap<Uuid, Said>, ApiError> {
     let rows: Vec<PlanRow> = sqlx::query_as(
         "SELECT p.id, t.account_id, p.transaction_id, p.count, p.total_minor, p.first_month,
-                p.ended_month, p.ended_why, p.created_at::date AS made_on
+                p.rate_millipct, p.tax_millipct, p.ended_month, p.ended_why, p.created_at::date AS made_on
          FROM instalment_plans p
          JOIN transactions t ON t.id = p.transaction_id AND t.user_id = p.user_id
          WHERE p.user_id = $1 AND t.account_id = ANY($2) AND t.voided_at IS NULL
@@ -98,6 +148,7 @@ pub(crate) async fn said(
     .bind(cards)
     .fetch_all(&mut *db)
     .await?;
+    let mut corrections = corrections(db, user_id).await?;
     let mut said: HashMap<Uuid, Said> = HashMap::new();
     for row in rows {
         let split = match (row.count, row.total_minor, row.first_month) {
@@ -106,6 +157,11 @@ pub(crate) async fn said(
                     .map_err(|_| unexpected("instalment count", &count.to_string()))?,
                 total_minor,
                 first,
+                interest: row
+                    .rate_millipct
+                    .zip(row.tax_millipct)
+                    .map(|(rate, tax)| stored_interest(rate, tax))
+                    .transpose()?,
             }),
             _ => None,
         };
@@ -114,6 +170,7 @@ pub(crate) async fn said(
             transaction: row.transaction_id,
             split,
             ended: row.ended_month,
+            corrections: corrections.remove(&row.id).unwrap_or_default(),
         };
         let made = Made {
             on: row.made_on,
@@ -158,6 +215,11 @@ pub(crate) fn state(stands: Stands) -> api::InstalmentState {
 }
 
 fn instalments(worked: &Worked) -> Vec<api::Instalment> {
+    let charge = |charged: Charged| api::InstalmentCharge {
+        amount_minor: charged.amount_minor,
+        transaction_id: charged.transaction,
+        by_hand: charged.by_hand,
+    };
     let one = |one: &Instalment| api::Instalment {
         number: one.number,
         month: one.month,
@@ -165,6 +227,12 @@ fn instalments(worked: &Worked) -> Vec<api::Instalment> {
         amount_minor: one.amount_minor,
         state: state(one.state),
         transaction_id: one.transaction,
+        capital_minor: one.capital_minor,
+        by_hand: one.by_hand,
+        charges: one.charges.map(|charges| api::InstalmentCharges {
+            interest: charge(charges.interest),
+            tax: charge(charges.tax),
+        }),
     };
     worked.instalments.iter().map(one).collect()
 }
@@ -189,6 +257,10 @@ pub(crate) fn plans(card: &Card, found: &Instalments) -> Vec<api::InstalmentPlan
                     .map(|purchase| purchase.on),
                 purchase_minor: worked.purchase_minor,
                 total_minor: worked.total_minor,
+                interest: worked.interest.map(|interest| api::InstalmentInterest {
+                    rate_millipct: interest.rate(),
+                    tax_millipct: interest.tax(),
+                }),
                 instalments: instalments(worked),
                 ended: worked
                     .ended
@@ -424,6 +496,23 @@ pub(crate) async fn split_in(
             "The first instalment is on the statement of the purchase or one of the next two",
         )
     })?;
+    let interest = new
+        .interest
+        .map(|said| {
+            Interest::new(said.rate_millipct, said.tax_millipct).ok_or_else(|| {
+                invalid(
+                    "instalment_interest_invalid",
+                    "The interest is above 0% and up to 1000% a year, and its tax up to 100% of it",
+                )
+            })
+        })
+        .transpose()?;
+    if interest.is_some() && new.total_minor.is_some() {
+        return Err(invalid(
+            "instalments_total_invalid",
+            "With its interest known, what is paid in the end is worked out",
+        ));
+    }
     let cost = -purchase.amount_minor;
     let total_minor = new.total_minor.map_or(Ok(cost), record::planned)?;
     if total_minor < cost {
@@ -433,14 +522,17 @@ pub(crate) async fn split_in(
         ));
     }
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO instalment_plans (user_id, transaction_id, count, total_minor, first_month)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        "INSERT INTO instalment_plans (user_id, transaction_id, count, total_minor, first_month,
+                                       rate_millipct, tax_millipct)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
     )
     .bind(user_id)
     .bind(new.transaction_id)
     .bind(i32::try_from(new.count).unwrap_or(i32::MAX))
     .bind(total_minor)
     .bind(first)
+    .bind(interest.and_then(|interest| i32::try_from(interest.rate()).ok()))
+    .bind(interest.and_then(|interest| i32::try_from(interest.tax()).ok()))
     .fetch_one(&mut *db)
     .await?;
     // What a statement asks for tells its payment.
@@ -506,6 +598,111 @@ async fn preview(
         instalments: plan.instalments,
         total_minor: plan.total_minor,
     }))
+}
+
+/* ------------------------------------------------------- correcting one */
+
+/// Keeps all that the user says of one instalment, in place of what they said
+/// before.
+async fn correct(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    PathParam((id, number)): PathParam<(Uuid, u32)>,
+    QueryParams(query): QueryParams<Today>,
+    JsonBody(said): JsonBody<api::InstalmentCorrection>,
+) -> Result<StatusCode, ApiError> {
+    let today = query.day()?;
+    let mut db = app.pool.begin().await?;
+    lock(&mut db, user.id).await?;
+    let cards = all(&mut db, user.id, today).await?;
+    let (card, worked) = cards
+        .iter()
+        .find_map(|(card, found)| {
+            let worked = found.plans.iter().find(|worked| worked.plan == Some(id))?;
+            Some((card, worked))
+        })
+        .ok_or_else(no_plan)?;
+    // The bank's own lines say what they are.
+    if worked.purchase_minor.is_none() {
+        return Err(ApiError::conflict(
+            "instalments_by_lines",
+            "The bank writes a line for each of these instalments",
+        ));
+    }
+    if !worked.instalments.iter().any(|one| one.number == number) {
+        return Err(ApiError::not_found("No such instalment"));
+    }
+    let capital = said.capital_minor.map(record::planned).transpose()?;
+    if capital.is_some_and(|capital| !worked.may_have(number, capital)) {
+        return Err(invalid(
+            "instalment_capital_invalid",
+            "The capital of all the instalments adds up to what they pay off",
+        ));
+    }
+    check_lines(card, worked, id, number, &said)?;
+    sqlx::query(
+        "DELETE FROM instalment_corrections WHERE user_id = $1 AND plan_id = $2 AND number = $3",
+    )
+    .bind(user.id)
+    .bind(id)
+    .bind(i32::try_from(number).unwrap_or(i32::MAX))
+    .execute(&mut *db)
+    .await?;
+    let lines = [said.interest_transaction_id, said.tax_transaction_id];
+    if capital.is_some() || lines.iter().any(Option::is_some) {
+        sqlx::query(
+            "INSERT INTO instalment_corrections
+                 (user_id, plan_id, number, capital_minor, interest_id, tax_id)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(user.id)
+        .bind(id)
+        .bind(i32::try_from(number).unwrap_or(i32::MAX))
+        .bind(capital)
+        .bind(said.interest_transaction_id)
+        .bind(said.tax_transaction_id)
+        .execute(&mut *db)
+        .await?;
+    }
+    recompute(&mut db, user.id).await?;
+    db.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The lines the user says are the interest and the tax of an instalment: two of
+/// the card's, that are nothing else in a plan.
+fn check_lines(
+    card: &Card,
+    worked: &Worked,
+    id: Uuid,
+    number: u32,
+    said: &api::InstalmentCorrection,
+) -> Result<(), ApiError> {
+    let lines: Vec<Uuid> = [said.interest_transaction_id, said.tax_transaction_id]
+        .into_iter()
+        .flatten()
+        .collect();
+    if lines.is_empty() {
+        return Ok(());
+    }
+    let is_free = |line: &Uuid| {
+        card.purchases.iter().any(|one| one.id == *line)
+            && !card.said.plans.iter().any(|(plan, _)| {
+                plan.transaction == *line
+                    || plan.corrections.iter().any(|(of, said)| {
+                        (plan.id, *of) != (id, number)
+                            && [said.interest, said.tax].contains(&Some(*line))
+                    })
+            })
+    };
+    let twice = lines.len() == 2 && lines[0] == lines[1];
+    if worked.interest.is_none() || twice || !lines.iter().all(is_free) {
+        return Err(ApiError::conflict(
+            "not_an_instalment_charge",
+            "Only a line of the card that is in no other instalment can be its interest or its tax",
+        ));
+    }
+    Ok(())
 }
 
 /* --------------------------------------------------- ending and undoing */
@@ -621,7 +818,7 @@ pub(crate) async fn carry_over(
     old: Uuid,
     new: Uuid,
 ) -> Result<(), ApiError> {
-    let moved: Option<(Uuid, Uuid, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
+    let moved: Option<(Uuid, Uuid, NaiveDate, Option<NaiveDate>, bool)> = sqlx::query_as(
         "UPDATE instalment_plans p
          SET transaction_id = n.id,
              -- Without interest, what is paid is what it cost.
@@ -632,14 +829,25 @@ pub(crate) async fn carry_over(
          JOIN accounts a ON a.id = n.account_id AND a.user_id = n.user_id
          WHERE p.user_id = $1 AND p.transaction_id = $2 AND o.user_id = $1 AND o.id = $2
            AND n.user_id = $1 AND n.id = $3 AND n.amount_minor < 0 AND a.kind = 'credit_card'
-         RETURNING p.id, a.id, n.booked_on, p.first_month",
+         RETURNING p.id, a.id, n.booked_on, p.first_month, n.amount_minor <> o.amount_minor",
     )
     .bind(user_id)
     .bind(old)
     .bind(new)
     .fetch_optional(&mut *db)
     .await?;
-    if let Some((plan, account, bought_on, Some(first))) = moved {
+    if let Some((plan, .., true)) = moved {
+        // What the user said each one pays was of another amount.
+        sqlx::query(
+            "UPDATE instalment_corrections SET capital_minor = NULL
+             WHERE user_id = $1 AND plan_id = $2",
+        )
+        .bind(user_id)
+        .bind(plan)
+        .execute(&mut *db)
+        .await?;
+    }
+    if let Some((plan, account, bought_on, Some(first), _)) = moved {
         // Bought on another day, it may be on another statement.
         let card = cards(db, user_id, Some(account), bought_on).await?.pop();
         let months = card.map(|card| first_months(&card.calendar, bought_on));
@@ -657,6 +865,18 @@ pub(crate) async fn carry_over(
             .await?;
         }
     }
+    // It may be the bank's line of the interest or the tax of another purchase.
+    sqlx::query(
+        "UPDATE instalment_corrections
+         SET interest_id = CASE WHEN interest_id = $2 THEN $3 ELSE interest_id END,
+             tax_id = CASE WHEN tax_id = $2 THEN $3 ELSE tax_id END
+         WHERE user_id = $1 AND $2 IN (interest_id, tax_id)",
+    )
+    .bind(user_id)
+    .bind(old)
+    .bind(new)
+    .execute(&mut *db)
+    .await?;
     sqlx::query(
         "UPDATE declined_instalments SET transaction_id = $3
          WHERE user_id = $1 AND transaction_id = $2",
