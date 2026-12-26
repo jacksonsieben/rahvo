@@ -99,6 +99,11 @@
           <a href="/sign-up" onclick={(e) => navigate(e, '/sign-up')}>{t('sign_in.sign_up')}</a>
         </p>
       {/if}
+      <p class="auth__legal">
+        <a href="/privacy" onclick={(e) => navigate(e, '/privacy')}>{t('legal.privacy')}</a>
+        ·
+        <a href="/terms" onclick={(e) => navigate(e, '/terms')}>{t('legal.terms')}</a>
+      </p>
       {#if server}
         <a class="server-pill" href="/server" onclick={(e) => navigate(e, '/server')}>
           <Icon name="server" /><span>{t('server.pill')}</span><b>{hostOf(server)}</b>

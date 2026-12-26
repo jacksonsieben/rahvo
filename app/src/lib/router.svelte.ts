@@ -21,6 +21,8 @@ export const ROUTES = {
   '/setup': 'setup',
   '/sign-up': 'sign-up',
   '/server': 'server',
+  '/privacy': 'privacy',
+  '/terms': 'terms',
 } as const;
 
 type Fixed = keyof typeof ROUTES;
@@ -29,6 +31,9 @@ export type Path = Fixed | `/accounts/${string}`;
 export type Place = (typeof ROUTES)[Fixed] | 'investment' | 'dividends';
 
 const INVESTMENT = /^\/accounts\/([^/]+)(\/dividends)?$/;
+
+/** The places anyone may open, signed in or not, even with the server unreachable. */
+export const PUBLIC: readonly Place[] = ['privacy', 'terms'];
 
 /** The places that need someone signed in. */
 export const PRIVATE: readonly Place[] = [

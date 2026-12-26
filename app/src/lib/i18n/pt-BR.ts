@@ -71,6 +71,15 @@ export const ptBR: Messages = {
   'sign_in.forgot': 'Esqueceu a senha? Peça a quem cuida deste servidor para redefini-la.',
   'sign_in.no_account': 'Ainda não tem conta?',
   'sign_in.sign_up': 'Criar uma conta',
+
+  'legal.privacy': 'Privacidade',
+  'legal.terms': 'Termos de uso',
+  'legal.back': 'Voltar ao Rahvo',
+  'legal.updated': 'Última atualização: dezembro de 2026.',
+  'legal.privacy_body':
+    'O Rahvo é um app de finanças pessoais. Esta página diz, em palavras simples, o que ele guarda sobre você e o que faz com isso.\n## O que o Rahvo guarda\n- Sua conta: seu nome, seu e-mail e sua senha, guardada só como hash.\n- O que você escreve no Rahvo: transações, categorias, planos, regras e notas.\n- Se você conectar um banco: as contas, saldos e transações que seu banco compartilha pela Enable Banking, o provedor licenciado que liga o Rahvo aos bancos. O acesso é só de leitura: o Rahvo não movimenta dinheiro nem faz pagamentos.\n- Se você conectar a Trading 212: suas posições, ordens e dividendos, lidos com uma chave só de leitura que você fornece.\n## Onde fica\nEm um servidor que o próprio Rahvo mantém, em um banco de dados só do Rahvo. O que abre uma conexão bancária é cifrado. Os backups são feitos todo dia e cifrados antes de sair do servidor.\n## Quem vê\nO Rahvo não vende seus dados, não os compartilha com ninguém e não mostra anúncios. Ele fala com a Enable Banking e a Trading 212 só para ler o que você pediu, e envia e-mail só para confirmar seu endereço.\n## Excluir seus dados\nVocê pode remover uma conexão com banco ou com a Trading 212 a qualquer momento. Para excluir sua conta e tudo o que há nela, escreva para support@rahvo.app a partir do e-mail da sua conta.\n## Dúvidas\nsupport@rahvo.app',
+  'legal.terms_body':
+    'Ao usar o Rahvo você concorda com estes termos.\n## Uso pessoal\nO Rahvo serve para acompanhar o seu próprio dinheiro. Use-o só com as suas contas, ou com contas que você tem permissão para ver.\n## Não é aconselhamento financeiro\nO Rahvo mostra o que suas contas têm e como você gasta. Nada nele é aconselhamento financeiro, fiscal ou de investimentos. As decisões sobre o seu dinheiro são suas.\n## Como está\nO Rahvo é oferecido como está, sem garantias. Ele pode ter erros, ficar fora do ar às vezes ou mostrar valores diferentes dos do seu banco. O que vale é o extrato do seu banco.\n## Sua conta\nGuarde sua senha só para você. O Rahvo pode encerrar uma conta usada para prejudicar o serviço ou outras pessoas.\n## Mudanças\nEstes termos podem mudar; a data acima diz quando mudaram pela última vez.\n## Contato\nsupport@rahvo.app',
   'sign_in.or': 'ou',
   'sign_in.with': 'Continuar com {provider}',
 

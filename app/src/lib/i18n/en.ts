@@ -68,6 +68,15 @@ export const en = {
   'sign_in.forgot': 'Forgot your password? Ask whoever runs this server to reset it.',
   'sign_in.no_account': 'No account yet?',
   'sign_in.sign_up': 'Create an account',
+
+  'legal.privacy': 'Privacy',
+  'legal.terms': 'Terms of use',
+  'legal.back': 'Back to Rahvo',
+  'legal.updated': 'Last updated: December 2026.',
+  'legal.privacy_body':
+    'Rahvo is a personal finance app. This page says, in plain words, what it keeps about you and what it does with it.\n## What Rahvo keeps\n- Your account: your name, your e-mail address and your password, stored only as a hash.\n- What you write in Rahvo: transactions, categories, plans, rules and notes.\n- If you connect a bank: the accounts, balances and transactions your bank shares through Enable Banking, the licensed provider that connects Rahvo to banks. The access is read-only: Rahvo can’t move money or make payments.\n- If you connect Trading 212: your positions, orders and dividends, read with a read-only key you give.\n## Where it is kept\nOn a server Rahvo runs itself, in a database only Rahvo uses. What opens a bank connection is encrypted. Backups are made every day and are encrypted before they leave the server.\n## Who sees it\nRahvo doesn’t sell your data, doesn’t share it with anyone and shows no ads. It talks to Enable Banking and Trading 212 only to read what you asked it to read, and sends e-mail only to confirm your address.\n## Deleting your data\nYou can remove a bank or Trading 212 connection at any time. To delete your account and everything in it, write to support@rahvo.app from the e-mail address of your account.\n## Questions\nsupport@rahvo.app',
+  'legal.terms_body':
+    'By using Rahvo you agree to these terms.\n## Personal use\nRahvo is for keeping track of your own money. Use it only with your own accounts, or with accounts you are allowed to see.\n## Not financial advice\nRahvo shows what your accounts hold and how you spend. Nothing in it is financial, tax or investment advice. Decisions about your money are yours.\n## As it is\nRahvo is offered as it is, without guarantees. It may have mistakes, be unavailable at times, or show figures that differ from your bank’s. Your bank’s statements are what counts.\n## Your account\nKeep your password to yourself. Rahvo may close an account that is used to harm the service or other people.\n## Changes\nThese terms may change; the date above says when they last did.\n## Contact\nsupport@rahvo.app',
   'sign_in.or': 'or',
   'sign_in.with': 'Continue with {provider}',
 

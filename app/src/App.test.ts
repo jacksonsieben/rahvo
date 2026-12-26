@@ -221,7 +221,8 @@ function open(
     | '/sign-up'
     | '/setup'
     | '/review'
-    | '/transactions',
+    | '/transactions'
+    | '/privacy',
 ) {
   go(path, { replace: true });
 }
@@ -359,6 +360,23 @@ describe('signing in', () => {
     await type('Password', 'a long passphrase');
     await fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByRole('heading', { name: 'December' })).toBeInTheDocument();
+  });
+
+  it('privacy and terms open without a session, and the sign-in links to them', async () => {
+    const { api } = server();
+    open('/privacy');
+    render(App, { api, today: TODAY });
+
+    expect(await screen.findByRole('heading', { name: 'Privacy' })).toBeInTheDocument();
+    expect(screen.getByText(/doesn’t sell your data/)).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('link', { name: 'Terms of use' }));
+    expect(await screen.findByRole('heading', { name: 'Terms of use' })).toBeInTheDocument();
+    expect(location.pathname).toBe('/terms');
+
+    await fireEvent.click(screen.getByRole('link', { name: 'Back to Rahvo' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
+    expect(screen.getByRole('link', { name: 'Terms of use' })).toHaveAttribute('href', '/terms');
   });
 
   it('the eye shows the password and hides it again', async () => {
