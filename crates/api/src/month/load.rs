@@ -442,8 +442,8 @@ pub(crate) async fn load(
 
 /// Puts the card purchases paid in instalments in the ledger as what they are: a
 /// purchase the user split, with the bank's lines of its interest, is replaced by
-/// its instalments, and the bank's own
-/// lines of one are marked as such. The ones to come are the ledger's too.
+/// its instalments, and the bank's own lines of one are marked as such. The ones
+/// to come are the ledger's too.
 async fn in_instalments(
     db: &mut PgConnection,
     user_id: Uuid,

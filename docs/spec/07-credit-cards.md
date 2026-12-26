@@ -196,13 +196,18 @@ An **instalment plan** is an interpretation row (it can be undone, principle
 |---|---|
 | `transaction_id` | Shape B: the full-amount purchase. Shape A: any one of its instalments. The card is this transaction's account |
 | `count` | Shape B: number of instalments, 2 to 99. Shape A: empty, the lines say it |
-| `total_minor` | Shape B: what is paid in the end; more than the purchase with [interest](#interest-on-instalments) inside. Shape A: empty |
+| `total_minor` | Shape B, in equal parts: what is paid in the end; more than the purchase with interest inside. In a [fixed payment](#interest-on-instalments): what the purchase cost. Shape A: empty |
+| `rate_millipct`, `tax_millipct` | Shape B, in a [fixed payment](#interest-on-instalments): the interest of a year (TAN) and the tax on that interest, in thousandths of a percent (9.9% is 9900). Empty: equal parts |
 | `first_month` | Shape B: the month of the first statement that bills one: the purchase's own, or one of the next two. Shape A: empty |
 | `ended_month`, `ended_why` | The statement it ends at, and `paid_off` or `refunded`. Empty while it runs |
 
-The rest is **derived, never stored** (principle 3): each instalment is
-`total / count`, with the rounding difference on the first one (the way
-issuers do it); which statement bills it, and whether it was billed, is on the
+What the user corrects of one instalment is an interpretation row too
+(`instalment_corrections`: [Correcting an instalment](#correcting-an-instalment)).
+
+The rest is **derived, never stored** (principle 3): in equal parts each
+instalment is `total / count`, with the rounding difference on the first one
+(the way issuers do it), and in a fixed payment it follows from the interest;
+which statement bills it, and whether it was billed, is on the
 open statement or is still to come, follow from the closing dates.
 
 In shape A, the lines of one purchase are found by what they say: the same
@@ -279,9 +284,71 @@ day.
 ### Interest on instalments
 
 Instalments with interest ("6x com juros", TAEG on a *fracionamento*): the
-interest is an expense. When the bank books it as its own lines, nothing more
-is needed. When it is inside each instalment, `total_minor` is what you will
-pay in the end, and the plan shows how much more than the purchase that is.
+interest is an expense. A purchase booked whole (shape B) is split in one of two
+ways, which the user chooses:
+
+- **Equal parts:** what is paid in the end, divided by the count. Without
+  interest, or when all the user knows is what they will pay in the end:
+  `total_minor` is that, and the plan shows how much more than the purchase it
+  is.
+- **Fixed payment** (*prestação fixa*; ActivoBank's *pagamento fracionado*):
+  every month asks for the same, with the interest and the tax on it inside. So
+  the part that pays the purchase, the *capital*, starts small and grows. Dividing
+  the purchase in equal parts and adding the bank's lines of interest gives other
+  totals than the bank's, and a statement paid in full looks partly paid.
+
+The fixed payment is worked out from the interest of a year (TAN) and the tax on
+the interest (in Portugal, the 4% *imposto do selo*):
+
+```
+i        = TAN / 12 × (1 + tax)
+payment  = purchase × i / (1 − (1 + i)^−count)
+each month:
+  interest = owed × TAN / 12
+  tax      = interest × tax
+  capital  = payment − interest − tax
+  owed     = owed − capital
+the last one: capital = all that is owed
+```
+
+730.00 in 3 at 9.9% and 4%: 247.52 a month, with a capital of 241.26, 243.33 and
+245.41. Each figure is rounded to the cent, so the last payment may be a cent off
+(247.51). A plan that ends early has the interest of the statement it ends at,
+and none after it.
+
+**The bank's own lines.** The bank books the interest and its tax as lines of
+their own. In a fixed payment they are already inside the instalment, so each is
+matched with the purchase it is of, and then:
+
+- its amount takes the place of the one worked out, and the capital is what the
+  same payment leaves. The statement is then what the bank asks for, to the
+  cent, however the bank rounds;
+- it is not a line of the statement, of the month or of analytics anymore: like
+  the purchase itself, it is counted through the instalment, on the Fixed line
+  and in the purchase's category. The transaction stays in the record and in the
+  card's balance.
+
+A line is the interest of an instalment when it says so ("JUROS", "interest"), it
+is on the statement that bills the instalment, and its amount is within 10% (or
+0.02) of the one worked out; the closest pairs go first. The tax is found the same
+way ("IMP DO SELO S/JUROS", "imposto", "IOF"). When the bank words it some other
+way, or books it on the next statement, the user says which line it is. In equal
+parts nothing is matched: the bank's lines of interest stay lines.
+
+**The tax on the split itself** ("IMP DO SELO S/PAG FRAC") is charged once, in the
+first month, and is in no instalment: it stays an expense of its own, on its day.
+
+### Correcting an instalment
+
+The user can say, of each instalment of a purchase booked whole:
+
+- **its capital.** The others keep theirs, and the last one that wasn't corrected
+  takes the difference, so together they always pay the purchase. In a fixed
+  payment the interest of the ones after it follows from what is then owed.
+- **which of the bank's lines** are its interest and its tax, in a fixed payment.
+
+What isn't said is worked out, and saying nothing again goes back to that. A
+purchase written again with another amount loses the capitals that were said.
 
 ## The cascade
 
@@ -292,7 +359,8 @@ Nothing new in the cascade's lines (spec 04); the card only feeds them:
 | A purchase not in a plan, linked to a plan item | That item's line, as for any expense |
 | A purchase not in a plan, linked to nothing | Unplanned |
 | An instalment (shape A transaction or shape B plan) | Fixed, as committed money (*Decided*, decision 3) |
-| Interest and fees | Unplanned, unless linked to a plan item |
+| Interest and its tax inside the instalments of a [fixed payment](#interest-on-instalments) | Fixed, in the instalment |
+| Other interest and fees | Unplanned, unless linked to a plan item |
 | The statement payment | Nowhere: a transfer |
 | Unpaid balance carried to the next statement | Nowhere: the purchases already counted |
 

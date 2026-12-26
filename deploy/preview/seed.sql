@@ -49,6 +49,7 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 --   instalments@ purchases in instalments, and payments of statements: see
 --             fake_instalments
 --   nocard@   pays a card Rahvo knows nothing about: it is an expense
+--   interest@ purchases in fixed payments with interest: see fake_interest
 --   poupeup@  savings her bank tells nothing about, on an account kept by hand:
 --             see fake_savings
 --
@@ -120,6 +121,18 @@ ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
 INSERT INTO identities (user_id, provider, subject, secret_hash)
 SELECT '00000000-0000-4000-8000-000000000015', 'password',
        '00000000-0000-4000-8000-000000000015', secret_hash
+FROM identities
+WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
+ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
+
+-- Iris pays her purchases in fixed payments, with interest inside.
+INSERT INTO users (id, name, email, email_confirmed_at)
+VALUES ('00000000-0000-4000-8000-000000000016', 'Iris Interest', 'interest@example.com',
+        '2026-01-01T00:00:00Z')
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
+INSERT INTO identities (user_id, provider, subject, secret_hash)
+SELECT '00000000-0000-4000-8000-000000000016', 'password',
+       '00000000-0000-4000-8000-000000000016', secret_hash
 FROM identities
 WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
 ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
@@ -955,6 +968,52 @@ BEGIN
 END;
 $$;
 
+-- Iris split three purchases in 3 at 9.9% a year and 4% of tax on the interest
+-- (issue #109), on a card that closed 6 days ago and is paid in full. The bank
+-- wrote its interest and its taxes as lines of their own.
+CREATE OR REPLACE FUNCTION pg_temp.fake_interest(iris uuid) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    start CONSTANT date := current_date - 21;
+    closed CONSTANT date := current_date - 6;
+BEGIN
+    PERFORM pg_temp.fake_history(iris, start, start, 2);
+    INSERT INTO period_carries (user_id, day, carry) VALUES (iris, start - 7, 'nothing');
+    PERFORM pg_temp.fake_main_income(iris, start);
+    PERFORM pg_temp.fake_bills(iris, start);
+    PERFORM pg_temp.fake_spending(iris, start + 1, 14000, 6, 'Groceries', 'Corner Market');
+
+    PERFORM pg_temp.fake_card(iris, 'Gold card', false, 6, 9, 200000);
+    PERFORM pg_temp.fake_owed(iris, 'Gold card');
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 19, -48000, 'Sofa');
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 18, -45000, 'Desk');
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 17, -30000, 'Lamp');
+    INSERT INTO instalment_plans
+        (user_id, transaction_id, count, total_minor, first_month, rate_millipct, tax_millipct,
+         created_at)
+    SELECT iris, id, 3, -amount_minor, date_trunc('month', closed)::date, 9900, 4000, closed - 9
+    FROM transactions WHERE user_id = iris AND description IN ('Sofa', 'Desk', 'Lamp');
+    -- The tax on splitting each one, charged once.
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 15, -68, 'IMP DO SELO S/PAG FRAC');
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 15, -63, 'IMP DO SELO S/PAG FRAC');
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 15, -42, 'IMP DO SELO S/PAG FRAC');
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 12, -2000, 'Bakery', 'Groceries');
+    -- The interest of the first month and the tax on it. The sofa's is a cent more
+    -- than what Rahvo works out.
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 6, -397, 'JUROS PAG FRAC');
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 6, -371, 'JUROS PAG FRAC');
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 6, -248, 'JUROS PAG FRAC');
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 6, -16, 'IMP DO SELO S/JUROS');
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 6, -15, 'IMP DO SELO S/JUROS');
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 6, -10, 'IMP DO SELO S/JUROS');
+    -- What the bank asked for: 162.75 + 152.58 + 101.72, the taxes and the bakery.
+    PERFORM pg_temp.fake_tx(iris, current_date - 3, -43878, 'LIQUIDACAO CARTAO CREDITO');
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 2, 43878, 'Payment received');
+    -- On the open statement: the example of the issue, to split.
+    PERFORM pg_temp.fake_on_card(iris, 'Gold card', 1, -73000, 'Television');
+END;
+$$;
+
 DO $$
 DECLARE
     alex CONSTANT uuid := '00000000-0000-4000-8000-000000000001';
@@ -1032,6 +1091,7 @@ BEGIN
         '00000000-0000-4000-8000-000000000010');
     PERFORM pg_temp.fake_instalments(
         '00000000-0000-4000-8000-000000000012', '00000000-0000-4000-8000-000000000013');
+    PERFORM pg_temp.fake_interest('00000000-0000-4000-8000-000000000016');
     PERFORM pg_temp.fake_investments(ivy);
     PERFORM pg_temp.fake_main_income(ivy, current_date - 21);
 

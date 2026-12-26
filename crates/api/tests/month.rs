@@ -1091,7 +1091,7 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     // Nobody asked: the server does it on its own.
     assert_eq!(
         rahvo_api::transfers::recompute_stale(&pool).await.unwrap(),
-        15
+        16
     );
 
     // Uma signed up and hasn't confirmed her email: Rahvo waits for the code.
@@ -1402,6 +1402,33 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
         let total = why["statement"]["total_minor"].as_i64().unwrap();
         assert_eq!(total, -tx["amount_minor"].as_i64().unwrap());
     }
+
+    // Fixed payments with interest: the statement is what the bank asked for, so
+    // it is paid and nothing goes on to the next one.
+    let iris = sign_in(&app, "interest@example.com", "rahvo preview only").await;
+    assert_eq!(iris.get("/api/review").await, json!([]));
+    let month = view("interest").await;
+    assert_eq!(month["cascade"]["instalments_minor"], 41_705);
+    let accounts = iris.get("/api/accounts").await;
+    let gold = accounts
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|account| account["name"] == "Gold card")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let card = iris.get(&format!("/api/cards/{gold}?today={today}")).await;
+    let [open, closed] = [&card["statements"][0], &card["statements"][1]];
+    assert_eq!(closed["status"], "paid", "{closed}");
+    assert_eq!(closed["total_minor"], 43_878);
+    assert_eq!(closed["left_minor"], 0);
+    assert_eq!(
+        closed["purchases"], 4,
+        "the taxes charged once and the bakery"
+    );
+    assert_eq!(open["carried_minor"], 0);
 
     // With no card account, its payment is an expense and nothing is asked.
     let nadia = sign_in(&app, "nocard@example.com", "rahvo preview only").await;
