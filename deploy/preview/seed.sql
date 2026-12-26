@@ -373,7 +373,7 @@ CREATE OR REPLACE FUNCTION pg_temp.fake_savings(who uuid) RETURNS void LANGUAGE 
     SELECT who, a.id, 'EUR', 'import', 'preview-savings-' || t.place, current_date - t.ago,
            t.amount, t.text, t.party
     FROM (VALUES
-        (1, 21, 200000, 'Salary', 'Northwind Ltd'),
+        (1, 21, 245000, 'Salary', 'Northwind Ltd'),
         (2, 19, -30000, 'TRF P PoupeUp Ferias', NULL),
         (3, 15, -6240, 'Groceries', 'Corner Market'),
         (4, 12, -10000, 'TRF P PoupeUpCarro 0042', NULL),

@@ -300,7 +300,12 @@ expense ([01](01-domain.md)).
 - It has no balance unless the user gives one. A declared balance is stored
   like a reported one (`balance_snapshot` with source `manual`, and a date),
   so the same derivation applies: the latest balance given, plus what was booked
-  after its date, or written by hand on that same day after it was given.
+  after its date, or written by hand on that same day after it was given. What
+  moved to or from it and shows only on the other account (a transfer with one
+  side, [03](03-transfers.md)) counts too when it was booked after that date, as
+  the payments of a card kept by hand do ([07](07-credit-cards.md)). One written on
+  both accounts is a pair, and counts once. Between two currencies it doesn't count:
+  what arrived isn't known.
 - If that bank is connected later, the user can **merge** the manual account
   into the synced one: annotations (transfer pairs pointing at it) move to
   the synced account; manual transactions on it stay, marked as from before

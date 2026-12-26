@@ -1154,7 +1154,7 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     assert_eq!(transfers["cascade"]["free_now_minor"], 208_570);
     // Until she says that PoupeUp is hers, it is money spent and received.
     let poupeup = view("poupeup").await;
-    assert_eq!(poupeup["cascade"]["income_minor"], 207_500);
+    assert_eq!(poupeup["cascade"]["income_minor"], 252_500);
     assert_eq!(poupeup["cascade"]["unplanned_minor"], 48_740);
     let tess = sign_in(&app, "transfers@example.com", "rahvo preview only").await;
     let mut matched: Vec<(String, String, u64)> = tess
