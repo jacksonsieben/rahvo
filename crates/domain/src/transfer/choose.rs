@@ -85,9 +85,9 @@ impl Pool {
         let sides = &scorer.sides;
         let said_of = |at: usize| self.said.get(&sides[at].tx.id).copied();
         let mut pairs: Vec<Candidate> = Vec::new();
-        for ours in 0..sides.len() {
+        for (ours, taken) in taken.iter_mut().enumerate() {
             let Some(with) = said_of(ours) else { continue };
-            taken[ours] = true;
+            *taken = true;
             // One the person also spoke of has its own say.
             let theirs = (0..sides.len())
                 .filter(|&at| sides[at].tx.account == with && said_of(at).is_none());
