@@ -27,7 +27,7 @@
     stoppedText,
     syncState,
   } from '../lib/banks';
-  import { cardMeta, limitCells, owedOn } from '../lib/cards';
+  import { cardMeta, limitCells, limitOf, owedOn } from '../lib/cards';
   import type { Connections } from '../lib/connections.svelte';
   import { dayRange, isoDay, shortDay } from '../lib/dates';
   import { TINT } from '../lib/dm';
@@ -109,16 +109,15 @@
 
   const isCard = (account: Account) => account.kind === 'credit_card';
   const cards = $derived(desk.accounts.filter(isCard));
-  /** The statement to look at of each card, by its account. */
-  let statements = $state.raw<Record<string, CardSummary['statement']>>({});
+  /** Each card's statement to look at and what is owed, by its account. */
+  let summaries = $state.raw<Record<string, CardSummary>>({});
   // Asked again after anything is written: the desk loads its accounts anew.
   $effect(() => {
     if (cards.length === 0) return;
     let current = true;
     api.cards(desk.today()).then(
       (found) => {
-        if (current)
-          statements = Object.fromEntries(found.map((one) => [one.account_id, one.statement]));
+        if (current) summaries = Object.fromEntries(found.map((one) => [one.account_id, one]));
       },
       () => {
         // The cards still show, without where their statements stand.
@@ -323,8 +322,9 @@
 {/snippet}
 
 {#snippet cardRow(account: Account)}
-  {@const owed = owedOn(account)}
-  {@const limit = account.card?.settings.credit_limit_minor}
+  {@const summary = summaries[account.id]}
+  {@const owed = summary?.owed?.total_minor ?? owedOn(account)}
+  {@const limit = limitOf(account)}
   {@const query = cardQuery(account.id)}
   <li>
     <a class="lrow" href="/card{query}" onclick={(e) => navigate(e, '/card', query)}>
@@ -341,7 +341,7 @@
             <span class="cd-sub">•••• {account.card.number_end}</span>
           {/if}
         </span>
-        <span class="lrow__meta d-block">{cardMeta(account, statements[account.id])}</span>
+        <span class="lrow__meta d-block">{cardMeta(account, summary?.statement)}</span>
         {@render missing(account)}
         {#if limit && owed !== null}<Svg svg={limitCells(owed, limit)} />{/if}
       </span>

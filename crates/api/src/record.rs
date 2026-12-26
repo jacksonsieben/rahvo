@@ -89,6 +89,7 @@ struct AccountRow {
     invested_minor: Option<i64>,
     holdings: Option<i64>,
     card_end: Option<String>,
+    bank_limit_minor: Option<i64>,
     #[sqlx(flatten)]
     card: cards::SettingsRow,
 }
@@ -144,7 +145,7 @@ pub(crate) async fn list_accounts(
                    AND r.job = 'history'
                  ORDER BY r.finished_at DESC LIMIT 1) AS balance_off_minor,
                 a.shared, v.read_at, v.cash_minor, v.invested_minor, v.holdings,
-                a.card_end, a.credit_limit_minor, a.closing_day, a.due_day, a.pays_from,
+                a.card_end, a.bank_limit_minor, a.credit_limit_minor, a.closing_day, a.due_day, a.pays_from,
                 a.card_entry, a.payer_signal_pct, a.total_signal_pct
          FROM accounts a
          LEFT JOIN LATERAL (
@@ -211,6 +212,7 @@ pub(crate) async fn list_accounts(
                 card: match kind {
                     AccountKind::CreditCard => Some(CardAccount {
                         number_end: row.card_end,
+                        bank_limit_minor: row.bank_limit_minor,
                         settings: row.card.into_api()?,
                     }),
                     _ => None,

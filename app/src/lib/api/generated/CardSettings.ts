@@ -7,7 +7,8 @@ import type { CardEntry } from "./CardEntry";
  */
 export type CardSettings = { 
 /**
- * Only shown, never counted.
+ * The limit the user typed, over the bank's; null is the bank's. Only
+ * shown, never counted.
  */
 credit_limit_minor: number | null, 
 /**

@@ -176,6 +176,7 @@ pub(crate) async fn move_account(
     sqlx::query(
         "UPDATE accounts a
          SET card_end = COALESCE(b.card_end, a.card_end),
+             bank_limit_minor = COALESCE(b.bank_limit_minor, a.bank_limit_minor),
              credit_limit_minor = COALESCE(b.credit_limit_minor, a.credit_limit_minor)
          FROM accounts b
          WHERE a.user_id = $1 AND a.id = $3 AND b.user_id = $1 AND b.id = $2",
@@ -273,6 +274,30 @@ impl Card {
         };
         let lines = self.instalments(calendar, today).billed(&self.lines);
         statements(terms, &calendar.moves, &lines, today)
+    }
+
+    /// What is owed on it, when `account` (the card's) has a balance.
+    fn owed(
+        &self,
+        account: Option<&Account>,
+        all: &[Statement],
+        today: NaiveDate,
+    ) -> Option<api::CardOwed> {
+        let account = account?;
+        let to_come = self.instalments(&self.calendar, today).to_come();
+        let owed = card::owed(
+            account.balance_minor?,
+            !account.by_hand,
+            all,
+            to_come,
+            today,
+        );
+        Some(api::CardOwed {
+            total_minor: owed.total_minor,
+            closed_minor: owed.closed_minor,
+            open_minor: owed.open_minor,
+            to_come_minor: owed.to_come_minor,
+        })
     }
 
     /// What tells that money paid it.
@@ -547,13 +572,18 @@ async fn list(
     let today = query.day()?;
     let mut db = state.pool.acquire().await?;
     let cards = cards(&mut db, user.id, None, today).await?;
+    let accounts = list_accounts(&mut db, user.id, None).await?;
     Ok(Json(
         cards
             .iter()
-            .map(|card| api::CardSummary {
-                account_id: card.row.id,
-                statement: card::in_focus(&card.statements(&card.calendar, today))
-                    .map(|statement| summary(statement, today)),
+            .map(|card| {
+                let all = card.statements(&card.calendar, today);
+                let account = accounts.iter().find(|one| one.id == card.row.id);
+                api::CardSummary {
+                    account_id: card.row.id,
+                    statement: card::in_focus(&all).map(|statement| summary(statement, today)),
+                    owed: card.owed(account, &all, today),
+                }
             })
             .collect(),
     ))
@@ -598,8 +628,10 @@ async fn view(
             })
         }
     };
+    let accounts = list_accounts(&mut db, user.id, Some(id)).await?;
     Ok(Json(api::CardView {
         account_id: id,
+        owed: card.owed(accounts.first(), &all, today),
         shown,
         statements: all.iter().rev().map(|one| summary(one, today)).collect(),
         instalments: instalments::plans(&card, &plans),

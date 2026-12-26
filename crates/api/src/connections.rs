@@ -552,7 +552,7 @@ fn bank_account(account: &Account) -> BankAccount<'_> {
 
 /// What a card's account says of the card: the end of its number and its limit
 /// in the account's currency.
-fn card_details(found: &Found<'_>) -> (Option<String>, Option<i64>) {
+fn card_details(institution: &str, found: &Found<'_>) -> (Option<String>, Option<i64>) {
     let account = found.account;
     if account.kind != BankKind::Card {
         return (None, None);
@@ -568,6 +568,7 @@ fn card_details(found: &Found<'_>) -> (Option<String>, Option<i64>) {
         .as_ref()
         .filter(|limit| limit.currency == found.currency)
         .and_then(|limit| rahvo_domain::sync::minor_units(&limit.amount, &limit.currency))
+        .map(|given| bank::card_limit(institution, given))
         .filter(|limit| record::planned(*limit).is_ok());
     (end, limit)
 }
@@ -707,13 +708,13 @@ async fn keep(
     for (found, provider_id) in found.iter().zip(&provider_ids) {
         let account = bank_account(found.account);
         let iban = account.iban.map(|iban| iban.replace(' ', ""));
-        let (card_end, limit) = card_details(found);
+        let (card_end, limit) = card_details(&started.institution, found);
         // The same bank account from an earlier session: the same row, so its
         // history stays with it.
         let known: Option<Uuid> = sqlx::query_scalar(
             "UPDATE accounts SET connection_id = $3, iban = COALESCE($4, iban), shared = true,
                                  paused_until = NULL, card_end = COALESCE($5, card_end),
-                                 credit_limit_minor = COALESCE($6, credit_limit_minor)
+                                 bank_limit_minor = COALESCE($6, bank_limit_minor)
              WHERE user_id = $1 AND provider_account_id = $2 RETURNING id",
         )
         .bind(user_id)
@@ -736,7 +737,7 @@ async fn keep(
                 let id: Uuid = sqlx::query_scalar(
                     "INSERT INTO accounts (user_id, name, kind, currency, iban, by_hand,
                                            connection_id, provider_account_id, card_end,
-                                           credit_limit_minor)
+                                           bank_limit_minor)
                      VALUES ($1, $2, $3, $4, $5, false, $6, $7, $8, $9) RETURNING id",
                 )
                 .bind(user_id)
