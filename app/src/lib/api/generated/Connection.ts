@@ -27,7 +27,8 @@ consent_expires_at: string | null, created_at: string,
 synced_at: string | null, 
 /**
  * Why the last syncs failed, while they do: `network`, `bank_unavailable`,
- * `rate_limited`, `session_ended` or `bank_refused`. For Trading 212 also
+ * `rate_limited`, `session_ended`, `wrong_period` (the bank doesn't give
+ * the days Rahvo asked for) or `bank_refused`. For Trading 212 also
  * `key_refused`, `key_lost`, `unexpected_answer`, and `scope_…` for a
  * permission the key lacks.
  */

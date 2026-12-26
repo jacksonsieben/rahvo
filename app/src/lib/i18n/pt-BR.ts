@@ -495,6 +495,8 @@ export const ptBR: Messages = {
   'sync.error_rate_limited':
     'O banco limita quantas vezes é lido: o Rahvo espera a próxima sincronização.',
   'sync.error_session_ended': 'O acesso terminou no banco: renove.',
+  'sync.error_wrong_period':
+    'O Rahvo pediu um período que este banco não fornece. Ele tenta de novo na próxima sincronização.',
   'sync.error_bank_refused': 'O banco se recusou a enviar as transações.',
   'sync.error_paused': 'Esperando: o banco pediu para ser lido menos vezes.',
   'month.pending_one': '{count} pendente no banco, {amount}: contado como estimativa.',

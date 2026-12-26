@@ -24,6 +24,10 @@ pub const RUNS_KEPT_DAYS: i64 = 90;
 /// How many days back banks give without a fresh sign-in, and so the least
 /// expected of one.
 pub const PROMISED_DAYS: u64 = 90;
+/// How many days back to ask for instead, the first that is less than before,
+/// when a bank refuses the days asked for. One less than [`PROMISED_DAYS`], as
+/// some banks count today as one of the 90.
+pub const NARROWER_DAYS: [u64; 3] = [365, PROMISED_DAYS - 1, 30];
 /// The waits before each try again after a network error or a 5xx.
 pub const RETRY_SECONDS: [u64; 3] = [2, 10, 60];
 
@@ -63,6 +67,16 @@ pub fn window(
     }
 }
 
+/// What to ask for once the bank refused `window` for reaching too far back.
+/// `None` when it was short already.
+pub fn narrower(window: &Window) -> Option<Window> {
+    NARROWER_DAYS
+        .iter()
+        .map(|days| window.to - Days::new(*days))
+        .find(|from| *from > window.from)
+        .map(|from| Window { from, ..*window })
+}
+
 /// Where an account's known history begins, after its first sync: the earliest
 /// booked date that came, or the end of the window when nothing did.
 pub fn history_start(booked: impl IntoIterator<Item = NaiveDate>, window: &Window) -> NaiveDate {
@@ -86,7 +100,8 @@ pub struct Gap {
 /// `earliest` the earliest booked date the bank answered with. An answer that
 /// begins late may only mean quiet days, so without other evidence the bank is
 /// taken to reach [`PROMISED_DAYS`] back. A transaction Rahvo has, was within
-/// those days and did not come again shows that it reaches less.
+/// those days and did not come again shows that it reaches less. Nothing is
+/// known of the days before `window`, which may be a [`narrower`] one.
 pub fn gap(
     last_synced: NaiveDate,
     last_booked: Option<NaiveDate>,
@@ -107,7 +122,9 @@ pub fn gap(
     let reached = if falls_short {
         earliest.unwrap_or(today)
     } else {
-        earliest.map_or(promised, |day| day.min(promised))
+        earliest
+            .map_or(promised, |day| day.min(promised))
+            .max(window.from)
     };
     (reached > last_synced).then(|| Gap {
         from: last_synced,
@@ -331,6 +348,8 @@ pub enum Failure {
     RateLimited,
     /// The session expired, was revoked or is no longer valid.
     SessionEnded,
+    /// The bank doesn't give the days Rahvo asked for, nor fewer.
+    Period,
     /// Anything else: a refused call, an answer not as documented.
     Other,
 }
@@ -339,7 +358,7 @@ impl Failure {
     /// Whether it counts towards the connection's `error` status. A bank under
     /// maintenance and a rate limit are expected to pass.
     pub fn counts(self) -> bool {
-        matches!(self, Self::Network | Self::Other)
+        matches!(self, Self::Network | Self::Period | Self::Other)
     }
 
     /// Whether the call is worth trying again within the run.
@@ -558,6 +577,40 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_period_gets_shorter_until_it_is_short() {
+        let today = day("2027-06-30");
+        let mut asked = window(None, None, today);
+        let mut days = Vec::new();
+        while let Some(next) = narrower(&asked) {
+            assert!(next.first && next.to == today);
+            days.push((today - next.from).num_days());
+            asked = next;
+        }
+        assert_eq!(days, [365, 89, 30]);
+        // A regular sync's few days can't be fewer.
+        let regular = window(Some(day("2026-01-01")), Some(day("2027-06-25")), today);
+        assert_eq!(narrower(&regular), None);
+    }
+
+    #[test]
+    fn days_left_out_of_a_narrower_window_are_a_gap() {
+        let today = day("2027-06-30");
+        let window = Window {
+            from: today - Days::new(30),
+            to: today,
+            first: false,
+        };
+        let found = super::gap(day("2027-03-03"), Some(day("2027-03-01")), None, &window);
+        assert_eq!(
+            found,
+            Some(Gap {
+                from: day("2027-03-03"),
+                to: window.from - Days::new(1),
+            })
+        );
+    }
+
+    #[test]
     fn days_the_bank_no_longer_gives_are_a_gap() {
         let today = day("2027-06-30");
         let gap = |synced: &str, booked: &str, earliest: Option<&str>| {
@@ -637,6 +690,7 @@ mod tests {
         assert!(Failure::Network.counts() && Failure::Network.retries());
         assert!(!Failure::Unavailable.counts() && Failure::Unavailable.retries());
         assert!(!Failure::RateLimited.counts() && !Failure::RateLimited.retries());
+        assert!(Failure::Period.counts() && !Failure::Period.retries());
         assert!(Failure::Other.counts() && !Failure::Other.retries());
         let end = at("2026-12-23T00:00:00Z");
         assert_eq!(
