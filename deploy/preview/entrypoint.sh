@@ -3,8 +3,9 @@
 # which applies the migrations and serves the app, then the fake data of
 # seed.sql. Next to them, a pretend OpenID Connect provider ("Example ID"), to
 # try signing in with one, a pretend Enable Banking, to try connecting a bank,
-# and a pretend Trading 212, to try connecting investments. SIGTERM stops them
-# all. Never for real data.
+# a pretend Trading 212, to try connecting investments, and a pretend mail
+# server, which keeps what it is sent at /preview-mailbox/ to try confirming an
+# email. SIGTERM stops them all. Never for real data.
 set -eu
 
 # The postgres image's own entrypoint creates the database on the first start.
@@ -14,6 +15,7 @@ api=
 provider=
 bank=
 broker=
+mailbox=
 
 stop() {
   trap - TERM INT
@@ -21,6 +23,7 @@ stop() {
   if [ -n "$provider" ]; then kill -TERM "$provider" 2>/dev/null || true; fi
   if [ -n "$bank" ]; then kill -TERM "$bank" 2>/dev/null || true; fi
   if [ -n "$broker" ]; then kill -TERM "$broker" 2>/dev/null || true; fi
+  if [ -n "$mailbox" ]; then kill -TERM "$mailbox" 2>/dev/null || true; fi
   kill -TERM "$pg" 2>/dev/null || true
   wait
   exit "${1:-0}"
@@ -39,6 +42,9 @@ provider=$!
 preview-trading212 &
 broker=$!
 
+preview-mailbox /usr/share/rahvo/web/preview-mailbox &
+mailbox=$!
+
 # The pretend bank writes a throwaway key and master key here, then listens.
 keys=$(mktemp -d)
 preview-bank "$keys" &
@@ -48,8 +54,9 @@ until [ -s "$keys/master.key" ]; do
   sleep 1
 done
 
-# As in crates/api/examples/preview_provider.rs, preview_bank.rs and
-# preview_trading212.rs; nothing here is a secret.
+# As in crates/api/examples/preview_provider.rs, preview_bank.rs,
+# preview_trading212.rs and preview_mailbox.rs; nothing here is a secret.
+# Sign-up is open, as it needs a mail server: try it, the code goes to the mailbox.
 RAHVO_OIDC_ISSUER=http://127.0.0.1:8081 \
 RAHVO_OIDC_NAME='Example ID' \
 RAHVO_OIDC_CLIENT_ID=rahvo-preview \
@@ -59,6 +66,11 @@ RAHVO_ENABLEBANKING_APP_ID=00000000-0000-4000-8000-0000000000eb \
 RAHVO_ENABLEBANKING_KEY_FILE="$keys/key.pem" \
 RAHVO_SECRET_KEY_FILE="$keys/master.key" \
 RAHVO_TRADING212_URL=http://127.0.0.1:8083 \
+RAHVO_SMTP_HOST=127.0.0.1 \
+RAHVO_SMTP_PORT=2525 \
+RAHVO_SMTP_SECURITY=none \
+RAHVO_SMTP_FROM='Rahvo <no-reply@rahvo.app>' \
+RAHVO_SIGN_UP=open \
   rahvo-api &
 api=$!
 

@@ -115,3 +115,20 @@ pub async fn call_with(
         body,
     }
 }
+
+/// The confirmation code in the last email [`rahvo_api::mail::Mailer::memory`]
+/// sent to `to`: its line of six digits.
+pub fn code_sent_to(mailer: &rahvo_api::mail::Mailer, to: &str) -> String {
+    let sent = mailer.sent();
+    let message = sent
+        .iter()
+        .rev()
+        .find(|message| message.to == to)
+        .unwrap_or_else(|| panic!("no email to {to}: {sent:?}"));
+    message
+        .text
+        .lines()
+        .find(|line| line.len() == 6 && line.chars().all(|c| c.is_ascii_digit()))
+        .expect("a code in the email")
+        .to_owned()
+}

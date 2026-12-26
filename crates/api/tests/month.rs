@@ -1091,8 +1091,16 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     // Nobody asked: the server does it on its own.
     assert_eq!(
         rahvo_api::transfers::recompute_stale(&pool).await.unwrap(),
-        13
+        14
     );
+
+    // Uma signed up and hasn't confirmed her email: Rahvo waits for the code.
+    let uma = sign_in(&app, "unconfirmed@example.com", "rahvo preview only").await;
+    let (status, body) = uma
+        .try_to(Method::GET, &format!("/api/month?today={today}"), None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["error"]["code"], "email_unconfirmed");
     let invest = view("invest").await;
     // €150.00 put in, €230.00 taken out to spend; the €60.00 that went to the jar
     // is still saved, and the untracked account counts in nothing.

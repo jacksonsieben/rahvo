@@ -447,7 +447,7 @@ async fn finish(
     .await?
     .ok_or(Failure::Expired)?;
     // Signed in as somebody else in this browser: the link went astray.
-    if let Some(user) = session::signed_in(&state.pool, headers).await?
+    if let Some(user) = session::signed_in(state, headers).await?
         && user.id != started.user_id
     {
         return Err(Failure::OtherUser);
