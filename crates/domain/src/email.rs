@@ -139,9 +139,21 @@ pub struct Message {
     pub text: String,
 }
 
-/// The email that brings a confirmation code to `name`.
-pub fn confirmation_message(language: Language, name: &str, code: &str) -> Message {
+/// The email that brings a confirmation code to `name`, saying where to write
+/// when there is a `contact`.
+pub fn confirmation_message(
+    language: Language,
+    name: &str,
+    code: &str,
+    contact: Option<&str>,
+) -> Message {
     let name = name.split_whitespace().next().unwrap_or_default();
+    let comma = if name.is_empty() { "" } else { " " };
+    let help = |text: &str| {
+        contact.map_or_else(String::new, |contact| {
+            format!("{}\n\n", text.replace("{contact}", contact))
+        })
+    };
     match language {
         Language::English => Message {
             subject: format!("Your Rahvo code: {code}"),
@@ -155,8 +167,9 @@ pub fn confirmation_message(language: Language, name: &str, code: &str) -> Messa
                  It works for {CODE_MINUTES} minutes. If you didn't ask for it, \
                  ignore this message: without the code, nobody uses this email in Rahvo.\n\
                  \n\
+                 {help}\
                  Rahvo\n",
-                comma = if name.is_empty() { "" } else { " " },
+                help = help("Questions? Reply to this email, or write to {contact}."),
             ),
         },
         Language::PortugueseBrazil => Message {
@@ -171,8 +184,9 @@ pub fn confirmation_message(language: Language, name: &str, code: &str) -> Messa
                  Ele vale por {CODE_MINUTES} minutos. Se não foi você que pediu, \
                  ignore esta mensagem: sem o código, ninguém usa este e-mail no Rahvo.\n\
                  \n\
+                 {help}\
                  Rahvo\n",
-                comma = if name.is_empty() { "" } else { " " },
+                help = help("Dúvidas? Responda a este e-mail ou escreva para {contact}."),
             ),
         },
     }
@@ -282,19 +296,47 @@ mod tests {
 
     #[test]
     fn the_message_has_the_code_in_both_languages() {
-        let message = confirmation_message(Language::English, "  Mia  Lund ", "004217");
+        let message = confirmation_message(Language::English, "  Mia  Lund ", "004217", None);
         assert_eq!(message.subject, "Your Rahvo code: 004217");
         assert!(message.text.starts_with("Hello Mia,\n"), "{}", message.text);
         assert!(message.text.contains("\n004217\n"));
         assert!(message.text.contains("30 minutes"));
+        assert!(!message.text.contains("Questions?"));
+        assert!(
+            message.text.ends_with("in Rahvo.\n\nRahvo\n"),
+            "{}",
+            message.text
+        );
 
-        let message = confirmation_message(Language::PortugueseBrazil, "Mia", "004217");
+        let message = confirmation_message(Language::PortugueseBrazil, "Mia", "004217", None);
         assert_eq!(message.subject, "Seu código do Rahvo: 004217");
         assert!(message.text.starts_with("Olá Mia,\n"));
         assert!(message.text.contains("\n004217\n"));
         assert!(message.text.contains("30 minutos"));
 
-        let message = confirmation_message(Language::English, "", "1");
+        let message = confirmation_message(Language::English, "", "1", None);
         assert!(message.text.starts_with("Hello,\n"));
+    }
+
+    #[test]
+    fn the_message_says_where_to_write_when_there_is_a_contact() {
+        let contact = Some("support@rahvo.app");
+        let message = confirmation_message(Language::English, "Mia", "004217", contact);
+        assert!(
+            message.text.ends_with(
+                "in Rahvo.\n\nQuestions? Reply to this email, or write to \
+                 support@rahvo.app.\n\nRahvo\n"
+            ),
+            "{}",
+            message.text
+        );
+        let message = confirmation_message(Language::PortugueseBrazil, "Mia", "004217", contact);
+        assert!(
+            message
+                .text
+                .contains("Dúvidas? Responda a este e-mail ou escreva para support@rahvo.app.\n"),
+            "{}",
+            message.text
+        );
     }
 }

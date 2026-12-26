@@ -16,4 +16,8 @@ code_sent: boolean,
 /**
  * Seconds before another code may be sent; 0 now.
  */
-resend_in_seconds: number, };
+resend_in_seconds: number, 
+/**
+ * Where to write for help (the email's Reply-To), if the server has one.
+ */
+contact: string | null, };

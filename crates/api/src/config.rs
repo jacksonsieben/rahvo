@@ -213,19 +213,33 @@ fn smtp(
             })
             .transpose()
     };
-    let from = mailbox("RAHVO_SMTP_FROM")?.ok_or(
+    let from: lettre::message::Mailbox = mailbox("RAHVO_SMTP_FROM")?.ok_or(
         "RAHVO_SMTP_FROM is needed with RAHVO_SMTP_HOST: who the email comes from, \
          like `Rahvo <no-reply@<domain>>`",
     )?;
+    let reply_to = match mailbox("RAHVO_SMTP_REPLY_TO")? {
+        Some(reply_to) => Some(reply_to),
+        // Rahvo's own server: replies go to its support. Any other domain has
+        // its own people to write to, so only RAHVO_SMTP_REPLY_TO says who.
+        None if from.email.domain().eq_ignore_ascii_case(RAHVO_DOMAIN) => {
+            Some(RAHVO_SUPPORT.parse().expect("a valid address"))
+        }
+        None => None,
+    };
     Ok(Some(SmtpConfig {
         port: port.unwrap_or(security.default_port()),
         host,
         security,
         login,
         from,
-        reply_to: mailbox("RAHVO_SMTP_REPLY_TO")?,
+        reply_to,
     }))
 }
+
+/// Rahvo's own domain, and where its users write for help: the Reply-To of the
+/// email it sends from that domain, unless RAHVO_SMTP_REPLY_TO says otherwise.
+const RAHVO_DOMAIN: &str = "rahvo.app";
+const RAHVO_SUPPORT: &str = "Rahvo <support@rahvo.app>";
 
 /// A key that only comes from a file: an environment variable shows up in
 /// `docker inspect`.
@@ -498,7 +512,20 @@ mod tests {
         assert_eq!(smtp.host, "smtp.example.com");
         assert_eq!((smtp.port, smtp.security), (587, Security::StartTls));
         assert_eq!(smtp.from.to_string(), "Rahvo <no-reply@rahvo.app>");
-        assert!(smtp.login.is_none() && smtp.reply_to.is_none());
+        assert!(smtp.login.is_none());
+        // From rahvo.app, replies go to Rahvo's support unless set otherwise.
+        assert_eq!(
+            smtp.reply_to.unwrap().to_string(),
+            "Rahvo <support@rahvo.app>"
+        );
+        let other = with(&[
+            ("RAHVO_SMTP_HOST", "smtp.example.com"),
+            ("RAHVO_SMTP_FROM", "Finances <no-reply@example.com>"),
+        ])
+        .unwrap()
+        .smtp
+        .unwrap();
+        assert!(other.reply_to.is_none());
 
         let error = with(&[
             ("RAHVO_SMTP_HOST", "smtp.example.com"),
@@ -561,7 +588,7 @@ mod tests {
             ("DATABASE_URL", "postgres://x"),
             ("RAHVO_SMTP_HOST", "smtp.example.com"),
             ("RAHVO_SMTP_FROM", "no-reply@rahvo.app"),
-            ("RAHVO_SMTP_REPLY_TO", "Help <help@rahvo.app>"),
+            ("RAHVO_SMTP_REPLY_TO", "Help <help@example.com>"),
         ];
         let read = |extra: &[(&str, &str)]| {
             Config::from_sources(vars(&[&base[..], extra].concat()), files("hunter2\n"))
@@ -578,7 +605,11 @@ mod tests {
         .unwrap();
         let (user, password) = smtp.login.as_ref().unwrap();
         assert_eq!((user.as_str(), password.0.as_str()), ("rahvo", "hunter2"));
-        assert_eq!(smtp.reply_to.unwrap().to_string(), "Help <help@rahvo.app>");
+        // Set, it wins over Rahvo's support.
+        assert_eq!(
+            smtp.reply_to.unwrap().to_string(),
+            "Help <help@example.com>"
+        );
         assert!(!format!("{:?}", smtp.login).contains("hunter2"));
 
         let error = read(&[

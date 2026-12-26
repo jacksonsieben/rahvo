@@ -154,6 +154,8 @@ pub struct EmailConfirmation {
     pub code_sent: bool,
     /// Seconds before another code may be sent; 0 now.
     pub resend_in_seconds: u32,
+    /// Where to write for help (the email's Reply-To), if the server has one.
+    pub contact: Option<String>,
 }
 
 /// Body of `POST /api/me/email/confirm`: the code the email brought. The
@@ -242,6 +244,7 @@ mod tests {
                 can_send: true,
                 code_sent: true,
                 resend_in_seconds: 42,
+                contact: Some("support@rahvo.app".to_owned()),
             }),
         };
         let json = serde_json::to_value(me).unwrap();
@@ -258,6 +261,7 @@ mod tests {
                     "can_send": true,
                     "code_sent": true,
                     "resend_in_seconds": 42,
+                    "contact": "support@rahvo.app",
                 },
             })
         );

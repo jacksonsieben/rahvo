@@ -32,7 +32,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{CurrentUser, session, too_many_attempts};
-use crate::{ApiError, AppState, json::JsonBody};
+use crate::{ApiError, AppState, json::JsonBody, mail::Mailer};
 
 /// The account's email and whether it is done, as the rules need them.
 #[derive(sqlx::FromRow)]
@@ -74,6 +74,7 @@ pub(super) async fn confirmation(
 ) -> Result<Option<EmailConfirmation>, sqlx::Error> {
     let account = account(&state.pool, user_id).await?;
     let can_send = state.mail.is_some();
+    let contact = state.mail.as_ref().and_then(Mailer::contact);
     if !must_confirm(
         account.email.is_some(),
         account.confirmed,
@@ -93,11 +94,13 @@ pub(super) async fn confirmation(
                 && sent.now < sent.expires_at
                 && sent.tries < CODE_TRIES,
             resend_in_seconds: resend_wait(sent.sent_at, sent.now),
+            contact,
         },
         None => EmailConfirmation {
             can_send,
             code_sent: false,
             resend_in_seconds: 0,
+            contact,
         },
     }))
 }
@@ -264,7 +267,8 @@ pub(super) async fn send_code(
         )));
     }
 
-    let message = confirmation_message(language, &account.name, &code);
+    let contact = mailer.contact();
+    let message = confirmation_message(language, &account.name, &code, contact.as_deref());
     if let Err(error) = mailer.send(&to, &message).await {
         tracing::error!(user = %user_id, "the confirmation email was not sent: {error}");
         // Nobody has this code: the next try needn't wait.

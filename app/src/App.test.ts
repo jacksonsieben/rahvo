@@ -25,13 +25,23 @@ const ALEX: Me = {
 };
 
 /** A code was just sent: another waits a minute. */
-const SENT = { can_send: true, code_sent: true, resend_in_seconds: 60 };
+const SENT = {
+  can_send: true,
+  code_sent: true,
+  resend_in_seconds: 60,
+  contact: 'support@rahvo.app',
+};
 
 /** Signed up a moment ago: no code sent yet. */
 const UNCONFIRMED: Me = {
   ...ALEX,
   is_admin: false,
-  email_confirmation: { can_send: true, code_sent: false, resend_in_seconds: 0 },
+  email_confirmation: {
+    can_send: true,
+    code_sent: false,
+    resend_in_seconds: 0,
+    contact: 'support@rahvo.app',
+  },
 };
 
 const error = (status: number, code: string) =>
@@ -422,6 +432,12 @@ describe('confirming the email', () => {
     // Nothing else is asked of the server before the email is confirmed.
     expect(calls.some(({ path }) => path.startsWith('/api/month'))).toBe(false);
     expect(screen.getByRole('button', { name: 'Send another code in 60 s' })).toBeDisabled();
+    // Where to write for help.
+    expect(screen.getByText(/Need help\? Write to/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'support@rahvo.app' })).toHaveAttribute(
+      'href',
+      'mailto:support@rahvo.app',
+    );
 
     await type('Code', '654321');
     await fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
@@ -438,6 +454,7 @@ describe('confirming the email', () => {
     const { api, calls } = server({ me: { ...UNCONFIRMED, email_confirmation: SENT } });
     render(App, { api, today: TODAY });
     await fireEvent.click(await screen.findByRole('button', { name: 'Digitou o e-mail errado?' }));
+    expect(screen.getByText(/Precisa de ajuda\? Escreva para/)).toBeInTheDocument();
     await type('Seu e-mail', 'mia@example.com');
     await fireEvent.click(screen.getByRole('button', { name: 'Enviar o código para este e-mail' }));
     expect(
@@ -456,12 +473,18 @@ describe('confirming the email', () => {
     const { api } = server({
       me: {
         ...UNCONFIRMED,
-        email_confirmation: { can_send: false, code_sent: false, resend_in_seconds: 0 },
+        email_confirmation: {
+          can_send: false,
+          code_sent: false,
+          resend_in_seconds: 0,
+          contact: null,
+        },
       },
     });
     render(App, { api, today: TODAY });
     expect(await screen.findByText(/This server can’t send email yet/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Wrong email/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Need help/)).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await screen.findByRole('heading', { name: 'Sign in' });
   });

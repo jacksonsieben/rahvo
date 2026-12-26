@@ -483,7 +483,7 @@ fn open_server(pool: PgPool) -> Router {
 
 /// [`open_server`] and what it sent.
 fn mail_server(pool: PgPool) -> (Router, Mailer) {
-    let mailer = Mailer::memory();
+    let mailer = Mailer::memory_with_contact("Rahvo <support@rahvo.app>");
     let state = AppState::new(pool)
         .with_sign_up(SignUp::Open)
         .with_mail(Some(mailer.clone()));
@@ -732,12 +732,22 @@ async fn a_new_account_uses_rahvo_once_it_types_the_code_it_was_sent(pool: PgPoo
     let code = code_sent_to(&mailer, "mia@example.com");
     assert_eq!(sent[0].subject, format!("Seu código do Rahvo: {code}"));
     assert!(sent[0].text.starts_with("Olá Mia,"), "{}", sent[0].text);
+    // Where to write, which is also where a reply goes.
+    assert!(
+        sent[0].text.contains("escreva para support@rahvo.app."),
+        "{}",
+        sent[0].text
+    );
 
     // Until then: who she is, and nothing else.
     let me = call(&app, Method::GET, "/api/me", Some(&mia), None).await;
     assert_eq!(me.status, StatusCode::OK);
     assert_eq!(me.body["email_confirmation"]["can_send"], true);
     assert_eq!(me.body["email_confirmation"]["code_sent"], true);
+    assert_eq!(
+        me.body["email_confirmation"]["contact"],
+        "support@rahvo.app"
+    );
     let answer = rename(&app, &mia).await;
     assert_eq!(answer.status, StatusCode::FORBIDDEN);
     assert_error(&answer.body, "email_unconfirmed");
@@ -964,7 +974,12 @@ async fn accounts_that_exist_confirm_their_email_once_the_server_sends_it(pool: 
     let me = call(&after, Method::GET, "/api/me", Some(&alex), None).await;
     assert_eq!(
         me.body["email_confirmation"],
-        json!({ "can_send": true, "code_sent": false, "resend_in_seconds": 0 })
+        json!({
+            "can_send": true,
+            "code_sent": false,
+            "resend_in_seconds": 0,
+            "contact": "support@rahvo.app",
+        })
     );
     assert_error(&rename(&after, &alex).await.body, "email_unconfirmed");
 
@@ -998,6 +1013,7 @@ async fn without_smtp_only_accounts_that_signed_up_wait(pool: PgPool) {
 
     let me = call(&without, Method::GET, "/api/me", Some(&mia), None).await;
     assert_eq!(me.body["email_confirmation"]["can_send"], false);
+    assert_eq!(me.body["email_confirmation"]["contact"], Value::Null);
     assert_error(&rename(&without, &mia).await.body, "email_unconfirmed");
     a_minute_passes(&pool).await;
     let answer = call(

@@ -15,7 +15,7 @@ and `<domínio>` is its public domain; the real values are not in this repositor
 | Ingress | Cloudflare (proxied DNS) → port 443 of `<servidor>` → Coolify's Traefik → the app. Port 80 is closed |
 | Sign-up | Closed (`RAHVO_SIGN_UP=closed`): only the first account, made with the setup code, and the ones it invites |
 | The app's environment | `DATABASE_URL`, `RAHVO_SIGN_UP=closed`, `RAHVO_PUBLIC_URL=https://<domínio>`, `RUST_LOG=info`, `RAHVO_BACKUP_KEEP=2`; then the keys below |
-| Email | Through the operator's SMTP provider, from `no-reply@rahvo.app` (step 10): the code that confirms an account's email |
+| Email | Through the operator's SMTP provider, from `no-reply@rahvo.app`, replies to `support@rahvo.app` (step 10): the code that confirms an account's email |
 
 Coolify's health check calls `http://127.0.0.1:8080/health` inside the container.
 Leave its host at `127.0.0.1`: the image's busybox resolves `localhost` to `::1`,
@@ -233,6 +233,9 @@ until it types it the API answers `email_unconfirmed` to everything else.
 - ☑ **The sender.** The mailbox `no-reply@rahvo.app` exists at the operator's
   SMTP provider. Rahvo sends from it, as `Rahvo <no-reply@rahvo.app>`, whatever
   domain the app itself is served on.
+- ☑ **Support.** The mailbox `support@rahvo.app` exists too: replies to that
+  email go there, and the app shows it as the address to write to for help.
+  Someone should read it.
 - ☐ **DNS** of `rahvo.app`, in Cloudflare, with the exact values the provider
   shows. These records are *DNS only* (grey cloud):
 
@@ -264,12 +267,13 @@ until it types it the API answers `email_unconfirmed` to everything else.
   | `RAHVO_SMTP_USERNAME` | the SMTP user, as the provider names it (often `no-reply@rahvo.app`) |
   | `RAHVO_SMTP_PASSWORD_FILE` | `/run/secrets/smtp-password` |
   | `RAHVO_SMTP_FROM` | `Rahvo <no-reply@rahvo.app>` |
-  | `RAHVO_SMTP_REPLY_TO` | leave it out for now. Once there is an address that reads replies, set it (`Rahvo <address>`) and *Redeploy*; without it a reply goes to `no-reply@rahvo.app` |
+  | `RAHVO_SMTP_REPLY_TO` | leave it out: from `rahvo.app`, replies go to `Rahvo <support@rahvo.app>`, the mailbox the operator made for it. Set it only to send replies elsewhere |
 
 - ☐ **Check.** The log says *email goes through `<host>:587` from Rahvo
   <no-reply@rahvo.app>*, and no warning *the SMTP server can't be used yet* follows.
   Open `https://<domínio>`: Rahvo asks for the code it sent to the admin's
-  address. The email arrives in the inbox, not in spam, and its headers
-  (*Show original*) say `spf=pass`, `dkim=pass` and `dmarc=pass`.
+  address, and shows `support@rahvo.app` as the address to write to. The email arrives in the inbox, not in spam, and its headers
+  (*Show original*) say `spf=pass`, `dkim=pass` and `dmarc=pass`, and
+  `Reply-To: Rahvo <support@rahvo.app>`.
 - Sign-up stays closed (`RAHVO_SIGN_UP=closed`): email makes opening it possible,
   it doesn't open it.

@@ -137,6 +137,7 @@ export const ptBR: Messages = {
   'confirm.resend_in': 'Enviar outro código em {seconds} s',
   'confirm.resent': 'Um novo código está a caminho. Só o mais recente funciona.',
   'confirm.spam': 'Nada ainda? Veja na pasta de spam.',
+  'confirm.help': 'Precisa de ajuda? Escreva para',
   'confirm.wrong_email': 'Digitou o e-mail errado?',
   'confirm.new_email': 'Seu e-mail',
   'confirm.change': 'Enviar o código para este e-mail',

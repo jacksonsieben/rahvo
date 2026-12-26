@@ -184,6 +184,23 @@ impl Mailer {
         }))
     }
 
+    /// Like [`Self::memory`], with a Reply-To: the tests'.
+    pub fn memory_with_contact(contact: &str) -> Self {
+        let mut mailer = Self::memory();
+        Arc::get_mut(&mut mailer.0)
+            .expect("not shared yet")
+            .reply_to = Some(contact.parse().expect("a valid address"));
+        mailer
+    }
+
+    /// Where to write for help: the address replies go to, if there is one.
+    pub fn contact(&self) -> Option<String> {
+        self.0
+            .reply_to
+            .as_ref()
+            .map(|mailbox| mailbox.email.to_string())
+    }
+
     /// What [`Self::memory`] was given, oldest first; nothing for SMTP.
     pub fn sent(&self) -> Vec<Sent> {
         match &self.0.transport {

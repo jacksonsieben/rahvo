@@ -50,7 +50,7 @@ linux/amd64; it is never built on the server. The package is public:
 | `RAHVO_SMTP_HOST`, `RAHVO_SMTP_FROM` | [Email](#email): the SMTP server, and the sender, e.g. `Rahvo <no-reply@<domain>>` |
 | `RAHVO_SMTP_PORT`, `RAHVO_SMTP_SECURITY` | Default `587` and `starttls`; `tls` for port 465 (its default there); `none` only to a server on the same machine |
 | `RAHVO_SMTP_USERNAME`, `RAHVO_SMTP_PASSWORD` | The SMTP login, both or neither |
-| `RAHVO_SMTP_REPLY_TO` | Optional: where a reply to Rahvo's email goes |
+| `RAHVO_SMTP_REPLY_TO` | Where a reply to Rahvo's email goes, and the address the app shows for help. Without it, email from `rahvo.app` replies to `support@rahvo.app`, and any other sender has none |
 | `RAHVO_GOOGLE_CLIENT_ID`, `RAHVO_GOOGLE_CLIENT_SECRET` | [Sign in with Google](#sign-in-with-a-provider) |
 | `RAHVO_GITHUB_CLIENT_ID`, `RAHVO_GITHUB_CLIENT_SECRET` | Sign in with GitHub |
 | `RAHVO_OIDC_ISSUER`, `RAHVO_OIDC_CLIENT_ID`, `RAHVO_OIDC_CLIENT_SECRET`, `RAHVO_OIDC_NAME` | Sign in with any OpenID Connect provider; the name is for the button |

@@ -130,6 +130,7 @@ export const en = {
   'confirm.resend_in': 'Send another code in {seconds} s',
   'confirm.resent': 'A new code is on its way. Only the newest one works.',
   'confirm.spam': 'Nothing yet? Look in the spam folder.',
+  'confirm.help': 'Need help? Write to',
   'confirm.wrong_email': 'Wrong email?',
   'confirm.new_email': 'Your email',
   'confirm.change': 'Send the code to this email',

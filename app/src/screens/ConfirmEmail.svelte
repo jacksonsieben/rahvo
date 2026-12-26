@@ -185,6 +185,12 @@
     {/if}
 
     <div class="auth__foot stack-sm">
+      {#if pending?.contact}
+        <p class="confirm__note">
+          {t('confirm.help')}
+          <a href={`mailto:${pending.contact}`}>{pending.contact}</a>
+        </p>
+      {/if}
       {#if pending?.can_send && !changing}
         <p>
           <button
