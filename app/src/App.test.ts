@@ -21,6 +21,17 @@ const ALEX: Me = {
   initials: 'AD',
   is_admin: true,
   signed_in_with: null,
+  email_confirmation: null,
+};
+
+/** A code was just sent: another waits a minute. */
+const SENT = { can_send: true, code_sent: true, resend_in_seconds: 60 };
+
+/** Signed up a moment ago: no code sent yet. */
+const UNCONFIRMED: Me = {
+  ...ALEX,
+  is_admin: false,
+  email_confirmation: { can_send: true, code_sent: false, resend_in_seconds: 0 },
 };
 
 const error = (status: number, code: string) =>
@@ -180,6 +191,19 @@ function server(
       case 'DELETE /api/session':
         me = null;
         return new Response(null, { status: 204 });
+      case 'POST /api/me/email/code':
+        if (!me?.email_confirmation) return error(409, 'email_confirmed');
+        me = { ...me, email_confirmation: SENT };
+        return Response.json(me);
+      case 'POST /api/me/email/confirm':
+        if (!me?.email_confirmation) return error(409, 'email_confirmed');
+        if (body?.['code'] !== '123456') return error(400, 'code_wrong');
+        me = { ...me, email_confirmation: null };
+        return Response.json(me);
+      case 'PUT /api/me/email':
+        if (!me?.email_confirmation) return error(409, 'email_confirmed');
+        me = { ...me, email: body?.['email'] ?? '', email_confirmation: SENT };
+        return Response.json(me);
     }
     return error(404, 'not_found');
   });
@@ -382,6 +406,64 @@ describe('sign-up', () => {
 
     expect(await screen.findByRole('heading', { name: 'December' })).toBeInTheDocument();
     expect(calls.map((c) => `${c.method} ${c.path}`)).toContain('POST /api/sign-up');
+  });
+});
+
+describe('confirming the email', () => {
+  it('comes before Rahvo: sends a code, and opens the month once it is typed', async () => {
+    const { api, calls, fetchFn } = server({ me: UNCONFIRMED });
+    render(App, { api, today: TODAY });
+    await screen.findByRole('heading', { name: 'Confirm your email' });
+    expect(
+      await screen.findByText(/We sent a 6-digit code to alex@example.com/),
+    ).toBeInTheDocument();
+    const sent = fetchFn.mock.calls.find(([path]) => path === '/api/me/email/code');
+    expect((sent?.[1]?.headers as Record<string, string>)['Accept-Language']).toBe('en');
+    // Nothing else is asked of the server before the email is confirmed.
+    expect(calls.some(({ path }) => path.startsWith('/api/month'))).toBe(false);
+    expect(screen.getByRole('button', { name: 'Send another code in 60 s' })).toBeDisabled();
+
+    await type('Code', '654321');
+    await fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This code is wrong.');
+
+    await type('Code', '123456');
+    await fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await screen.findByRole('heading', { name: /December/ });
+    expect(calls.some(({ path }) => path.startsWith('/api/month'))).toBe(true);
+  });
+
+  it('a mistyped email is corrected, and the code goes to the new one', async () => {
+    setLocale('pt-BR');
+    const { api, calls } = server({ me: { ...UNCONFIRMED, email_confirmation: SENT } });
+    render(App, { api, today: TODAY });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Digitou o e-mail errado?' }));
+    await type('Seu e-mail', 'mia@example.com');
+    await fireEvent.click(screen.getByRole('button', { name: 'Enviar o código para este e-mail' }));
+    expect(
+      await screen.findByText(/Enviamos um código de 6 dígitos para mia@example.com/),
+    ).toBeInTheDocument();
+    expect(calls).toContainEqual({
+      method: 'PUT',
+      path: '/api/me/email',
+      body: { email: 'mia@example.com' },
+    });
+    // The code had been sent already: none is sent again by itself.
+    expect(calls.some(({ path }) => path === '/api/me/email/code')).toBe(false);
+  });
+
+  it('a server that sends no email says so, and signing out works', async () => {
+    const { api } = server({
+      me: {
+        ...UNCONFIRMED,
+        email_confirmation: { can_send: false, code_sent: false, resend_in_seconds: 0 },
+      },
+    });
+    render(App, { api, today: TODAY });
+    expect(await screen.findByText(/This server can’t send email yet/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Wrong email/ })).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await screen.findByRole('heading', { name: 'Sign in' });
   });
 });
 

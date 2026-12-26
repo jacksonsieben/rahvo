@@ -14,6 +14,7 @@ const ALEX: Me = {
   initials: 'AD',
   is_admin: true,
   signed_in_with: null,
+  email_confirmation: null,
 };
 
 /** A server with one month to show per period asked for (`open` without one). */

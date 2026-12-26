@@ -28,6 +28,7 @@ const ALEX: Me = {
   initials: 'AD',
   is_admin: false,
   signed_in_with: null,
+  email_confirmation: null,
 };
 
 const BANK: Account = {

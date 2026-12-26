@@ -139,6 +139,7 @@ async function show(change: Partial<State> = {}, path: '/review' | '/transaction
           initials: 'AD',
           is_admin: true,
           signed_in_with: null,
+          email_confirmation: null,
         },
         '/api/month': view,
         '/api/accounts': [account('main', 'Everyday'), account('wallet', 'Wallet')],

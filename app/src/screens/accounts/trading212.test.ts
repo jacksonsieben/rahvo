@@ -22,6 +22,7 @@ const ALEX: Me = {
   initials: 'AD',
   is_admin: true,
   signed_in_with: null,
+  email_confirmation: null,
 };
 
 const KEY = '10000001INVENTEDKEY7Q2F';
