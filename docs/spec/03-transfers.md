@@ -205,6 +205,31 @@ when it is external).
 Rules are listed and editable with all others; deleting one removes every pair
 it made and recomputes (spec 01).
 
+### Saying it by hand
+
+Some transfers are never suspected: a bank may leave its savings out of open
+banking, and tell of them only in a description ("TRF P PoupeUp…", without an
+IBAN). Nothing would ask about those, so the user can say it first:
+
+- **Of one transaction.** "Between my accounts", on any transaction from the bank,
+  asks which account is on the other side: a synced one or one kept by hand. The
+  direction is not asked, since the amount says it: money out went *to* that
+  account, money in came *from* it. It is kept as a `user` transfer, and offers the
+  same "From now on…" rule an answer does.
+- **Of all like it.** A rule can be written from nothing: account, money in or out,
+  what it is known by, and the account on the other side. Saving it recomputes the
+  whole history and says how many transfers it matched.
+
+A rule is about one direction. Savings that go both ways take two:
+
+> money out of **Current** that says “**TRF P PoupeUp\***” is a transfer to **PoupeUp**
+>
+> money into **Current** that says “**TRF DE PoupeUp\***” is a transfer from **PoupeUp**
+
+The words are looked for one after the other, as whole words, wherever they are in
+the description. A `*` stands for anything, or for nothing: `PoupeUp*` also finds
+"PoupeUpCarro".
+
 ## Undo and recompute
 
 Principle 2: any pair can be undone or recomputed, and nothing is lost.
@@ -234,7 +259,9 @@ a threshold change, a new `matcher_version`.
 Recompute is per user, in one database transaction:
 
 1. Delete every `transfer` row with source `rule` or `suggestion`.
-2. Keep every `user` row (pairs and rejections) untouched.
+2. Keep every `user` row (pairs and rejections) untouched. The one thing worked out
+   again is the other side of what was [said by hand](#saying-it-by-hand): the
+   account is the user's word, the transaction found there is not.
 3. Run the pass in [Choosing pairs](#choosing-pairs) over all candidates.
 4. Insert the new rows; the month's projections recompute from them.
 
@@ -405,15 +432,29 @@ The review queue (`crates/api/src/review.rs`), the rules
 - **What a rule goes by:** the counterparty's IBAN when there is one, else the
   description without its numbers, dates and month names, which the user can
   change before saving. It needs three letters or more.
-- **What a rule does:** it applies before any score, to debits only. "Is a
-  transfer" looks for the credit in the account it names, and without one the
-  debit is in transit or one-sided, as above. "Never a transfer" stores nothing:
+- **What a rule does:** it applies before any score, to money out of its account or
+  into it (`way`). "Is a transfer" looks for the other side in the account it names.
+  Without one, a debit is in transit or one-sided, as above; a credit is one-sided,
+  even from a synced account: the user said where it came from. "Never a transfer" stores nothing:
   it keeps the debit out of matching. A rule leaves alone what the user
   answered: their pairs, and a debit they said doesn't go to that account.
 - **Undoing one a rule matched** offers "only this one" (a rejection) or to edit
   the rule.
 - **Order:** the rules apply in the order they were made. Changing the order is
   not there yet (#79).
+
+What is said by hand (`migrations/0020_said_transfers.sql`):
+
+- **Routes:** the answer `transfer` of `POST /api/review/answers`, so it is tried
+  and undone like the others, and `GET /api/transactions/{id}/rule` for the rule to
+  offer.
+- **The other side** is looked for before any rule, by the usual amount and dates,
+  and joins when the bank brings it. While there is none, nothing is asked.
+- **It is the last word.** It goes over an earlier "not a transfer", and over what
+  the transaction was called or paid in the plan (a saving item stays).
+- **Undoing one that a rule would match again** also rejects it for that rule.
+- **The balance** of an account kept by hand moves with these transfers
+  ([02](02-import.md#external-own-accounts)).
 
 ## Open decisions
 

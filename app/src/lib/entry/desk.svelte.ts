@@ -16,6 +16,7 @@ import {
   type InstalmentPlan,
   type InstalmentsEnd,
   type MonthItem,
+  type NewRule,
   type NewTransaction,
   type PlanItem,
   type PlanItemVersion,
@@ -82,7 +83,7 @@ import {
   type SplitDraft,
   type TransactionDraft,
 } from './draft';
-import { emptyRule, ruleBody, ruleDraft, type RuleDraft } from '../review';
+import { emptyRule, NEVER, ruleBody, ruleDraft, wordsSayEnough, type RuleDraft } from '../review';
 import { editable } from './text';
 
 export type Mode =
@@ -97,10 +98,12 @@ export type Mode =
   | 'delete-tx'
   | 'ignore-tx'
   | 'refund-tx'
+  | 'between-tx'
   | 'undo-transfer'
   | 'split-tx'
   | 'plan'
   | 'end-plan'
+  | 'new-rule'
   | 'edit-rule'
   | 'new-item'
   | 'edit-item'
@@ -117,6 +120,17 @@ export type Mode =
 
 /** Where the focus goes when the panel changes. */
 export type Focus = 'field' | 'panel' | 'error';
+
+/** "Between my accounts", of the open transaction. */
+export interface BetweenDraft {
+  /** The account on the other side. */
+  account: string;
+  /** The rule for the next ones like it, still without that account. */
+  rule: NewRule | null;
+  keep: boolean;
+  /** What the description must say, for a rule that goes by it. */
+  words: string;
+}
 
 /**
  * Everything written by hand passes here: the accounts, transactions and plan
@@ -166,6 +180,7 @@ export class Desk {
   /** How the open plan ends, and on which statement. */
   end = $state<InstalmentsEnd>({ month: '', why: 'paid_off' });
   rule = $state<RuleDraft>(emptyRule());
+  between = $state<BetweenDraft>({ account: '', rule: null, keep: true, words: '' });
   /** The category chosen for one or a group, and the rule that goes with it. */
   offer = $state<Offer>(emptyOffer());
   categoryRule = $state<CategoryRuleDraft>(emptyCategoryRule());
@@ -423,8 +438,11 @@ export class Desk {
       case 'new-card':
       case 'edit-card':
         return JSON.stringify(this.card);
+      case 'new-rule':
       case 'edit-rule':
         return JSON.stringify(this.rule);
+      case 'between-tx':
+        return JSON.stringify(this.between);
       case 'split-tx':
         return JSON.stringify(this.split);
       case 'edit-category-rule':
@@ -467,6 +485,11 @@ export class Desk {
       const paid = (this.monthItem?.payments.length ?? 0) > 0;
       const later = itemState(this.planItem, this.start)?.now == null;
       this.item = { ...this.item, when: paid || later ? 'next' : 'now' };
+    } else if (mode === 'new-rule') {
+      // What the bank fills in is what a rule reads.
+      const from = this.accounts.find((account) => !account.by_hand) ?? this.accounts[0];
+      const to = this.accounts.find((account) => account !== from);
+      this.rule = { ...emptyRule(), account: from?.id ?? '', to: to?.id ?? NEVER };
     } else if (mode === 'edit-rule' && this.openRule) {
       this.rule = ruleDraft(this.openRule);
     } else if (mode === 'category-group' && this.openGroup) {
@@ -624,6 +647,12 @@ export class Desk {
         const tx = this.transaction;
         if (!tx || tx.booked_on < this.start || tx.currency !== this.currency) return null;
         return { change: 'set_flow', id: tx.id, flow: this.#flipped(tx) };
+      }
+      case 'between-tx': {
+        // A rule still being typed is left out.
+        const typing = this.betweenRule?.description;
+        const answer = this.#betweenAnswer(typing == null || wordsSayEnough(typing));
+        return answer && { change: 'answer_review', answer };
       }
       case 'undo-transfer':
         return this.transaction ? { change: 'undo_transfer', id: this.transaction.id } : null;
@@ -1114,6 +1143,71 @@ export class Desk {
     this.#enter('tx', 'panel');
   }
 
+  /** The rule offered with "between my accounts", as the form has it. */
+  get betweenRule(): NewRule | null {
+    const { account, rule, words } = this.between;
+    if (!rule || !account) return null;
+    const description = rule.description === null ? null : words.trim();
+    return { ...rule, description, to_account_id: account };
+  }
+
+  #betweenAnswer(ruled: boolean): ReviewAnswer | null {
+    const { id } = this;
+    const { account, keep } = this.between;
+    if (!id || !account) return null;
+    const rule = keep && ruled ? this.betweenRule : null;
+    return { answer: 'transfer', transaction_id: id, account_id: account, rule };
+  }
+
+  /** "Between my accounts": asks which one is on the other side. */
+  async startBetween(): Promise<void> {
+    const { transaction: tx } = this;
+    if (!tx || this.busy) return;
+    this.busy = true;
+    this.failed = '';
+    let rule: NewRule | null;
+    try {
+      rule = await this.api().transferRule(tx.id);
+    } catch (error) {
+      this.failed = errorText(error);
+      return;
+    } finally {
+      this.busy = false;
+    }
+    // The panel was closed, or is about something else by now.
+    if (this.id !== tx.id || this.mode !== 'tx') return;
+    const others = this.accounts.filter(({ id }) => id !== tx.account_id);
+    const account = others.length === 1 ? (others[0]?.id ?? '') : '';
+    this.between = { account, rule, keep: true, words: rule?.description ?? '' };
+    this.toast = null;
+    this.#enter('between-tx', 'panel');
+  }
+
+  async saveBetween(): Promise<void> {
+    const old = this.transaction;
+    const { account, keep } = this.between;
+    const words = keep ? this.betweenRule?.description : null;
+    const errors: Errors = {};
+    if (!account) errors.account = t('between.missing');
+    if (words != null && !wordsSayEnough(words)) errors.text = t('rules.text_missing');
+    if (!old || !this.#valid(errors)) return;
+    const answer = this.#betweenAnswer(true);
+    const saved = answer && (await this.#run((api) => api.answerReview(answer)));
+    if (!saved) return;
+    const { id, flow, plan_item_id: item, outside_plan: outside } = old;
+    // A refund is what the person said it was.
+    const card = this.accountOf(old.account_id)?.kind === 'credit_card';
+    const refund = flow === 'expense' && old.amount_minor > 0 && !card;
+    const rule = this.rules.find((one) => one.id === saved.done.rule_id);
+    const said = t('review.said_transfer');
+    this.#say(rule ? `${said} ${tn('rules.also', rule.transfers)}` : said, async (api) => {
+      await api.undoAnswer(saved.done);
+      if (item || outside) await api.linkPlanItem(id, item, outside);
+      if (refund) await api.setFlow(id, 'expense');
+    });
+    this.#enter('tx', 'panel');
+  }
+
   /** "Not a transfer", of the transaction that is open. */
   async undoTransfer(): Promise<void> {
     const old = this.transaction;
@@ -1130,6 +1224,10 @@ export class Desk {
       const [debit, credit] = amount_minor < 0 ? [id, other] : [other, id];
       const pairs = [{ debit_transaction_id: debit, credit_transaction_id: credit }];
       undo = (api) => api.answerReview({ answer: 'pair', pairs, rule: null });
+    } else if (!transfer.auto) {
+      const { account_id } = transfer;
+      undo = (api) =>
+        api.answerReview({ answer: 'transfer', transaction_id: id, account_id, rule: null });
     }
     this.#say(t('review.undone'), undo);
     this.#enter('tx', 'panel');
@@ -1141,13 +1239,21 @@ export class Desk {
   }
 
   async saveRule(): Promise<void> {
-    const old = this.openRule;
-    if (!old) return;
-    const text = this.rule.text.trim();
-    if (!this.#valid(text ? {} : { text: t('rules.text_missing') })) return;
+    const old = this.mode === 'edit-rule' ? this.openRule : undefined;
+    if (!old && this.mode !== 'new-rule') return;
+    const { by, text } = this.rule;
+    const enough = by === 'iban' ? text.trim() !== '' : wordsSayEnough(text);
+    if (!this.#valid(enough ? {} : { text: t('rules.text_missing') })) return;
     const body = ruleBody(this.rule);
-    if (!(await this.#run((api) => api.changeRule(old.id, body)))) return;
-    this.#say(t('rules.saved'), (api) => api.changeRule(old.id, ruleBody(ruleDraft(old))));
+    const saved = await this.#run((api) =>
+      old ? api.changeRule(old.id, body) : api.addRule(body),
+    );
+    if (!saved) return;
+    const { id, transfers } = saved.done;
+    const said = t('rules.saved');
+    this.#say(body.to_account_id ? `${said} ${tn('rules.matched', transfers)}` : said, (api) =>
+      old ? api.changeRule(id, ruleBody(ruleDraft(old))) : api.deleteRule(id),
+    );
     this.shut();
   }
 

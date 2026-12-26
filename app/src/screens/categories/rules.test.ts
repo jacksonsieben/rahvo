@@ -111,6 +111,7 @@ const RULES = [
 const FLOW_RULE: Rule = {
   id: 'flow',
   account_id: 'bank',
+  way: 'out',
   counterparty_iban: null,
   description: 'top-up',
   to_account_id: null,

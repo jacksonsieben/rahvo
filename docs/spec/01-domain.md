@@ -127,6 +127,7 @@ Links the two sides of one movement between your own accounts.
 | `debit_tx_id` | The money-out side, or null when it came from an own account that shows no transactions |
 | `credit_tx_id` | The money-in side, or null when it went to such an account, or has not arrived yet |
 | `counter_account_id` | The account of the missing side: set when exactly one of the two is null |
+| `said_account_id` | The other account as the user said it by hand ([03](03-transfers.md#saying-it-by-hand)), or null |
 | `confidence` | 0–1, from the matcher |
 | `source` | As above |
 

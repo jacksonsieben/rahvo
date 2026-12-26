@@ -64,8 +64,9 @@ pub struct Choice {
 }
 
 impl Pool {
-    /// `unsettled` are the candidates taken but not accepted, and `taken` tells
-    /// the sides that are in a transfer or that a rule decided about. What
+    /// `unsettled` are the candidates taken but not accepted, `said` the pairs of
+    /// what the person spoke of, and `taken` tells the sides that are in a transfer
+    /// or that they or a rule decided about. What
     /// touches no tracked account changes nothing in the month: it isn't asked.
     pub(super) fn questions(
         &self,
@@ -73,6 +74,7 @@ impl Pool {
         candidates: &[Candidate],
         unsettled: &[(Candidate, Review)],
         found: &[Transfer],
+        said: &[(Uuid, Uuid)],
         taken: &[bool],
     ) -> Vec<Question> {
         let sides = &scorer.sides;
@@ -100,6 +102,8 @@ impl Pool {
                 Sides::Pair { credit, .. } | Sides::From { credit, .. } => Some(credit),
                 Sides::To { .. } => None,
             })
+            .chain(self.said.keys().copied())
+            .chain(said.iter().map(|(_, other)| *other))
             .collect();
         for transfer in found {
             let (Sides::To { debit, account }, Some(Review::NotArrived)) =

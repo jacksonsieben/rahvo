@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{instalment::Instalment, month::NewAccount};
+use crate::{category::MoneySide, instalment::Instalment, month::NewAccount};
 
 /// A transaction as a question shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -177,6 +177,13 @@ pub enum ReviewAnswer {
     NotInstalments {
         transaction_id: Uuid,
     },
+    /// Of any transaction, asked about or not: it is money between it and this
+    /// account of the user's. Rahvo looks for the other side there.
+    Transfer {
+        transaction_id: Uuid,
+        account_id: Uuid,
+        rule: Option<NewRule>,
+    },
 }
 
 /// Answer of `POST /api/review/answers`: what it wrote. It is also the body of
@@ -198,16 +205,26 @@ pub struct Answered {
 }
 
 /// Body of `POST /api/rules` and `PUT /api/rules/{id}`: about money out of an
-/// account, known by exactly one of its IBAN and its description.
+/// account, or into it, known by exactly one of the IBAN on the other side and its
+/// description.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct NewRule {
     pub account_id: Uuid,
+    /// Which way the money goes, as `account_id` sees it. Out, when left out.
+    #[serde(default = "out")]
+    pub way: MoneySide,
     pub counterparty_iban: Option<String>,
-    /// These words, one after the other, whatever their case and accents.
+    /// These words, one after the other, whatever their case and accents. A `*`
+    /// stands for anything.
     pub description: Option<String>,
-    /// It is a transfer to this account; null: it is never a transfer.
+    /// It is a transfer to this account, or from it when the money comes in; null:
+    /// it is never a transfer.
     pub to_account_id: Option<Uuid>,
+}
+
+fn out() -> MoneySide {
+    MoneySide::Out
 }
 
 /// An item of `GET /api/rules`, in the order they apply: the first that fits a
@@ -217,6 +234,7 @@ pub struct NewRule {
 pub struct Rule {
     pub id: Uuid,
     pub account_id: Uuid,
+    pub way: MoneySide,
     pub counterparty_iban: Option<String>,
     pub description: Option<String>,
     pub to_account_id: Option<Uuid>,

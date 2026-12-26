@@ -94,6 +94,8 @@
     const of = { account: tx.account_id, name: nameOf(tx), minor: 0 - tx.amount_minor };
     desk.startSplit({ id, on, currency, ...of });
   }
+  /** It can be said to be money between two accounts of the person's. */
+  const movable = $derived(tx.flow !== 'ignored' && !plan && desk.accounts.length > 1);
   const matchedBy = ({ auto, rule_id }: NonNullable<Transaction['transfer']>) =>
     rule_id ? 'entry.matched_rule' : auto ? 'entry.matched_auto' : 'entry.matched_you';
   const fields = $derived([
@@ -118,6 +120,17 @@
     onclick={() => desk.show('undo-transfer', tx.id)}
   >
     {t(cardPayment ? 'entry.not_card_payment' : 'review.undo')}
+  </button>
+{/snippet}
+
+{#snippet between()}
+  <button
+    class="btn btn--secondary"
+    type="button"
+    disabled={desk.busy}
+    onclick={() => desk.startBetween()}
+  >
+    {t('between.title')}
   </button>
 {/snippet}
 
@@ -233,6 +246,7 @@
       <div class="en-pad"></div>
     {:else}
       <Actions {desk}>
+        {#if movable}{@render between()}{/if}
         {#if paysCard}
           <button class="btn btn--secondary" type="button" onclick={() => desk.markRefund(null)}>
             {t('cards.is_refund')}

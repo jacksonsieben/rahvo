@@ -19,7 +19,27 @@ const TRANSFER_WORDS: &[&str] = &[
 
 /// The words of a text, whatever its case, accents and punctuation.
 pub(crate) fn words(text: &str) -> Vec<String> {
-    let folded: String = text.chars().flat_map(char::to_lowercase).fold(
+    folded(text)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// [`words`] with a space before, between and after them, to look for some of
+/// them in others.
+pub(super) fn spaced(text: &str) -> String {
+    let mut spaced = String::from(" ");
+    for word in words(text) {
+        spaced.push_str(&word);
+        spaced.push(' ');
+    }
+    spaced
+}
+
+/// A text without its case and accents.
+fn folded(text: &str) -> String {
+    text.chars().flat_map(char::to_lowercase).fold(
         String::with_capacity(text.len()),
         |mut folded, letter| {
             match plain(letter) {
@@ -28,12 +48,7 @@ pub(crate) fn words(text: &str) -> Vec<String> {
             }
             folded
         },
-    );
-    folded
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_owned)
-        .collect()
+    )
 }
 
 /// A lower-case Latin letter without its accent; nothing for a combining one.
