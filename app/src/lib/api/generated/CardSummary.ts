@@ -10,7 +10,7 @@ export type CardSummary = { account_id: string,
  * The one to look at: the last closed one until it is paid, then the open
  * one. Null until the card has its closing and due days.
  */
-statement: Statement | null,
+statement: Statement | null, 
 /**
  * Null when nobody said what was owed on it.
  */

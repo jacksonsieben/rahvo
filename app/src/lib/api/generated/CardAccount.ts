@@ -8,7 +8,7 @@ export type CardAccount = {
 /**
  * The last four digits of its number, when the bank gives it.
  */
-number_end: string | null,
+number_end: string | null, 
 /**
  * The limit the bank gives, when it does. The one in `settings` wins.
  */

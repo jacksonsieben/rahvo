@@ -4,20 +4,20 @@
  * What is owed on a card, and when it is asked for: worked out, never stored.
  * Above zero is owed.
  */
-export type CardOwed = {
+export type CardOwed = { 
 /**
  * All that is left to pay, the instalments to come included. It may differ
  * from the sum of the others: a balance knows of more than the statements.
  */
-total_minor: number,
+total_minor: number, 
 /**
  * Left of the last closed statement.
  */
-closed_minor: number,
+closed_minor: number, 
 /**
  * On the open statement so far.
  */
-open_minor: number,
+open_minor: number, 
 /**
  * The instalments of the statements after it.
  */

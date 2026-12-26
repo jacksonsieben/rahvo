@@ -7,11 +7,11 @@ import type { StatementDetail } from "./StatementDetail";
 /**
  * Body of `GET /api/cards/{id}`.
  */
-export type CardView = { account_id: string,
+export type CardView = { account_id: string, 
 /**
  * Null when nobody said what was owed on it.
  */
-owed: CardOwed | null,
+owed: CardOwed | null, 
 /**
  * The one asked for, or the one to look at. Null until the card has its
  * closing and due days.
