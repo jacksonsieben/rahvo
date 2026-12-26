@@ -33,7 +33,7 @@ pub use score::{Reason, Signals, Why};
 
 /// Stored with each transfer found. Raise it with any change to what is found:
 /// everybody's transfers are then worked out again.
-pub const MATCHER_VERSION: i32 = 3;
+pub const MATCHER_VERSION: i32 = 4;
 
 /// Confidence is in percent. From this on, a pair that has no rival counts
 /// without asking.
@@ -172,6 +172,9 @@ pub struct Pool {
     pub rejections: Vec<Rejection>,
     /// In the person's order: the first that fits a transaction decides.
     pub rules: Vec<Rule>,
+    /// "Between my accounts": the account that the person said is on the other
+    /// side of a transaction. Before any rule.
+    pub said: HashMap<Uuid, Uuid>,
     /// "Wait longer": until which day not to ask about money that left with this
     /// transaction and hasn't arrived.
     pub waits: HashMap<Uuid, NaiveDate>,
@@ -247,6 +250,9 @@ pub struct Matched {
     pub transfers: Vec<Transfer>,
     /// What to ask, the newest money first.
     pub questions: Vec<Question>,
+    /// The transactions of [`Pool::said`] whose other side was found, with it. The
+    /// others are one-sided: the person said so, and nothing is asked.
+    pub said: Vec<(Uuid, Uuid)>,
 }
 
 /// Whether a transaction may be matched at all, from what was said about it. One

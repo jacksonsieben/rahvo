@@ -477,6 +477,7 @@ async fn finish(
                 Some(_) => Trigger::Renewal,
                 None => Trigger::First,
             },
+            crate::sync::psu(headers),
         );
     }
     if made.is_err() {

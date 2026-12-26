@@ -126,6 +126,7 @@ const SYNC_ERRORS = [
   'bank_unavailable',
   'rate_limited',
   'session_ended',
+  'wrong_period',
   'bank_refused',
   'paused',
 ];

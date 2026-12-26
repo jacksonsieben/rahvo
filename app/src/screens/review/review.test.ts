@@ -57,6 +57,7 @@ function side(id: string, account_id: string, amount_minor: number, description:
 
 const RULE: NewRule = {
   account_id: 'main',
+  way: 'out',
   counterparty_iban: null,
   description: 'top-up wallet',
   to_account_id: 'wallet',
@@ -97,6 +98,8 @@ interface State {
   rules: Rule[];
   rejected: RejectedTransfer[];
   transactions: Transaction[];
+  /** What a rule would know the open transaction by. */
+  offer: NewRule | null;
   refuse: { status: number; code: string } | null;
 }
 
@@ -106,6 +109,7 @@ async function show(change: Partial<State> = {}, path: '/review' | '/transaction
     rules: [],
     rejected: [],
     transactions: [],
+    offer: null,
     refuse: null,
     ...change,
   };
@@ -153,6 +157,7 @@ async function show(change: Partial<State> = {}, path: '/review' | '/transaction
         '/api/transfers/rejected': state.rejected,
         '/api/instalments': { plans: [], declined: [] },
       };
+      if (pathname.endsWith('/rule')) return Response.json(state.offer);
       return Response.json(pathname.endsWith('/history') ? [] : answers[pathname]);
     }
     if (state.refuse) {
@@ -167,6 +172,8 @@ async function show(change: Partial<State> = {}, path: '/review' | '/transaction
     }
     if (pathname === '/api/review/undo') state.questions = before;
     if (pathname.endsWith('/transfer')) return Response.json({ rejection_id: 'no' });
+    if (pathname === '/api/rules')
+      return Response.json({ id: 'made', transfers: 4, ...(body as NewRule) }, { status: 201 });
     if (method === 'PUT') return Response.json({ ...state.rules[0], ...(body as NewRule) });
     return new Response(null, { status: 204 });
   });
@@ -469,6 +476,135 @@ describe('what was answered before', () => {
     await press('Undo');
     await waitFor(() =>
       expect(writes.at(-1)).toEqual({ method: 'DELETE', path: '/api/transfers/rejected/no' }),
+    );
+  });
+});
+
+describe('said by hand (issue #105)', () => {
+  function told(id: string, amount_minor: number, description: string): Transaction {
+    return {
+      id,
+      account_id: 'main',
+      manual: false,
+      deleted: false,
+      main_income: false,
+      booked_on: '2026-12-15',
+      amount_minor,
+      currency: 'EUR',
+      description,
+      counterparty_name: null,
+      flow: amount_minor > 0 ? 'income' : 'expense',
+      plan_item_id: null,
+      outside_plan: false,
+      category_item_id: null,
+      category: null,
+      idle_category: null,
+      category_rule_id: null,
+      suggestion: null,
+      transfer: null,
+    };
+  }
+  const offered = (way: NewRule['way'], description: string): NewRule => ({
+    account_id: 'main',
+    way,
+    counterparty_iban: null,
+    description,
+    to_account_id: null,
+  });
+
+  it('money put aside is between two accounts, and so is the next', async () => {
+    const { writes, answered } = await show(
+      {
+        transactions: [told('aside', -30000, 'TRF P PoupeUp Ferias')],
+        offer: offered('out', 'TRF P PoupeUp Ferias'),
+        rules: [{ ...RULE, id: 'rule', transfers: 2 }],
+      },
+      '/transactions',
+    );
+    await press(/TRF P PoupeUp/);
+    await fireEvent.click(dialog().getByRole('button', { name: 'Between my accounts' }));
+    // The only other account is chosen already.
+    expect(await screen.findByLabelText('Which account did it go to?')).toHaveValue('wallet');
+    expect(dialog().getByText(/A transfer from Everyday to Wallet/)).toBeInTheDocument();
+    expect(
+      dialog().getByRole('checkbox', { name: /money out of Everyday.*a transfer to Wallet/ }),
+    ).toBeChecked();
+    await press('Change the words');
+    const words = screen.getByLabelText('Words in the description');
+    await fireEvent.input(words, { target: { value: 'P*' } });
+    await press('Save as a transfer');
+    expect(dialog().getByText(/three letters or more/)).toBeInTheDocument();
+    expect(writes).toEqual([]);
+    await fireEvent.input(words, { target: { value: 'TRF P PoupeUp*' } });
+    await press('Save as a transfer');
+    await screen.findByText(/Saved as a transfer\. The rule matched 2 more\./);
+    expect(writes).toEqual([
+      {
+        method: 'POST',
+        path: '/api/review/answers',
+        body: {
+          answer: 'transfer',
+          transaction_id: 'aside',
+          account_id: 'wallet',
+          rule: { ...offered('out', 'TRF P PoupeUp*'), to_account_id: 'wallet' },
+        },
+      },
+    ]);
+    await press('Undo');
+    await waitFor(() =>
+      expect(writes.at(-1)).toEqual({ method: 'POST', path: '/api/review/undo', body: answered }),
+    );
+  });
+
+  it('money taken back comes from the other account, without a rule', async () => {
+    const { writes } = await show(
+      {
+        transactions: [told('back', 5000, 'TRF DE PoupeUp')],
+        offer: offered('in', 'TRF DE PoupeUp'),
+      },
+      '/transactions',
+    );
+    await press(/TRF DE PoupeUp/);
+    await fireEvent.click(dialog().getByRole('button', { name: 'Between my accounts' }));
+    expect(await screen.findByLabelText('Which account did it come from?')).toHaveValue('wallet');
+    expect(dialog().getByText(/A transfer from Wallet to Everyday/)).toBeInTheDocument();
+    await fireEvent.click(
+      dialog().getByRole('checkbox', { name: /money into Everyday.*a transfer from Wallet/ }),
+    );
+    await press('Save as a transfer');
+    await waitFor(() =>
+      expect(writes[0]?.body).toEqual({
+        answer: 'transfer',
+        transaction_id: 'back',
+        account_id: 'wallet',
+        rule: null,
+      }),
+    );
+  });
+
+  it('a rule is made from nothing, and says how many it matched', async () => {
+    const { writes } = await show();
+    await press('New rule');
+    await fireEvent.click(dialog().getByRole('radio', { name: 'Money in' }));
+    expect(dialog().getByLabelText('Money into')).toHaveValue('main');
+    await press('Save rule');
+    expect(dialog().getByText(/three letters or more/)).toBeInTheDocument();
+    await fireEvent.input(dialog().getByLabelText('Words in the description'), {
+      target: { value: 'TRF DE PoupeUp*' },
+    });
+    expect(dialog().getByRole('option', { name: 'a transfer from Wallet' })).toBeInTheDocument();
+    await press('Save rule');
+    await screen.findByText(/Rule saved\. 4 transfers matched\./);
+    expect(writes).toEqual([
+      {
+        method: 'POST',
+        path: '/api/rules',
+        body: { ...offered('in', 'TRF DE PoupeUp*'), to_account_id: 'wallet' },
+      },
+    ]);
+    await press('Undo');
+    await waitFor(() =>
+      expect(writes.at(-1)).toEqual({ method: 'DELETE', path: '/api/rules/made' }),
     );
   });
 });

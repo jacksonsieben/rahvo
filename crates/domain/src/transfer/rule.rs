@@ -1,41 +1,84 @@
-//! Rules about money out (spec 03, "From answers to rules"): what the person
-//! answered once, for every transaction like it.
+//! Rules about money out of an account, or into it (spec 03, "From answers to
+//! rules"): what the person said once, for every transaction like it.
 
 use uuid::Uuid;
 
 use super::{
     Tx,
-    words::{iban, words},
+    words::{iban, spaced, words},
 };
 use crate::record::{Invalid, TEXT_MAX_CHARS};
 
-/// The fewest letters and digits a description is recognised by: less is in too
-/// many of them.
+/// The fewest letters and digits a description is recognised by, in a row: less is
+/// in too many of them.
 pub(crate) const DESCRIPTION_MIN_CHARS: usize = 3;
 
 /// "Money from this account to that payee is a transfer to that account", or is
-/// never one.
+/// never one; and the same of money into this account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rule {
     pub id: Uuid,
-    /// The account the money leaves.
+    /// The account the money leaves or, with [`Way::In`], arrives in.
     pub account: Uuid,
+    pub way: Way,
     pub payee: Payee,
     pub action: Action,
 }
 
-/// How a rule knows where the money goes.
+/// Which way the money of a rule goes, as its account sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    Out,
+    In,
+}
+
+impl Way {
+    pub const ALL: [Self; 2] = [Self::Out, Self::In];
+
+    /// The value stored.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Out => "out",
+            Self::In => "in",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|way| way.as_str() == value)
+    }
+
+    /// The way of an amount; none for nothing at all.
+    pub fn of(amount_minor: i64) -> Option<Self> {
+        match amount_minor {
+            ..0 => Some(Self::Out),
+            0 => None,
+            1.. => Some(Self::In),
+        }
+    }
+
+    /// The way of the other side of the same money.
+    pub fn other(self) -> Self {
+        match self {
+            Self::Out => Self::In,
+            Self::In => Self::Out,
+        }
+    }
+}
+
+/// How a rule knows where the money goes, or where it comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Payee {
     /// The counterparty's IBAN, as it is compared.
     Iban(String),
-    /// These words, one after the other, in the description.
+    /// These words, one after the other, in the description. A `*` stands for
+    /// anything, or for nothing: "TRF * Savings", "PoupeUp*".
     Description(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
-    TransferTo(Uuid),
+    /// To this account; from it, when the money comes in.
+    TransferWith(Uuid),
     NeverTransfer,
 }
 
@@ -49,8 +92,9 @@ impl Payee {
                 if text.chars().count() > TEXT_MAX_CHARS {
                     return Err(Invalid::TextTooLong);
                 }
-                let says: usize = words(text).iter().map(|word| word.chars().count()).sum();
-                if says < DESCRIPTION_MIN_CHARS {
+                let letters = |part: &String| part.chars().filter(|c| *c != ' ').count();
+                let says = parts(text).iter().map(letters).max();
+                if says.unwrap_or(0) < DESCRIPTION_MIN_CHARS {
                     return Err(Invalid::RuleInvalid);
                 }
                 Ok(Self::Description(text.to_owned()))
@@ -59,14 +103,21 @@ impl Payee {
         }
     }
 
-    /// What to know this money by the next time: the IBAN it went to or, without
-    /// one, its description. `None` when neither says enough.
+    /// What to know this money by the next time: the IBAN on its other side or,
+    /// without one, its description. `None` when neither says enough.
     pub fn of(tx: &Tx) -> Option<Self> {
-        let pointed = tx.counterparty_iban.as_deref();
-        if iban(pointed).is_some() {
-            Self::new(pointed, None).ok()
+        Self::known_by(tx.counterparty_iban.as_deref(), &tx.description)
+    }
+
+    /// [`Payee::of`], from what the bank wrote.
+    pub fn known_by(counterparty_iban: Option<&str>, description: &str) -> Option<Self> {
+        if iban(counterparty_iban).is_some() {
+            Self::new(counterparty_iban, None).ok()
         } else {
-            Self::new(None, Some(&steady(&tx.description))).ok()
+            // A bank's own `*` ("PAYPAL *SHOP") is no wildcard.
+            let said = steady(description).replace('*', " ");
+            let said: Vec<&str> = said.split_whitespace().collect();
+            Self::new(None, Some(&said.join(" "))).ok()
         }
     }
 
@@ -74,11 +125,11 @@ impl Payee {
         match self {
             Self::Iban(wanted) => iban(tx.counterparty_iban.as_deref()).as_ref() == Some(wanted),
             Self::Description(wanted) => {
-                let wanted = words(wanted);
+                let wanted = parts(wanted);
                 !wanted.is_empty()
-                    && [words(&tx.description), words(&steady(&tx.description))]
+                    && [spaced(&tx.description), spaced(&steady(&tx.description))]
                         .iter()
-                        .any(|said| said.windows(wanted.len()).any(|part| part == wanted))
+                        .any(|said| has(said, &wanted))
             }
         }
     }
@@ -87,10 +138,47 @@ impl Payee {
     pub fn is_same(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Iban(one), Self::Iban(other)) => one == other,
-            (Self::Description(one), Self::Description(other)) => words(one) == words(other),
+            (Self::Description(one), Self::Description(other)) => parts(one) == parts(other),
             _ => false,
         }
     }
+}
+
+/// What a rule looks for, between its `*`s. Each part begins and ends with a whole
+/// word (a space), except where it touches a `*`.
+fn parts(wanted: &str) -> Vec<String> {
+    let pieces: Vec<&str> = wanted.split('*').collect();
+    let last = pieces.len() - 1;
+    let mut parts = Vec::new();
+    for (at, piece) in pieces.into_iter().enumerate() {
+        let said = spaced(piece);
+        let mut part = said.as_str();
+        if part.trim().is_empty() {
+            continue;
+        }
+        if at > 0 && piece.starts_with(char::is_alphanumeric) {
+            part = part.trim_start();
+        }
+        if at < last && piece.ends_with(char::is_alphanumeric) {
+            part = part.trim_end();
+        }
+        parts.push(part.to_owned());
+    }
+    parts
+}
+
+/// Whether the parts are there, in their order.
+fn has(said: &str, parts: &[String]) -> bool {
+    let mut rest = said;
+    parts.iter().all(|part| {
+        let Some(at) = rest.find(part.as_str()) else {
+            return false;
+        };
+        // The space after a word is also the one before the next.
+        let end = at + part.trim_end().len();
+        rest = &rest[end..];
+        true
+    })
 }
 
 /// The part of a description that stays from one time to the next: without
@@ -144,6 +232,57 @@ mod tests {
         ] {
             assert_eq!(steady(description), steady_part, "{description}");
         }
+    }
+
+    #[test]
+    fn a_star_stands_for_anything() {
+        let has = |wanted: &str, said: &str| has(&spaced(said), &parts(wanted));
+        for (wanted, said) in [
+            ("TRF P PoupeUp", "TRF P PoupeUp 0042"),
+            ("TRF P PoupeUp*", "trf p POUPEUP"),
+            ("TRF P PoupeUp*", "TRF P PoupeUpFerias"),
+            ("TRF * PoupeUp", "TRF DE PoupeUp"),
+            ("TRF * PoupeUp", "TRF PoupeUp"),
+            ("*UpFer*", "TRF P PoupeUpFérias 12"),
+        ] {
+            assert!(has(wanted, said), "{wanted} in {said}");
+        }
+        for (wanted, said) in [
+            ("TRF P PoupeUp", "TRF P PoupeUpFerias"),
+            ("TRF P PoupeUp*", "TRF DE PoupeUp"),
+            ("PoupeUp * TRF", "TRF DE PoupeUp"),
+            ("RF*", "TRF DE PoupeUp"),
+            ("TRF * TRF", "TRF DE PoupeUp"),
+        ] {
+            assert!(!has(wanted, said), "{wanted} in {said}");
+        }
+        // However it is written, it is the same rule; with a star, another one.
+        let rule = |text| Payee::new(None, Some(text)).unwrap();
+        assert!(rule("trf  p poupeup").is_same(&rule("TRF P PoupeUp")));
+        assert!(!rule("TRF P PoupeUp*").is_same(&rule("TRF P PoupeUp")));
+        for too_wide in ["*", "a*b*c", "* - *"] {
+            assert!(Payee::new(None, Some(too_wide)).is_err(), "{too_wide}");
+        }
+    }
+
+    #[test]
+    fn a_star_of_the_bank_is_no_wildcard() {
+        assert_eq!(
+            Payee::known_by(None, "PAYPAL *SHOP 0042"),
+            Some(Payee::Description("PAYPAL SHOP".to_owned()))
+        );
+    }
+
+    #[test]
+    fn money_goes_out_or_in() {
+        for way in Way::ALL {
+            assert_eq!(Way::parse(way.as_str()), Some(way));
+            assert_ne!(way.other(), way);
+        }
+        assert_eq!(
+            [-1, 0, 1].map(Way::of),
+            [Some(Way::Out), None, Some(Way::In)]
+        );
     }
 
     #[test]

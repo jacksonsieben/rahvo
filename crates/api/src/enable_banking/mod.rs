@@ -107,6 +107,8 @@ pub enum ErrorKind {
     /// 401 or 403 without one of the session's codes. For the application
     /// itself, its id or key is wrong; for an account, the access is gone.
     Unauthorized,
+    /// The bank doesn't give the days asked for: fewer may do.
+    WrongPeriod,
     /// The call was wrong: trying it again won't help.
     Refused,
     /// The answer is not what the API documents.
@@ -152,6 +154,7 @@ fn kind(status: StatusCode, code: Option<&str>) -> ErrorKind {
             | "SESSION_DOES_NOT_EXIST"
             | "WRONG_SESSION_STATUS",
         ) => return ErrorKind::SessionEnded,
+        Some("WRONG_TRANSACTIONS_PERIOD") => return ErrorKind::WrongPeriod,
         Some("ASPSP_ERROR" | "ASPSP_TIMEOUT") => return ErrorKind::Unavailable,
         _ => {}
     }
@@ -455,6 +458,7 @@ mod tests {
             (408, None, Unavailable),
             (500, None, Unavailable),
             (503, Some("ASPSP_TIMEOUT"), Unavailable),
+            (422, Some("WRONG_TRANSACTIONS_PERIOD"), WrongPeriod),
             (422, Some("WRONG_REQUEST_PARAMETERS"), Refused),
             (404, None, Refused),
         ] {

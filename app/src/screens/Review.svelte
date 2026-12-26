@@ -25,7 +25,7 @@
 
   let { api, desk, onRetry }: { api: Api; desk: Desk; onRetry: () => void } = $props();
 
-  const MODES: Mode[] = ['edit-rule', 'category-group'];
+  const MODES: Mode[] = ['new-rule', 'edit-rule', 'category-group'];
 
   const questions = $derived(desk.questions ?? []);
   const error = $derived(desk.reviewError ?? desk.error);
@@ -218,36 +218,45 @@
         </section>
       {/if}
 
-      {#if desk.rules.length > 0}
+      {#if desk.accounts.length > 1}
         <section>
-          <div class="section-title"><h2>{t('rules.title')}</h2></div>
-          <p class="small muted rv-note">{t('rules.order')}</p>
-          <div class="card card--flush">
-            <ul class="list">
-              {#each desk.rules as rule (rule.id)}
-                <li>
-                  <button
-                    type="button"
-                    class="lrow en-row rv-row"
-                    data-row={rule.id}
-                    aria-current={desk.id === rule.id ? 'true' : undefined}
-                    onclick={() => desk.show('edit-rule', rule.id)}
-                  >
-                    <span class="lrow__body">
-                      <span class="lrow__title d-block">
-                        {capital(ruleText(rule, desk.accounts))}
-                      </span>
-                      {#if rule.to_account_id}
-                        <span class="lrow__meta d-block">
-                          {tn('rules.matched', rule.transfers)}
-                        </span>
-                      {/if}
-                    </span>
-                  </button>
-                </li>
-              {/each}
-            </ul>
+          <div class="section-title">
+            <h2>{t('rules.title')}</h2>
+            <button class="mo-act" type="button" onclick={() => desk.show('new-rule')}>
+              {t('rules.new')}
+            </button>
           </div>
+          <p class="small muted rv-note">
+            {t(desk.rules.length > 0 ? 'rules.order' : 'rules.none')}
+          </p>
+          {#if desk.rules.length > 0}
+            <div class="card card--flush">
+              <ul class="list">
+                {#each desk.rules as rule (rule.id)}
+                  <li>
+                    <button
+                      type="button"
+                      class="lrow en-row rv-row"
+                      data-row={rule.id}
+                      aria-current={desk.id === rule.id ? 'true' : undefined}
+                      onclick={() => desk.show('edit-rule', rule.id)}
+                    >
+                      <span class="lrow__body">
+                        <span class="lrow__title d-block">
+                          {capital(ruleText(rule, desk.accounts))}
+                        </span>
+                        {#if rule.to_account_id}
+                          <span class="lrow__meta d-block">
+                            {tn('rules.matched', rule.transfers)}
+                          </span>
+                        {/if}
+                      </span>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
         </section>
       {/if}
 

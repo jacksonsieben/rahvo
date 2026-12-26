@@ -1237,3 +1237,29 @@ button.nav__user:hover {
   cursor: pointer;
   letter-spacing: 0.08em;
 }
+
+/* ------------------------------------------------- privacy and terms */
+
+.legal__box {
+  max-width: 640px;
+}
+.legal h2 {
+  font-size: var(--t-lg, 1.125rem);
+  margin-top: var(--s-5);
+  margin-bottom: var(--s-2);
+}
+.legal p,
+.legal li {
+  color: var(--ink-2);
+  line-height: 1.6;
+}
+.legal ul {
+  padding-left: var(--s-5);
+}
+.legal li + li {
+  margin-top: var(--s-2);
+}
+.legal__updated {
+  margin-top: var(--s-5);
+  font-size: var(--t-sm);
+}

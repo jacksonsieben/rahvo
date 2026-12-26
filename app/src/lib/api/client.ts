@@ -98,6 +98,7 @@ import type { Month } from './generated/Month';
 import type { MonthGap } from './generated/MonthGap';
 import type { MonthItem } from './generated/MonthItem';
 import type { MonthTransaction } from './generated/MonthTransaction';
+import type { MoneySide } from './generated/MoneySide';
 import type { MonthView } from './generated/MonthView';
 import type { OpenBankingStatus } from './generated/OpenBankingStatus';
 import type { PeriodStartRequest } from './generated/PeriodStartRequest';
@@ -187,6 +188,7 @@ export type {
   MonthGap,
   MonthItem,
   MonthTransaction,
+  MoneySide,
   MonthView,
 };
 export type {
@@ -811,6 +813,14 @@ export class Api {
   /** In the order they apply. */
   rules(): Promise<Rule[]> {
     return this.json('GET', '/api/rules');
+  }
+
+  /**
+   * What a rule would know the next transaction like this one by, still without
+   * the account on the other side; null when nothing does.
+   */
+  transferRule(transactionId: string): Promise<NewRule | null> {
+    return this.json('GET', `/api/transactions/${transactionId}/rule`);
   }
 
   addRule(body: NewRule): Promise<Rule> {

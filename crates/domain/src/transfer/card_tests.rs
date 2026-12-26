@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use super::{
     Account, Card, Pool, Question, Reason, Rejection, Review, Total, Tx, Why,
     examples::{BPI, account, id, pair, to, tx},
-    rule::{Action, Payee, Rule},
+    rule::{Action, Payee, Rule, Way},
 };
 
 const GOLD: u128 = 20;
@@ -176,8 +176,9 @@ fn a_card_that_shows_no_payments_is_asked_about_once() {
     pool.rules = vec![Rule {
         id: id(1),
         account: id(BPI),
+        way: Way::Out,
         payee: Payee::new(None, Some("PAG CARTAO GOLD")).unwrap(),
-        action: Action::TransferTo(id(GOLD)),
+        action: Action::TransferWith(id(GOLD)),
     }];
     let found = pool.matched();
     assert!(found.questions.is_empty());

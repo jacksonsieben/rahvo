@@ -39,6 +39,7 @@ use rahvo_domain::{
     transfer::{
         Account, Card, Conversion, MATCHER_VERSION, Pool, Rejection, Review, Sides, Tx, Why,
         rates::{Rate, Rates},
+        rule::Way,
         takes_part,
     },
 };
@@ -48,7 +49,7 @@ use uuid::Uuid;
 
 use crate::{
     ApiError, AppState, auth::CurrentUser, cards, categorise, json::PathParam,
-    month::load::unexpected, rules,
+    month::load::unexpected, record::no_transaction, review::answered_already, rules,
 };
 
 /// How often the server looks for users whose transfers are out of date.
@@ -150,30 +151,138 @@ pub(crate) async fn undo_in(
     .await?;
     let (transfer_id, source) =
         found.ok_or_else(|| ApiError::not_found("This transaction is in no transfer"))?;
-    let rejection_id = if source == "user" {
-        // Only the wrong side may have been picked: nothing is rejected.
-        sqlx::query("DELETE FROM transfers WHERE user_id = $1 AND id = $2")
+    if source != "user" {
+        let rejection_id = Some(reject(db, user_id, transfer_id).await?);
+        recompute(db, user_id).await?;
+        return Ok(api::TransferUndone { rejection_id });
+    }
+    // Only the wrong side may have been picked: nothing is rejected.
+    let said: bool = sqlx::query_scalar(
+        "DELETE FROM transfers WHERE user_id = $1 AND id = $2
+         RETURNING said_account_id IS NOT NULL",
+    )
+    .bind(user_id)
+    .bind(transfer_id)
+    .fetch_one(&mut *db)
+    .await?;
+    recompute(db, user_id).await?;
+    // The rule kept with "between my accounts" would say it again at once.
+    let ruled: Option<Uuid> = sqlx::query_scalar(
+        "SELECT transfer_id FROM transfer_sides
+         WHERE user_id = $1 AND transaction_id = $2 AND source = 'rule' AND $3",
+    )
+    .bind(user_id)
+    .bind(id)
+    .bind(said)
+    .fetch_optional(&mut *db)
+    .await?;
+    let rejection_id = match ruled {
+        Some(transfer_id) => {
+            let rejection_id = reject(db, user_id, transfer_id).await?;
+            recompute(db, user_id).await?;
+            Some(rejection_id)
+        }
+        None => None,
+    };
+    Ok(api::TransferUndone { rejection_id })
+}
+
+/// Keeps a "no" to a transfer the matcher found.
+async fn reject(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    transfer_id: Uuid,
+) -> Result<Uuid, sqlx::Error> {
+    // It may be there: what was said since doesn't take it back.
+    sqlx::query_scalar(
+        "INSERT INTO transfer_rejections
+             (user_id, debit_tx_id, credit_tx_id, counter_account_id)
+         SELECT user_id, debit_tx_id, credit_tx_id, counter_account_id
+         FROM transfers WHERE user_id = $1 AND id = $2
+         ON CONFLICT (debit_tx_id, credit_tx_id, counter_account_id)
+             DO UPDATE SET user_id = excluded.user_id
+         RETURNING id",
+    )
+    .bind(user_id)
+    .bind(transfer_id)
+    .fetch_one(db)
+    .await
+}
+
+/// "Between my accounts": keeps that a transaction is money to or from another
+/// account of the user's, whatever Rahvo thought. Its other side is found by the
+/// recompute that has to follow.
+pub(crate) async fn say(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+    with: Uuid,
+) -> Result<Uuid, ApiError> {
+    let (account, amount_minor): (Uuid, i64) = sqlx::query_as(
+        "SELECT account_id, amount_minor FROM transactions
+         WHERE id = $1 AND user_id = $2 AND voided_at IS NULL",
+    )
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or_else(no_transaction)?;
+    if account == with {
+        return Err(ApiError::bad_request(
+            "A transfer goes from one account to another",
+        ));
+    }
+    let way = Way::of(amount_minor)
+        .ok_or_else(|| ApiError::bad_request("Nothing moved in this transaction"))?;
+    let own: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1 AND user_id = $2)")
+            .bind(with)
             .bind(user_id)
-            .bind(transfer_id)
+            .fetch_one(&mut *db)
+            .await?;
+    if !own {
+        return Err(ApiError::not_found("No such account"));
+    }
+    let said: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM transfer_sides
+                        WHERE user_id = $1 AND transaction_id = $2 AND source = 'user')",
+    )
+    .bind(user_id)
+    .bind(id)
+    .fetch_one(&mut *db)
+    .await?;
+    if said {
+        return Err(answered_already());
+    }
+    // What it was called before, and what it paid, is no longer so.
+    for delete in [
+        "DELETE FROM transaction_flows WHERE user_id = $1 AND transaction_id = $2",
+        "DELETE FROM transaction_plan_items l WHERE l.user_id = $1 AND l.transaction_id = $2
+           AND NOT EXISTS (SELECT 1 FROM plan_items i
+                           WHERE i.user_id = $1 AND i.id = l.plan_item_id
+                             AND i.type = 'saving')",
+    ] {
+        sqlx::query(delete)
+            .bind(user_id)
+            .bind(id)
             .execute(&mut *db)
             .await?;
-        None
-    } else {
-        let id: Uuid = sqlx::query_scalar(
-            "INSERT INTO transfer_rejections
-                 (user_id, debit_tx_id, credit_tx_id, counter_account_id)
-             SELECT user_id, debit_tx_id, credit_tx_id, counter_account_id
-             FROM transfers WHERE user_id = $1 AND id = $2
-             RETURNING id",
-        )
-        .bind(user_id)
-        .bind(transfer_id)
-        .fetch_one(&mut *db)
-        .await?;
-        Some(id)
+    }
+    let (debit, credit) = match way {
+        Way::Out => (Some(id), None),
+        Way::In => (None, Some(id)),
     };
-    recompute(db, user_id).await?;
-    Ok(api::TransferUndone { rejection_id })
+    Ok(sqlx::query_scalar(
+        "INSERT INTO transfers (user_id, debit_tx_id, credit_tx_id, counter_account_id,
+                                said_account_id, source)
+         VALUES ($1, $2, $3, $4, $4, 'user') RETURNING id",
+    )
+    .bind(user_id)
+    .bind(debit)
+    .bind(credit)
+    .bind(with)
+    .fetch_one(db)
+    .await?)
 }
 
 #[derive(sqlx::FromRow)]
@@ -318,12 +427,14 @@ pub(crate) async fn lock(db: &mut PgConnection, user_id: Uuid) -> Result<(), sql
 pub(crate) async fn recompute(db: &mut PgConnection, user_id: Uuid) -> Result<(), ApiError> {
     lock(db, user_id).await?;
     let today = Utc::now().date_naive();
-    let found = load(db, user_id, today).await?.matched().transfers;
+    let matched = load(db, user_id, today).await?.matched();
+    let found = matched.transfers;
 
     sqlx::query("DELETE FROM transfers WHERE user_id = $1 AND source IN ('rule', 'suggestion')")
         .bind(user_id)
         .execute(&mut *db)
         .await?;
+    keep_said(db, user_id, &matched.said).await?;
     let (mut debits, mut credits, mut accounts) = (Vec::new(), Vec::new(), Vec::new());
     for transfer in &found {
         let (debit, credit, account) = match transfer.sides {
@@ -378,6 +489,45 @@ pub(crate) async fn recompute(db: &mut PgConnection, user_id: Uuid) -> Result<()
     categorise::recompute(db, user_id).await
 }
 
+/// Writes the other sides found of what the user said is between two accounts.
+/// Only that changes in their rows: which transaction there is it may change with
+/// what the bank brings, and what they said doesn't.
+async fn keep_said(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    found: &[(Uuid, Uuid)],
+) -> Result<(), sqlx::Error> {
+    // All of them alone first: one may now have what was another's.
+    for forget in [
+        "UPDATE transfers x SET debit_tx_id = NULL, counter_account_id = x.said_account_id
+         FROM transactions t
+         WHERE x.user_id = $1 AND t.user_id = $1 AND t.id = x.debit_tx_id
+           AND t.account_id = x.said_account_id AND x.credit_tx_id IS NOT NULL",
+        "UPDATE transfers x SET credit_tx_id = NULL, counter_account_id = x.said_account_id
+         FROM transactions t
+         WHERE x.user_id = $1 AND t.user_id = $1 AND t.id = x.credit_tx_id
+           AND t.account_id = x.said_account_id AND x.debit_tx_id IS NOT NULL",
+    ] {
+        sqlx::query(forget).bind(user_id).execute(&mut *db).await?;
+    }
+    let (said, others): (Vec<Uuid>, Vec<Uuid>) = found.iter().copied().unzip();
+    sqlx::query(
+        "UPDATE transfers x
+         SET debit_tx_id = COALESCE(x.debit_tx_id, f.other),
+             credit_tx_id = COALESCE(x.credit_tx_id, f.other),
+             counter_account_id = NULL
+         FROM unnest($2::uuid[], $3::uuid[]) AS f(said, other)
+         WHERE x.user_id = $1 AND x.said_account_id IS NOT NULL
+           AND f.said IN (x.debit_tx_id, x.credit_tx_id)",
+    )
+    .bind(user_id)
+    .bind(said)
+    .bind(others)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// [`recompute`], in a database transaction of its own.
 pub(crate) async fn recompute_user(pool: &PgPool, user_id: Uuid) -> Result<(), ApiError> {
     let mut db = pool.begin().await?;
@@ -430,7 +580,8 @@ pub fn schedule(pool: PgPool) {
 }
 
 /// A transaction written by hand was written again: what the user said about its
-/// transfers is about the new one, unless the money now goes the other way.
+/// transfers is about the new one, unless the money now goes the other way, or it
+/// went to the account they said is on the other side, or left it.
 pub(crate) async fn carry_over(
     db: &mut PgConnection,
     user_id: Uuid,
@@ -440,10 +591,14 @@ pub(crate) async fn carry_over(
     for update in [
         "UPDATE transfers x SET debit_tx_id = n.id FROM transactions o, transactions n
          WHERE x.user_id = $1 AND x.debit_tx_id = $2 AND x.source = 'user'
+           AND (x.said_account_id IS NULL
+                OR (o.account_id = x.said_account_id) = (n.account_id = x.said_account_id))
            AND o.user_id = $1 AND o.id = $2 AND n.user_id = $1 AND n.id = $3
            AND sign(o.amount_minor) = sign(n.amount_minor)",
         "UPDATE transfers x SET credit_tx_id = n.id FROM transactions o, transactions n
          WHERE x.user_id = $1 AND x.credit_tx_id = $2 AND x.source = 'user'
+           AND (x.said_account_id IS NULL
+                OR (o.account_id = x.said_account_id) = (n.account_id = x.said_account_id))
            AND o.user_id = $1 AND o.id = $2 AND n.user_id = $1 AND n.id = $3
            AND sign(o.amount_minor) = sign(n.amount_minor)",
         "UPDATE transfer_rejections x SET debit_tx_id = n.id FROM transactions o, transactions n
@@ -550,9 +705,11 @@ pub(crate) async fn load(
              ON l.transaction_id = t.id AND l.user_id = t.user_id AND l.source <> 'suggestion'
          LEFT JOIN plan_items i ON i.id = l.plan_item_id AND i.user_id = l.user_id
          WHERE t.user_id = $1 AND t.voided_at IS NULL
+           -- Only the other side of what they said is still looked for.
            AND NOT EXISTS (SELECT 1 FROM transfer_sides s
+                           JOIN transfers x ON x.id = s.transfer_id AND x.user_id = s.user_id
                            WHERE s.user_id = $1 AND s.transaction_id = t.id
-                             AND s.source = 'user')
+                             AND s.source = 'user' AND x.said_account_id IS NULL)
          ORDER BY t.id",
     )
     .bind(user_id)
@@ -583,6 +740,16 @@ pub(crate) async fn load(
         }
     }
 
+    let said: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT t.id, x.said_account_id
+         FROM transfers x
+         JOIN transactions t ON t.user_id = x.user_id
+             AND t.id IN (x.debit_tx_id, x.credit_tx_id) AND t.account_id <> x.said_account_id
+         WHERE x.user_id = $1 AND x.said_account_id IS NOT NULL",
+    )
+    .bind(user_id)
+    .fetch_all(&mut *db)
+    .await?;
     let waits: Vec<(Uuid, NaiveDate)> =
         sqlx::query_as("SELECT debit_tx_id, until_on FROM transfer_waits WHERE user_id = $1")
             .bind(user_id)
@@ -600,6 +767,7 @@ pub(crate) async fn load(
         own_names: vec![name],
         rejections: rejections(db, user_id).await?,
         rules: rules::load(db, user_id).await?,
+        said: said.into_iter().collect(),
         waits: waits.into_iter().collect(),
         declined_ibans,
         rates,

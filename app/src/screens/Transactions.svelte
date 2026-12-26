@@ -35,6 +35,7 @@
     'delete-tx',
     'ignore-tx',
     'refund-tx',
+    'between-tx',
     'undo-transfer',
     'split-tx',
     'plan',
