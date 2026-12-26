@@ -22,6 +22,7 @@
     guard,
     pathOf,
     PRIVATE,
+    PUBLIC,
     query,
     type Place,
   } from './lib/router.svelte';
@@ -40,6 +41,7 @@
   import AddButton from './screens/entry/AddButton.svelte';
   import Toast from './screens/entry/Toast.svelte';
   import Dividends from './screens/Dividends.svelte';
+  import Legal from './screens/Legal.svelte';
   import Investment from './screens/Investment.svelte';
   import Month from './screens/Month.svelte';
   import Plan from './screens/Plan.svelte';
@@ -131,6 +133,7 @@
   /** Where someone in this state may be; any other path is sent here. */
   function allowed(place: Place): Place {
     if (place === 'server' && native) return 'server';
+    if (PUBLIC.includes(place)) return place;
     if (me) return PRIVATE.includes(place) ? place : 'month';
     if (status.needed) return 'setup';
     if (place === 'sign-up' && status.sign_up_open) return 'sign-up';
@@ -371,6 +374,8 @@
     setup: 'setup.title',
     'sign-up': 'sign_up.title',
     server: 'server.title_short',
+    privacy: 'legal.privacy',
+    terms: 'legal.terms',
   };
 </script>
 
@@ -424,6 +429,8 @@
 
 {#if phase === 'server' || place === 'server'}
   <Server initial={server ?? apiBaseUrl} {fetchFn} onChosen={chosen} />
+{:else if current() === 'privacy' || current() === 'terms'}
+  <Legal page={current() === 'privacy' ? 'privacy' : 'terms'} />
 {:else if phase === 'loading'}
   <div class="boot" aria-busy="true">
     <Logo big />

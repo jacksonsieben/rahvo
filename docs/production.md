@@ -138,7 +138,7 @@ Coolify copies that volume to R2.
 - ☐ **The key pair**, on your own computer (not the server):
 
   ```sh
-  (umask 077; docker run --rm ghcr.io/jacksonsieben/rahvo:latest backup-keygen > rahvo-backup.key)
+  (umask 077; docker run --rm ghcr.io/jacksonsieben/rahvo:main backup-keygen > rahvo-backup.key)
   grep -o 'rahvo-backup-public-1:.*' rahvo-backup.key
   ```
 
@@ -150,8 +150,8 @@ Coolify copies that volume to R2.
   `https://<account id>.r2.cloudflarestorage.com`, region `auto`, the bucket,
   the token's access key and secret.
 - ☐ In Coolify, `rahvo-production` › *Scheduled Tasks*: enable the task
-  `backup` (`rahvo-backup`, daily at 03:17 UTC) once the image has `rahvo-backup` (the first
-  release), and run it once. Its output names the file it wrote.
+  `backup` (`rahvo-backup`, daily at 03:17 UTC) and run it once (the
+  `main` image has `rahvo-backup`; `latest` won't until the first release). Its output names the file it wrote.
 - ☐ In `rahvo-production` › *Storages*, the volume `rahvo-backups`: turn on its
   backup to the R2 storage, daily, after the task (for example at 03:47 UTC).
 - ☐ Once, a **restore drill** on your computer: download a backup from R2,
@@ -159,7 +159,7 @@ Coolify copies that volume to R2.
 
   ```sh
   docker run --rm -i --user "$(id -u)" -v ./rahvo-backup.key:/backup.key:ro \
-    ghcr.io/jacksonsieben/rahvo:latest backup-decrypt /backup.key \
+    ghcr.io/jacksonsieben/rahvo:main backup-decrypt /backup.key \
     < rahvo-<date>.backup > rahvo.dump
   docker run --rm -i postgres:18-alpine pg_restore --list < rahvo.dump | grep 'TABLE public users'
   rm rahvo.dump
@@ -218,7 +218,8 @@ Then the first release:
    Release PR `Release 0.1.0`.
 2. ☐ Merge it. The tag `v0.1.0` starts *Release*: build, smoke test, push
    `0.1.0`, `0.1` and `latest`, the deploy webhook, the GitHub Release.
-3. ☐ In Coolify, set `rahvo-production`'s image tag from `main` to `latest`, and
+3. ☐ In Coolify, set `rahvo-production`'s image tag from `main` to `latest` (and use
+   `:latest` in the backup commands above from then on), and
    *Redeploy*. From then on each release deploys itself.
 4. Check: `curl -sS https://<domínio>/health` answers with the version it runs.
 
