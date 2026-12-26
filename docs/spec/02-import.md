@@ -175,6 +175,14 @@ transactions: rules, transfer matching ([03](03-transfers.md)) and periods
 - Many banks return long history only within minutes of the SCA. The first
   sync therefore runs right after the session is created, before the user
   finishes choosing account settings.
+- Many banks also give long history only while the user is present. The sync
+  right after a sign-in sends the user's IP and browser as PSU headers, like
+  "Sync now", if the server knows the IP.
+- Enable Banking does not publish how far back each bank goes. The first sync
+  uses its `longest` strategy, which finds the bank's limit by itself.
+- If a bank still refuses the period (`WRONG_TRANSACTIONS_PERIOD`), Rahvo asks
+  again for less: 365, then 89, then 30 days. The run records the days that
+  were given.
 
 ### First sync
 
@@ -421,6 +429,7 @@ only the operator's setup differs.
 |---|---|
 | Network error, timeout, 5xx | Retry the call up to 3 times with backoff (2 s, 10 s, 60 s), then fail this account for this run |
 | 429 or the bank's rate-limit error | Stop calling that account until the next scheduled slot; no retry inside the run |
+| The bank does not give the period asked for (`WRONG_TRANSACTIONS_PERIOD`) | Ask again for fewer days (see [Window](#window)); if none will do, fail this account for this run as `wrong_period`, which the app does not blame on the bank |
 | Session expired, revoked or invalid (401/403 and Enable Banking's session errors) | Status `expired` if past `consent_expires_at`, else `revoked`. Stop syncing; prompt renewal |
 | Bank under maintenance / unavailable | Like a network error, but do not count towards `error` status |
 | A transaction that cannot be parsed | Store nothing for it, keep its raw JSON in the run's log, import the rest |

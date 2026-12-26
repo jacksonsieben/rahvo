@@ -26,7 +26,7 @@ use aws_lc_rs::{
 use axum::{
     Json, Router,
     extract::{Path, Query},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
@@ -287,6 +287,7 @@ struct Window {
     date_from: Option<chrono::NaiveDate>,
     date_to: Option<chrono::NaiveDate>,
     continuation_key: Option<String>,
+    strategy: Option<String>,
 }
 
 /// One transaction as a bank sends it.
@@ -449,13 +450,28 @@ fn as_sent(uid: &str, tx: &Tx) -> Value {
 }
 
 /// The account's transactions in the days asked for, newest first, in pages of
-/// ten: the second page needs the first one's `continuation_key`.
-async fn transactions(Path(uid): Path<String>, Query(window): Query<Window>) -> Json<Value> {
+/// ten: the second page needs the first one's `continuation_key`. Like many
+/// banks, more than 90 days only while the person is there, unless the longest
+/// period is asked for.
+async fn transactions(
+    Path(uid): Path<String>,
+    Query(window): Query<Window>,
+    headers: HeaderMap,
+) -> Response {
     let today = chrono::Utc::now().date_naive();
     let from = window
         .date_from
         .unwrap_or(today - chrono::Duration::days(90));
     let to = window.date_to.unwrap_or(today);
+    if from < today - chrono::Duration::days(90)
+        && window.strategy.as_deref() != Some("longest")
+        && !headers.contains_key("psu-ip-address")
+    {
+        return refuse(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "WRONG_TRANSACTIONS_PERIOD",
+        );
+    }
     let mut all: Vec<Value> = movements(&uid)
         .iter()
         .rev()
@@ -477,6 +493,7 @@ async fn transactions(Path(uid): Path<String>, Query(window): Query<Window>) -> 
         "transactions": page,
         "continuation_key": more.then_some("page-2"),
     }))
+    .into_response()
 }
 
 fn refuse(status: StatusCode, code: &str) -> Response {

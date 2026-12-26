@@ -239,7 +239,9 @@ pub struct Balance {
 pub struct TransactionQuery {
     pub date_from: Option<NaiveDate>,
     pub date_to: Option<NaiveDate>,
-    /// As far back as the bank goes (`strategy=longest`), for the first sync.
+    /// As far back as the bank goes (`strategy=longest`), for the first sync:
+    /// `date_from` is then only the earliest day wanted, `date_to` is ignored,
+    /// and the bank's own limit is no error.
     pub longest: bool,
 }
 

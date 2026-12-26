@@ -154,7 +154,7 @@ async fn sync_now(
 
 /// The person at the screen: the first address a proxy forwarded, and their
 /// browser.
-fn psu(headers: &HeaderMap) -> Psu {
+pub(crate) fn psu(headers: &HeaderMap) -> Psu {
     let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
     let ip_address = text("x-forwarded-for")
         .and_then(|list| list.split(',').next())
@@ -264,17 +264,21 @@ async fn list_runs(
 
 /// The sync right after the person signed in at the bank, in the background: a
 /// new connection's first, or the catch-up of a renewed one. Many banks give
-/// long history only within minutes of the sign-in.
+/// long history only within minutes of the sign-in, and only while the person
+/// is there: `psu` is them. Without their address the call says nobody is, as
+/// banks that want it refuse a call with only the rest.
 pub(crate) fn signed_in(
     pool: PgPool,
     open: Arc<OpenBanking>,
     user_id: Uuid,
     connection_id: Uuid,
     trigger: Trigger,
+    psu: Psu,
 ) {
+    let psu = Some(psu).filter(|psu| psu.ip_address.is_some());
     let task = open.clone();
     open.spawn(async move {
-        if let Err(error) = run(&pool, &task, user_id, connection_id, trigger, None).await {
+        if let Err(error) = run(&pool, &task, user_id, connection_id, trigger, psu).await {
             tracing::warn!("the sync after signing in failed: {}", error.code());
         }
     });
@@ -374,6 +378,7 @@ impl Problem {
             Failure::Unavailable => "bank_unavailable",
             Failure::RateLimited => "rate_limited",
             Failure::SessionEnded => "session_ended",
+            Failure::Period => "wrong_period",
             Failure::Other => "bank_refused",
         };
         Self { failure, code }
@@ -386,6 +391,7 @@ fn failure(error: &enable_banking::Error) -> Failure {
         ErrorKind::Unavailable => Failure::Network,
         ErrorKind::RateLimited => Failure::RateLimited,
         ErrorKind::SessionEnded | ErrorKind::Unauthorized => Failure::SessionEnded,
+        ErrorKind::WrongPeriod => Failure::Period,
         ErrorKind::Refused | ErrorKind::Unexpected => Failure::Other,
     }
 }
@@ -681,7 +687,7 @@ impl Context<'_> {
     ) -> Result<Option<Problem>, ApiError> {
         let started = Utc::now();
         let today = started.date_naive();
-        let windows: Vec<Window> = targets
+        let mut windows: Vec<Window> = targets
             .iter()
             .map(|t| sync::window(t.history_start, t.last_booked, today))
             .collect();
@@ -706,7 +712,7 @@ impl Context<'_> {
         }
 
         let fetched = self.fetch(uid, &window).await;
-        let (balances, transactions) = match fetched {
+        let (balances, transactions, given) = match fetched {
             Ok(fetched) => fetched,
             Err(failed) => {
                 let problem = Problem::of(failed);
@@ -737,6 +743,10 @@ impl Context<'_> {
             }
         };
 
+        // The bank may have given fewer days than wanted.
+        for window in &mut windows {
+            window.from = window.from.max(given.from);
+        }
         let mut stray: Vec<Value> = Vec::new();
         let mut read: Vec<Read> = Vec::new();
         for fetched in transactions {
@@ -788,16 +798,48 @@ impl Context<'_> {
         Ok(None)
     }
 
+    /// The balances, the transactions, and the days they are of: fewer than
+    /// `window` if the bank refuses that many.
     async fn fetch(
         &self,
         uid: &AccountUid,
         window: &Window,
-    ) -> Result<(Vec<Balance>, Vec<FetchedTransaction>), Failure> {
+    ) -> Result<(Vec<Balance>, Vec<FetchedTransaction>, Window), Failure> {
         let balances = self.call(|| self.api.balances(uid)).await?;
+        let mut asked = *window;
+        // Enable Banking doesn't say how far back a bank goes, but finds it.
+        let mut longest = window.first;
+        loop {
+            match self.transactions(uid, &asked, longest).await {
+                Ok(transactions) => return Ok((balances, transactions, asked)),
+                Err(Failure::Period) => {
+                    let Some(fewer) = sync::narrower(&asked) else {
+                        return Err(Failure::Period);
+                    };
+                    tracing::info!(
+                        "the bank refused the days since {}: asking since {}",
+                        asked.from,
+                        fewer.from
+                    );
+                    asked = fewer;
+                    longest = false;
+                }
+                Err(failed) => return Err(failed),
+            }
+        }
+    }
+
+    /// Every page of the transactions of `window`.
+    async fn transactions(
+        &self,
+        uid: &AccountUid,
+        window: &Window,
+        longest: bool,
+    ) -> Result<Vec<FetchedTransaction>, Failure> {
         let query = TransactionQuery {
             date_from: Some(window.from),
             date_to: Some(window.to),
-            longest: false,
+            longest,
         };
         let mut transactions = Vec::new();
         let mut key: Option<String> = None;
@@ -812,7 +854,7 @@ impl Context<'_> {
                 _ => break,
             }
         }
-        Ok((balances, transactions))
+        Ok(transactions)
     }
 
     /// Writes what came for one account: booked transactions insert only, the
