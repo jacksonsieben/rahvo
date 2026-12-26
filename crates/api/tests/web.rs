@@ -161,3 +161,24 @@ async fn no_path_leaves_the_folder() {
     let (status, _) = send(web.app(), Method::GET, "/../../etc/passwd").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn the_icons_are_served_with_their_types() {
+    let web = WebDir::new("icons");
+    let files = [
+        ("favicon.ico", "image/x-icon"),
+        ("favicon.svg", "image/svg+xml"),
+        ("apple-touch-icon.png", "image/png"),
+        ("icon-192.png", "image/png"),
+        ("manifest.webmanifest", "application/manifest+json"),
+    ];
+    for (name, _) in files {
+        std::fs::write(web.0.join(name), name).unwrap();
+    }
+    for (name, content_type) in files {
+        let answer = get(web.app(), &format!("/{name}"), BROWSER).await;
+        assert_eq!(answer.status, StatusCode::OK, "{name}");
+        assert_eq!(answer.content_type, content_type, "{name}");
+        assert_eq!(answer.body, name);
+    }
+}
