@@ -16,12 +16,12 @@ use aws_lc_rs::{
 use axum::{
     Json, Router,
     extract::{Path, Query},
-    http::{Method, StatusCode},
+    http::{HeaderMap, Method, StatusCode},
     routing::{delete, get, post},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::{Datelike, Days, NaiveDate, Utc};
-use common::{assert_error, call};
+use common::{assert_error, call, call_with};
 use rahvo_api::{
     AppState, app,
     enable_banking::{Application, EnableBanking},
@@ -56,10 +56,22 @@ struct Bank {
     balances: HashMap<String, Value>,
     /// An error that route answers instead: its status and Enable Banking's code.
     refuse: Option<(StatusCode, &'static str)>,
+    /// Whether the bank gives the days a call for transactions asks for;
+    /// `None` when it gives any. If not, `WRONG_TRANSACTIONS_PERIOD`.
+    gives: Option<fn(&Asked) -> bool>,
     /// `DELETE /sessions/{id}` fails.
     keeps_sessions: bool,
     /// The server's, to wait for the syncs it starts in the background.
     open: Option<Arc<OpenBanking>>,
+}
+
+/// What a call for transactions says of its period.
+struct Asked {
+    from: String,
+    /// `strategy=longest`.
+    longest: bool,
+    /// The address of the person at the screen, if one is.
+    person: Option<String>,
 }
 
 type Shared = Arc<Mutex<Bank>>;
@@ -241,13 +253,25 @@ async fn pretend_bank() -> (String, Shared) {
             get({
                 let shared = shared.clone();
                 // Three a page.
-                move |Path(uid): Path<String>, Query(query): Query<HashMap<String, String>>| async move {
+                move |Path(uid): Path<String>, Query(query): Query<HashMap<String, String>>, headers: HeaderMap| async move {
                     let page = query.get("continuation_key").map_or(0, |key| key.parse().unwrap());
                     let from = query.get("date_from").cloned().unwrap_or_default();
                     seen(&shared, format!("GET transactions {uid} from {from} page {page}"));
                     let bank = shared.lock().unwrap();
                     if let Some((status, code)) = bank.refuse {
                         return (status, Json(json!({ "code": status.as_u16(), "message": "No", "error": code })));
+                    }
+                    let asked = Asked {
+                        from,
+                        longest: query.get("strategy").is_some_and(|s| s == "longest"),
+                        person: headers.get("psu-ip-address").map(|ip| ip.to_str().unwrap().to_owned()),
+                    };
+                    if bank.gives.is_some_and(|gives| !gives(&asked)) {
+                        return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({
+                            "code": 422,
+                            "message": "Wrong transactions period requested",
+                            "error": "WRONG_TRANSACTIONS_PERIOD",
+                        })));
                     }
                     let all = bank.transactions.get(&uid).cloned().unwrap_or_default();
                     let rest: Vec<Value> = all.into_iter().skip(page * 3).collect();
@@ -1395,6 +1419,105 @@ async fn a_sync_that_fails_says_why_and_keeps_what_it_had(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(still, imported);
+}
+
+/// The days since which Daily's transactions were asked for, call by call.
+fn asked_since(shared: &Shared) -> Vec<String> {
+    let start = format!("GET transactions {UID_DAILY} from ");
+    let bank = shared.lock().unwrap();
+    bank.calls
+        .iter()
+        .filter_map(|call| call.strip_prefix(&start)?.strip_suffix(" page 0"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Issue #103: a bank that gives long history only while the person is there
+/// refused the first sync, and gave the same days to "Sync now".
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_first_sync_says_the_person_is_there(pool: PgPool) {
+    let (app, shared) = server(pool.clone()).await;
+    let (alex, _) = two_users(&app).await;
+    shared.lock().unwrap().gives =
+        Some(|asked| asked.person.as_deref() == Some("203.0.113.7") || asked.from >= days_ago(89));
+    let state = alex.start(&shared).await;
+    let answer = call_with(
+        &app,
+        Method::GET,
+        &format!("/api/connections/callback?code=c&state={state}"),
+        &[
+            ("cookie", alex.cookie.as_str()),
+            ("x-forwarded-for", "203.0.113.7"),
+            ("user-agent", "Invented/1.0"),
+        ],
+        None,
+    )
+    .await;
+    let connection = connected(answer.headers["location"].to_str().unwrap());
+    settle(&shared).await;
+
+    assert_eq!(asked_since(&shared), [days_ago(730)], "asked once");
+    let runs = alex
+        .get(&format!("/api/connections/{connection}/runs"))
+        .await;
+    for run in runs.as_array().unwrap() {
+        assert_eq!(run["error"], Value::Null, "{run}");
+        assert_eq!(run["date_from"], days_ago(730));
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_first_sync_lets_enable_banking_find_the_banks_limit(pool: PgPool) {
+    let (app, shared) = server(pool.clone()).await;
+    let (alex, _) = two_users(&app).await;
+    shared.lock().unwrap().gives = Some(|asked| asked.longest || asked.from >= days_ago(89));
+    let (connection, daily) = connect(&alex, &shared).await;
+    assert_eq!(asked_since(&shared), [days_ago(730)]);
+
+    // The next one asks for its few days as they are.
+    shared.lock().unwrap().gives = Some(|asked| !asked.longest);
+    let sync = format!("/api/connections/{connection}/sync");
+    let (_, runs) = alex.try_to(Method::POST, &sync, None).await;
+    assert_eq!(run_of(&runs, &daily)["error"], Value::Null, "{runs}");
+    assert_eq!(asked_since(&shared), [days_ago(730), days_ago(11)]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_refused_period_is_asked_again_shorter(pool: PgPool) {
+    let (app, shared) = server(pool.clone()).await;
+    let (alex, _) = two_users(&app).await;
+    shared.lock().unwrap().gives = Some(|asked| asked.from >= days_ago(90));
+    let (connection, daily) = connect(&alex, &shared).await;
+
+    assert_eq!(
+        asked_since(&shared),
+        [days_ago(730), days_ago(365), days_ago(89)]
+    );
+    let runs_path = format!("/api/connections/{connection}/runs");
+    let runs = alex.get(&runs_path).await;
+    let first = run_of(&runs, &daily);
+    assert_eq!(first["error"], Value::Null, "{first}");
+    assert_eq!(first["date_from"], days_ago(89), "the days it was given");
+    assert_eq!(first["inserted"], 4);
+    let accounts = alex.accounts().await;
+    assert_eq!(named(&accounts, "Daily")["transactions"], 4);
+    let connections = alex.get("/api/connections").await;
+    assert_eq!(connections[0]["last_error"], Value::Null);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_period_the_bank_never_gives_is_not_blamed_on_it(pool: PgPool) {
+    let (app, shared) = server(pool.clone()).await;
+    let (alex, _) = two_users(&app).await;
+    shared.lock().unwrap().gives = Some(|_| false);
+    let (connection, daily) = connect(&alex, &shared).await;
+
+    assert_eq!(asked_since(&shared).len(), 4, "it gives up after 30 days");
+    let runs_path = format!("/api/connections/{connection}/runs");
+    let runs = alex.get(&runs_path).await;
+    assert_eq!(run_of(&runs, &daily)["error"], "wrong_period");
+    let connections = alex.get("/api/connections").await;
+    assert_eq!(connections[0]["last_error"], "wrong_period");
 }
 
 /// The bank's next session: Daily under another id and an account Rahvo hasn't

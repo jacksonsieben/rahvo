@@ -111,6 +111,8 @@ describe('syncs', () => {
     expect(syncState(synced, NOW)).toBe('synced 5 minutes ago');
     expect(syncState({ ...synced, last_error: 'network' }, NOW)).toMatch(/didn’t answer/);
     expect(syncState({ ...synced, last_error: 'new_code' }, NOW)).toMatch(/refused/);
+    // The days asked for are Rahvo's doing, not the bank's.
+    expect(syncState({ ...synced, last_error: 'wrong_period' }, NOW)).toMatch(/^Rahvo asked/);
   });
 
   it('run at most every 15 minutes, and never once the access ended', () => {

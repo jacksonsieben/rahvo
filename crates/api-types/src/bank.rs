@@ -87,7 +87,8 @@ pub struct Connection {
     #[ts(type = "string | null")]
     pub synced_at: Option<DateTime<Utc>>,
     /// Why the last syncs failed, while they do: `network`, `bank_unavailable`,
-    /// `rate_limited`, `session_ended` or `bank_refused`. For Trading 212 also
+    /// `rate_limited`, `session_ended`, `wrong_period` (the bank doesn't give
+    /// the days Rahvo asked for) or `bank_refused`. For Trading 212 also
     /// `key_refused`, `key_lost`, `unexpected_answer`, and `scope_…` for a
     /// permission the key lacks.
     pub last_error: Option<String>,

@@ -484,6 +484,8 @@ export const en = {
   'sync.error_bank_unavailable': 'The bank is down for now. Rahvo tries again at the next sync.',
   'sync.error_rate_limited': 'The bank limits how often it is read: Rahvo waits for the next sync.',
   'sync.error_session_ended': 'The access ended at the bank: renew it.',
+  'sync.error_wrong_period':
+    'Rahvo asked for a period this bank doesn’t give. It tries again at the next sync.',
   'sync.error_bank_refused': 'The bank refused to give the transactions.',
   'sync.error_paused': 'Waiting: the bank asked to be read less often.',
   'month.pending_one': '{count} pending at the bank, {amount}: counted as an estimate.',
