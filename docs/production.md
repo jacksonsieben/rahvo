@@ -15,7 +15,7 @@ and `<domínio>` is its public domain; the real values are not in this repositor
 | Ingress | Cloudflare (proxied DNS) → port 443 of `<servidor>` → Coolify's Traefik → the app. Port 80 is closed |
 | Sign-up | Closed (`RAHVO_SIGN_UP=closed`): only the first account, made with the setup code, and the ones it invites |
 | The app's environment | `DATABASE_URL`, `RAHVO_SIGN_UP=closed`, `RAHVO_PUBLIC_URL=https://<domínio>`, `RUST_LOG=info`, `RAHVO_BACKUP_KEEP=2`; then the keys below |
-| Email | Through the operator's SMTP provider, from `no-reply@<domínio>` (step 10): the code that confirms an account's email |
+| Email | Through the operator's SMTP provider, from `no-reply@rahvo.app` (step 10): the code that confirms an account's email |
 
 Coolify's health check calls `http://127.0.0.1:8080/health` inside the container.
 Leave its host at `127.0.0.1`: the image's busybox resolves `localhost` to `::1`,
@@ -230,22 +230,24 @@ account is asked to confirm, and sign-up can't open. Once it is done, every
 account, the admin's included, is asked for the code at its next visit, and
 until it types it the API answers `email_unconfirmed` to everything else.
 
-- ☐ **The provider.** Pick an SMTP provider that sends from your own domain
-  (any transactional one, or your email host's SMTP). Add `<domínio>` there as a
-  sending domain; the sender is `no-reply@<domínio>`. Nothing needs to receive
-  mail at that address.
-- ☐ **DNS**, in Cloudflare, with the exact values the provider shows. These
-  records are *DNS only* (grey cloud):
+- ☑ **The sender.** The mailbox `no-reply@rahvo.app` exists at the operator's
+  SMTP provider. Rahvo sends from it, as `Rahvo <no-reply@rahvo.app>`, whatever
+  domain the app itself is served on.
+- ☐ **DNS** of `rahvo.app`, in Cloudflare, with the exact values the provider
+  shows. These records are *DNS only* (grey cloud):
 
   | Record | Name | Value |
   |---|---|---|
-  | SPF | `<domínio>`, or the provider's own subdomain (the *return path*) | `TXT`, `v=spf1 include:<the provider's> ~all`. One SPF record per name: if one exists, add the `include:` to it |
-  | DKIM | `<selector>._domainkey.<domínio>`, as the provider names it | the `TXT` or `CNAME` it gives |
-  | DMARC | `_dmarc.<domínio>` | `TXT`, `v=DMARC1; p=none; rua=mailto:<an address of yours>`. Once its reports show SPF and DKIM passing, raise `p=none` to `p=quarantine` |
+  | SPF | `rahvo.app`, or the provider's own subdomain (the *return path*) | `TXT`, `v=spf1 include:<the provider's> ~all`. One SPF record per name: if one exists, add the `include:` to it |
+  | DKIM | `<selector>._domainkey.rahvo.app`, as the provider names it | the `TXT` or `CNAME` it gives |
+  | DMARC | `_dmarc.rahvo.app` | `TXT`, `v=DMARC1; p=none; rua=mailto:<an address of yours>`. Once its reports show SPF and DKIM passing, raise `p=none` to `p=quarantine` |
 
-  Wait until the provider shows the domain as verified.
-- ☐ **The SMTP credentials**: make them at the provider, allowed to send only if
-  it can. The password goes beside the keys of step 4, over SSH on `<servidor>`:
+  If the provider's mail also receives for `rahvo.app`, its MX and SPF records
+  may be there already: add to them, don't make a second SPF record. Wait until
+  the provider shows the domain as verified.
+- ☐ **The SMTP credentials**: those of the `no-reply@rahvo.app` mailbox (or an
+  SMTP key the provider makes for it, allowed to send only, if it can). The
+  password goes beside the keys of step 4, over SSH on `<servidor>`:
 
   ```sh
   sudo sh -c 'umask 022; cat > /data/rahvo/secrets/smtp-password'   # paste, then Ctrl-D
@@ -259,13 +261,13 @@ until it types it the API answers `email_unconfirmed` to everything else.
   |---|---|
   | `RAHVO_SMTP_HOST` | the provider's SMTP host |
   | `RAHVO_SMTP_PORT` | `587` (then leave `RAHVO_SMTP_SECURITY` out: STARTTLS), or `465` (TLS) |
-  | `RAHVO_SMTP_USERNAME` | the SMTP user |
+  | `RAHVO_SMTP_USERNAME` | the SMTP user, as the provider names it (often `no-reply@rahvo.app`) |
   | `RAHVO_SMTP_PASSWORD_FILE` | `/run/secrets/smtp-password` |
-  | `RAHVO_SMTP_FROM` | `Rahvo <no-reply@<domínio>>` |
-  | `RAHVO_SMTP_REPLY_TO` | optional: an address that reads replies |
+  | `RAHVO_SMTP_FROM` | `Rahvo <no-reply@rahvo.app>` |
+  | `RAHVO_SMTP_REPLY_TO` | leave it out for now. Once there is an address that reads replies, set it (`Rahvo <address>`) and *Redeploy*; without it a reply goes to `no-reply@rahvo.app` |
 
 - ☐ **Check.** The log says *email goes through `<host>:587` from Rahvo
-  <no-reply@…>*, and no warning *the SMTP server can't be used yet* follows.
+  <no-reply@rahvo.app>*, and no warning *the SMTP server can't be used yet* follows.
   Open `https://<domínio>`: Rahvo asks for the code it sent to the admin's
   address. The email arrives in the inbox, not in spam, and its headers
   (*Show original*) say `spf=pass`, `dkim=pass` and `dmarc=pass`.

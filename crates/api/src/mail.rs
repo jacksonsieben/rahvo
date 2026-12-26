@@ -121,6 +121,29 @@ impl fmt::Debug for Mailer {
     }
 }
 
+/// The email itself: from `from`, with a Reply-To only when one is set.
+fn email(
+    from: &Mailbox,
+    reply_to: Option<&Mailbox>,
+    to: &str,
+    message: &Message,
+) -> Result<lettre::Message, SendError> {
+    let address: Mailbox = to
+        .parse()
+        .map_err(|error| SendError(format!("not an address: {error}")))?;
+    let mut email = lettre::Message::builder()
+        .from(from.clone())
+        .to(address)
+        .subject(&message.subject)
+        .header(ContentType::TEXT_PLAIN);
+    if let Some(reply_to) = reply_to {
+        email = email.reply_to(reply_to.clone());
+    }
+    email
+        .body(message.text.clone())
+        .map_err(|error| SendError(error.to_string()))
+}
+
 impl Mailer {
     /// Sends through the SMTP server of `config`. Connects only to send.
     pub fn smtp(config: &SmtpConfig) -> Result<Self, String> {
@@ -172,20 +195,7 @@ impl Mailer {
     /// Sends `message` as plain text to `to`.
     pub async fn send(&self, to: &str, message: &Message) -> Result<(), SendError> {
         let inner = &self.0;
-        let address: Mailbox = to
-            .parse()
-            .map_err(|error| SendError(format!("not an address: {error}")))?;
-        let mut email = lettre::Message::builder()
-            .from(inner.from.clone())
-            .to(address)
-            .subject(&message.subject)
-            .header(ContentType::TEXT_PLAIN);
-        if let Some(reply_to) = &inner.reply_to {
-            email = email.reply_to(reply_to.clone());
-        }
-        let email = email
-            .body(message.text.clone())
-            .map_err(|error| SendError(error.to_string()))?;
+        let email = email(&inner.from, inner.reply_to.as_ref(), to, message)?;
         match &inner.transport {
             Transport::Smtp { transport, .. } => transport
                 .send(email)
@@ -216,5 +226,45 @@ impl Mailer {
             },
             Transport::Memory(_) => Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers(reply_to: Option<&str>) -> String {
+        let from: Mailbox = "Rahvo <no-reply@rahvo.app>".parse().unwrap();
+        let reply_to: Option<Mailbox> = reply_to.map(|address| address.parse().unwrap());
+        let message = Message {
+            subject: "Your Rahvo code: 123456".to_owned(),
+            text: "123456".to_owned(),
+        };
+        let email = email(&from, reply_to.as_ref(), "mia@example.com", &message).unwrap();
+        String::from_utf8(email.formatted()).unwrap()
+    }
+
+    #[test]
+    fn the_email_comes_from_the_sender_and_has_a_reply_to_only_when_set() {
+        let without = headers(None);
+        assert!(
+            without.contains("From: Rahvo <no-reply@rahvo.app>"),
+            "{without}"
+        );
+        assert!(without.contains("To: mia@example.com"), "{without}");
+        assert!(!without.contains("Reply-To"), "{without}");
+
+        let with = headers(Some("Help <help@rahvo.app>"));
+        assert!(with.contains("Reply-To: Help <help@rahvo.app>"), "{with}");
+    }
+
+    #[test]
+    fn a_bad_address_is_an_error_not_a_panic() {
+        let from: Mailbox = "Rahvo <no-reply@rahvo.app>".parse().unwrap();
+        let message = Message {
+            subject: String::new(),
+            text: String::new(),
+        };
+        assert!(email(&from, None, "not an address", &message).is_err());
     }
 }
