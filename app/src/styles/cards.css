@@ -38,6 +38,9 @@
   color: var(--ink);
   font-weight: 650;
 }
+.cd-when {
+  margin-top: var(--s-3);
+}
 .cd-sub {
   color: var(--ink-3);
 }

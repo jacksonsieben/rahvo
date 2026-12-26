@@ -27,6 +27,12 @@ export function owedOn(card: Account): number | null {
   return card.balance_minor === null ? null : 0 - card.balance_minor;
 }
 
+/** The limit of a card: what the person typed, else what the bank says. */
+export function limitOf({ card }: Account): number | null {
+  // Zero is no limit to show.
+  return (card?.settings.credit_limit_minor ?? card?.bank_limit_minor) || null;
+}
+
 /** Whether a card has what its statements are worked out from. */
 export function hasDays({ card }: Account): boolean {
   return card !== null && card.settings.closing_day !== null && card.settings.due_day !== null;

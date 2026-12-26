@@ -39,7 +39,8 @@ A credit card is an **account** of kind `credit_card` (spec 01 lists it under
 |---|---|
 | `kind` | `credit_card`. A liability: its balance is what you owe, negative when you owe |
 | `currency` | One card, one currency, as for every account. A card billed in two currencies is two accounts |
-| `credit_limit_minor` | From the bank (`credit_limit`) when it gives one, else typed by the user. Display only: it never enters a total |
+| `bank_limit_minor` | What the bank gives (`credit_limit`), when it does. Read again each time the bank is connected |
+| `credit_limit_minor` | Typed by the user. It wins over the bank's, which no connection writes over; empty goes back to the bank's. Display only: neither enters a total |
 | `closing_day` | Day of the month the statement closes (1–31; a short month uses its last day). Set by the user |
 | `due_day` | Day of the month the statement must be paid. Set by the user |
 | `pays_from` | Optional: the account that usually pays the statement. Helps the matcher ([Paying the statement](#paying-the-statement)) |
@@ -115,6 +116,36 @@ M5 supports this as follows.
   it, like any fee.
 - The month warns when a statement closed partly paid: "December's card
   statement was not paid in full: 220.00 rolls over at interest."
+
+## What is owed
+
+The card says **all that is left to pay**, the instalments to come included,
+and when each part is asked for: the last closed statement, the open one so
+far, and the instalments of the statements after it. Derived, never stored.
+
+It starts from the card's balance, but balances differ in what they count of a
+purchase in instalments:
+
+- **Worked out from the card's own lines** (a card kept by hand): a purchase
+  booked whole (shape B) is all in it; an instalment with a line of its own
+  (shape A) only once the line comes.
+- **Given by the bank:** either of these, or only what the bank has billed so
+  far. A card with its statements paid then says that 0.00 is owed, with
+  instalments still to come.
+
+So for a balance of the bank, Rahvo compares what it has beyond the statements
+with the instalments not billed yet, takes the closest reading (it counts none
+of them, those of shape B, those of shape A, or all), and adds what is left
+out. When that changes the figure, the card shows the bank's next to it. What
+the balance has and no statement does (from before the history starts) is a
+line of its own. The balance in the record stays what the bank said.
+
+In a [fixed payment](#interest-on-instalments), the instalments to come count for
+what they pay of the purchase: their interest isn't owed until a statement asks
+for it, and paid off early it never is. The interest of the open statement counts,
+as that statement asks for it, also before the bank has a line of it.
+
+*Available* is the limit minus all that is owed, never below zero.
 
 ## Paying the statement
 
@@ -381,11 +412,11 @@ What the Enable Banking API can carry for a card, from its API reference:
 |---|---|---|
 | A card account | `cash_account_type: CARD` | "Used for card payments only". Rahvo today maps every non-`SVGS` type to `checking`; M5 maps `CARD` to `credit_card` (the user can change it, as for `kind` today) |
 | The masked card number | `account_id.other` with `scheme_name: CPAN` | "Card PAN (masked or plain)". A card account usually has no IBAN, so identity falls back to `identification_hash`, or to the masked PAN in place of the IBAN (spec 02, *Account identity*) |
-| The limit | `credit_limit` | "Maximum credit or overdraft allowed". Stored as `credit_limit_minor` |
+| The limit | `credit_limit` | "Maximum credit or overdraft allowed", a decimal number in the currency's major units, like every amount. Stored as `bank_limit_minor`. ActivoBank sends a hundredth of it ("20.00" for 2,000.00): Rahvo multiplies it by 100, for that bank only, and only below 500.00, so that a limit sent right one day stays. Any bank may send a wrong one, so the user's wins |
 | The purchase date | `transaction_date` | "For card transaction: date of the transaction" |
 | The merchant's category | `merchant_category_code` | ISO 18245. Useful to categories (spec 05), not to this spec |
 | Foreign currency | `exchange_rate`, `instructed_amount` | As in spec 02: kept in `raw`, shown, not in totals |
-| Balances | `balance_type`: `CLBD`, `ITAV`, `PRCD`, `OPBD`, … | Each bank gives a few. `PRCD` (previously closed booked) is, where given, the last statement; `CLBD`/`ITBD` the amount owed now |
+| Balances | `balance_type`: `CLBD`, `ITAV`, `PRCD`, `OPBD`, … | Each bank gives a few. `PRCD` (previously closed booked) is, where given, the last statement; `CLBD`/`ITBD` the amount owed now, which may leave out the instalments not billed yet ([What is owed](#what-is-owed)) |
 | Statement, closing day, due day, minimum payment | — | **Not in the API.** Closing and due day are set by the user |
 | Instalment plans | — | **Not in the API.** At most the description (`03/06`) in `remittance_information` |
 
@@ -407,7 +438,7 @@ instalment plan (decision 4): the wording on the lines, and any field in
 | Bank | Credit cards | Expected through Enable Banking | To check |
 |---|---|---|---|
 | **BPI** | Issues credit cards | Unknown. PSD2 requires access to card accounts that are payment accounts, but many Portuguese banks share only current and savings accounts | Does the session list a `CARD` account? With transactions? `transaction_date`? `credit_limit`? Which balance types? Where does an instalment plan show? |
-| **ActivoBank** | Issues credit cards | Unknown, same questions | Same |
+| **ActivoBank** | Issues credit cards | Shares the card, with its transactions, a balance that may leave out instalments not billed yet, and a hundredth of its limit (issue #107) | Which balance types? |
 | **Wise** | **No credit card**: its card is a debit card on the balances | Nothing to bring: card payments are already transactions on the Wise balances | — |
 
 ## What stays by hand

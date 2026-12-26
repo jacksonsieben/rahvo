@@ -41,6 +41,10 @@ export const statesOf = ({ instalments }: InstalmentPlan) => instalments.map(({ 
 export const toCome = ({ instalments }: InstalmentPlan) =>
   instalments.filter(({ state }) => state === 'to_come');
 
+/** Whether something of it is still to be billed. */
+export const isRunning = ({ instalments }: InstalmentPlan) =>
+  instalments.some(({ state }) => state === 'open' || state === 'to_come');
+
 export const sumOf = (instalments: readonly Instalment[]) =>
   instalments.reduce((sum, { amount_minor }) => sum + amount_minor, 0);
 

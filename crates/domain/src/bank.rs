@@ -199,6 +199,26 @@ pub fn card_end(number: &str) -> Option<String> {
         .then(|| end.iter().collect())
 }
 
+/// Below this, a card limit from a bank that divides it by 100 is still divided:
+/// as it is, it would be too low for a credit card.
+const DIVIDED_LIMIT_BELOW_MINOR: i64 = 50_000;
+
+/// A card's limit from the one the bank gives, in minor units. ActivoBank sends
+/// a hundredth of it: "20.00" for a limit of 2,000.00 (issue #107). Should it
+/// start to send the limit itself, that is taken as it is.
+pub fn card_limit(institution: &str, given_minor: i64) -> i64 {
+    let name: String = institution
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    if name.contains("activobank") && given_minor < DIVIDED_LIMIT_BELOW_MINOR {
+        given_minor * 100
+    } else {
+        given_minor
+    }
+}
+
 /// What to call a new account: the bank's or user's name for it, else the
 /// product, else the bank and the end of the IBAN. Split currencies say which.
 pub fn account_name(
@@ -260,6 +280,18 @@ mod tests {
 
     fn at(text: &str) -> DateTime<Utc> {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn a_limit_the_bank_divides_by_100_is_put_right() {
+        for name in ["ActivoBank", "Activo Bank", "ACTIVOBANK"] {
+            assert_eq!(card_limit(name, 2_000), 200_000, "{name}");
+        }
+        // Sent right one day, it stays.
+        assert_eq!(card_limit("ActivoBank", 200_000), 200_000);
+        assert_eq!(card_limit("ActivoBank", 0), 0);
+        // The other banks send it as the API says.
+        assert_eq!(card_limit("Example Bank", 2_000), 2_000);
     }
 
     #[test]

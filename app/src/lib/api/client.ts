@@ -5,6 +5,7 @@ import type { AccountMerge } from './generated/AccountMerge';
 import type { AccountUpdate } from './generated/AccountUpdate';
 import type { Bank } from './generated/Bank';
 import type { CardEntry } from './generated/CardEntry';
+import type { CardOwed } from './generated/CardOwed';
 import type { CardSettings } from './generated/CardSettings';
 import type { CardSignal } from './generated/CardSignal';
 import type { CardSummary } from './generated/CardSummary';
@@ -226,6 +227,7 @@ export type {
 };
 export type {
   CardEntry,
+  CardOwed,
   CardSettings,
   CardSignal,
   CardSummary,

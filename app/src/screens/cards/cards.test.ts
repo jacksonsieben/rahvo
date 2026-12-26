@@ -4,6 +4,7 @@ import App from '../../App.svelte';
 import {
   Api,
   type Account,
+  type CardOwed,
   type CardSettings,
   type CardView,
   type InstalmentPlan,
@@ -70,7 +71,7 @@ const GOLD: Account = {
   name: 'Gold card',
   kind: 'credit_card',
   balance_minor: -17_085,
-  card: { number_end: '4021', settings: SETTINGS },
+  card: { number_end: '4021', bank_limit_minor: null, settings: SETTINGS },
 };
 const STORE: Account = {
   ...GOLD,
@@ -78,7 +79,11 @@ const STORE: Account = {
   name: 'Store card',
   by_hand: true,
   connection_id: null,
-  card: { number_end: null, settings: { ...SETTINGS, credit_limit_minor: null } },
+  card: {
+    number_end: null,
+    bank_limit_minor: null,
+    settings: { ...SETTINGS, credit_limit_minor: null },
+  },
 };
 
 const DUE: Statement = {
@@ -212,6 +217,7 @@ interface State {
   detail: Partial<StatementDetail>;
   month: Month;
   plans: InstalmentPlan[];
+  owed: CardOwed | null;
 }
 
 /** A server in memory with the card's statements as they are given. */
@@ -223,6 +229,7 @@ function server(change: Partial<State> = {}) {
     detail: {},
     month: december(),
     plans: [],
+    owed: null,
     ...change,
   };
   const writes: { method: string; path: string; body?: unknown }[] = [];
@@ -288,7 +295,9 @@ function server(change: Partial<State> = {}) {
       if (place === 'cards' && !id) {
         const statement = state.statements.find((one) => one.status !== 'open') ?? null;
         const cards = state.accounts.filter(({ kind }) => kind === 'credit_card');
-        return Response.json(cards.map((card) => ({ account_id: card.id, statement })));
+        return Response.json(
+          cards.map((card) => ({ account_id: card.id, statement, owed: state.owed })),
+        );
       }
       if (place === 'cards' && id) {
         const wanted = searchParams.get('statement');
@@ -305,6 +314,7 @@ function server(change: Partial<State> = {}) {
         };
         const view = {
           account_id: id,
+          owed: state.owed,
           shown: shown ?? null,
           statements: state.statements,
           instalments: state.plans.filter(({ account_id }) => account_id === id),
@@ -327,14 +337,22 @@ function server(change: Partial<State> = {}) {
     }
     if (place === 'accounts') {
       const { name, card } = body as NewAccount;
-      const made = { ...STORE, id: 'new', name, card: { number_end: null, settings: card } };
+      const kept = { number_end: null, bank_limit_minor: null, settings: card };
+      const made = { ...STORE, id: 'new', name, card: kept };
       state.accounts = [...state.accounts, made as Account];
       return Response.json(made, { status: 201 });
     }
     if (place === 'cards' && action === undefined) {
       state.accounts = state.accounts.map((one) =>
         one.id === id
-          ? { ...one, card: { number_end: null, settings: body as CardSettings } }
+          ? {
+              ...one,
+              card: {
+                number_end: null,
+                bank_limit_minor: one.card?.bank_limit_minor ?? null,
+                settings: body as CardSettings,
+              },
+            }
           : one,
       );
       return Response.json(state.accounts.find((one) => one.id === id));
@@ -459,6 +477,103 @@ describe('a card and its statement', () => {
     expect(await screen.findByRole('heading', { name: 'Open statement' })).toBeInTheDocument();
   });
 
+  /** The bank counts only what it billed, and gives a limit of €20.00. */
+  const BLUE: Partial<State> = {
+    accounts: [
+      MAIN,
+      {
+        ...GOLD,
+        balance_minor: 0,
+        card: {
+          number_end: '4021',
+          bank_limit_minor: 2_000,
+          settings: { ...SETTINGS, credit_limit_minor: null },
+        },
+      },
+    ],
+    statements: [OPEN, { ...DUE, status: 'paid', left_minor: 0 }],
+    plans: [LAPTOP],
+    owed: { total_minor: 40_000, closed_minor: 0, open_minor: 10_000, to_come_minor: 30_000 },
+  };
+
+  it('counts the instalments to come that the bank leaves out', async () => {
+    await card(BLUE);
+    const open = await screen.findByText('Open statement so far · closes 4 Jan');
+    expect(open.nextElementSibling).toHaveTextContent('€100.00');
+    const later = screen.getByText('3 instalments after that · until April');
+    expect(later.nextElementSibling).toHaveTextContent('€300.00');
+    expect(screen.getByText(/The bank says €0.00: it leaves some of that out/)).toBeInTheDocument();
+    expect(screen.getByText(/That is more than the limit/)).toBeInTheDocument();
+    expect(screen.queryByText('On no statement here')).not.toBeInTheDocument();
+  });
+
+  it('says so among the accounts too', async () => {
+    await show('/accounts', BLUE);
+    const link = await screen.findByRole('link', { name: /Gold card/ });
+    await waitFor(() => expect(link).toHaveTextContent('−€400.00'));
+  });
+
+  it('says that the interest to come is not in what is owed', async () => {
+    const owed = {
+      total_minor: 49_293,
+      closed_minor: 0,
+      open_minor: 24_752,
+      to_come_minor: 24_541,
+    };
+    await card({ ...BLUE, plans: [SOFA], owed });
+    const later = await screen.findByText(
+      '1 instalment after that · February, without the interest to come',
+    );
+    expect(later.nextElementSibling).toHaveTextContent('€245.41');
+    expect(screen.queryByText('On no statement here')).not.toBeInTheDocument();
+  });
+
+  it('says what the balance knows of and no statement has', async () => {
+    const owed = { total_minor: 17_085, closed_minor: 11_435, open_minor: 5_000, to_come_minor: 0 };
+    await card({ owed });
+    const due = await screen.findByText('December statement · due 20 Dec');
+    expect(due.nextElementSibling).toHaveTextContent('€114.35');
+    const rest = screen.getByText('On no statement here');
+    expect(rest.nextElementSibling).toHaveTextContent('€6.50');
+    expect(screen.getByText(/What you owe now, from the bank\./)).toBeInTheDocument();
+  });
+
+  it('takes a limit over the bank’s, and goes back to it', async () => {
+    const { writes } = await card(BLUE);
+    await press('Card settings');
+    let form = await dialog();
+    expect(form.getByText(/^The bank says €20.00\./)).toBeInTheDocument();
+    const typed = form.getByLabelText('Limit · optional');
+    expect(typed).toHaveValue('');
+    await fireEvent.input(typed, { target: { value: '1500' } });
+    await fireEvent.click(form.getByRole('button', { name: /^Save/ }));
+    await closed();
+    expect(await screen.findByText('€1,500.00')).toBeInTheDocument();
+    expect(screen.getByText('€1,100.00')).toBeInTheDocument();
+
+    await press('Card settings');
+    form = await dialog();
+    await fireEvent.click(form.getByRole('button', { name: 'Use the bank’s limit' }));
+    await fireEvent.click(form.getByRole('button', { name: /^Save/ }));
+    await closed();
+    expect(await screen.findByText('€20.00')).toBeInTheDocument();
+    const limits = writes.map(({ body }) => (body as CardSettings).credit_limit_minor);
+    expect(limits).toEqual([150_000, null]);
+  });
+
+  it('points to the instalments in progress and the past statements', async () => {
+    await card(BLUE);
+    await press('Instalments in progress · 1');
+    expect(screen.getByRole('heading', { name: 'Instalments' })).toHaveFocus();
+    await press('Past statements · 1');
+    expect(screen.getByRole('heading', { name: 'Past statements' })).toHaveFocus();
+  });
+
+  it('says where to split a purchase when nothing is in instalments', async () => {
+    await card();
+    expect(await screen.findByText(/^Bought something in instalments\?/)).toBeInTheDocument();
+  });
+
   it('says that what was not paid rolls over', async () => {
     const partly: Statement = {
       ...DUE,
@@ -524,7 +639,11 @@ describe('a card and its statement', () => {
   });
 
   it('asks for the days of a card that has none', async () => {
-    const card_ = { number_end: '4021', settings: { ...SETTINGS, closing_day: null } };
+    const card_ = {
+      number_end: '4021',
+      bank_limit_minor: null,
+      settings: { ...SETTINGS, closing_day: null },
+    };
     const { writes } = await card({ accounts: [MAIN, { ...GOLD, card: card_ }], statements: [] });
     await screen.findByText('When does it close?');
     await press('Set the days');

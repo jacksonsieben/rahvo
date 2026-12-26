@@ -328,6 +328,85 @@ pub fn in_focus(statements: &[Statement]) -> Option<&Statement> {
         .or(statements.last())
 }
 
+/// What is owed on a card, and when it is asked for. Above zero is owed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Owed {
+    /// All that is left to pay, the instalments to come included.
+    pub total_minor: i64,
+    /// Left of the last closed statement.
+    pub closed_minor: i64,
+    /// On the open statement so far.
+    pub open_minor: i64,
+    /// The instalments of the statements after it.
+    pub to_come_minor: i64,
+}
+
+/// What the instalments not billed yet pay of their purchases, by how the bank
+/// writes them. The interest of the ones to come isn't owed yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ToCome {
+    /// On the open statement, of purchases booked whole.
+    pub open_minor: i64,
+    /// On the ones after it, of purchases booked whole.
+    pub whole_minor: i64,
+    /// Of purchases with a line for each instalment.
+    pub each_minor: i64,
+    /// Interest and tax with no line of their own, in the instalments of the open
+    /// statement.
+    pub open_charges_minor: i64,
+    /// The same, in the ones already billed.
+    pub billed_charges_minor: i64,
+}
+
+/// What is owed on a card whose balance is `balance_minor` (below zero is owed).
+///
+/// A balance worked out from the card's own lines has the purchases booked whole
+/// and lacks the instalments that have no line yet. A bank's may have either or
+/// neither: some count only what they have billed, so a card with instalments to
+/// come says that nothing is owed. What the balance has beyond the statements
+/// tells which it is, and what it lacks is added.
+///
+/// No balance has the interest inside an instalment before there is a line of it.
+/// What a bank has billed is in its balance, whatever the line says.
+pub fn owed(
+    balance_minor: i64,
+    from_bank: bool,
+    statements: &[Statement],
+    to_come: ToCome,
+    today: NaiveDate,
+) -> Owed {
+    let whole = to_come.open_minor + to_come.whole_minor;
+    let each = to_come.each_minor;
+    let closed = last_closed(statements).filter(|last| last.is_unpaid());
+    let closed_minor = closed.map_or(0, Statement::left_minor);
+    let open = statements.last().filter(|one| one.status == Status::Open);
+    // Past its day, what the closed one lacks is on the open one too.
+    let carried = closed.is_some_and(|last| today > last.due_on);
+    let open_minor = open.map_or(0, Statement::left_minor) - if carried { closed_minor } else { 0 };
+    let counted = if from_bank && !statements.is_empty() {
+        let instalments = to_come.open_minor + to_come.open_charges_minor;
+        let beyond = -balance_minor - closed_minor - (open_minor - instalments);
+        [0, whole, each, whole + each]
+            .into_iter()
+            .min_by_key(|counted| (beyond - counted).abs())
+            .unwrap_or(0)
+    } else {
+        whole
+    };
+    let charges = to_come.open_charges_minor
+        + if from_bank {
+            0
+        } else {
+            to_come.billed_charges_minor
+        };
+    Owed {
+        total_minor: whole + each - counted - balance_minor + charges,
+        closed_minor,
+        open_minor,
+        to_come_minor: to_come.whole_minor + each,
+    }
+}
+
 pub fn last_closed(statements: &[Statement]) -> Option<&Statement> {
     statements
         .iter()
@@ -395,6 +474,114 @@ mod tests {
 
     fn on(today: &str, lines: &[Line]) -> Vec<Statement> {
         statements(GOLD, &Moves::new(), lines, day(today))
+    }
+
+    fn billed(on: &str, amount_minor: i64, number: u32) -> Line {
+        Line {
+            kind: LineKind::Instalment {
+                plan: Uuid::from_u128(9),
+                number,
+            },
+            ..line(9, on, amount_minor, Flow::Expense)
+        }
+    }
+
+    /// €600.00 in 6 from November: that one is paid, December's is on the open
+    /// statement and four are to come.
+    const SIX: ToCome = ToCome {
+        open_minor: 10_000,
+        whole_minor: 40_000,
+        each_minor: 0,
+        open_charges_minor: 0,
+        billed_charges_minor: 0,
+    };
+
+    fn one_of_six_paid() -> Vec<Statement> {
+        let lines = [
+            billed("2026-11-27", -10_000, 1),
+            line(1, "2026-12-08", 10_000, Flow::Transfer),
+            billed("2026-12-27", -10_000, 2),
+        ];
+        on("2026-12-20", &lines)
+    }
+
+    #[test]
+    fn a_bank_that_says_nothing_is_owed_leaves_the_instalments_out() {
+        let owed = owed(0, true, &one_of_six_paid(), SIX, day("2026-12-20"));
+        assert_eq!(
+            owed,
+            Owed {
+                total_minor: 50_000,
+                closed_minor: 0,
+                open_minor: 10_000,
+                to_come_minor: 40_000,
+            }
+        );
+    }
+
+    #[test]
+    fn a_balance_with_the_whole_purchase_in_it_is_not_added_to() {
+        let all = one_of_six_paid();
+        let today = day("2026-12-20");
+        // A coffee that Rahvo has not read yet changes nothing.
+        for balance in [-50_000, -50_120] {
+            let bank = owed(balance, true, &all, SIX, today);
+            assert_eq!(bank.total_minor, -balance);
+        }
+        let by_hand = owed(-50_000, false, &all, SIX, today);
+        assert_eq!(by_hand.total_minor, 50_000);
+    }
+
+    #[test]
+    fn instalments_with_a_line_each_are_added_until_the_line_comes() {
+        let to_come = ToCome {
+            each_minor: 8_000,
+            ..SIX
+        };
+        let all = one_of_six_paid();
+        let today = day("2026-12-20");
+        // The purchase booked whole is in the balance and these are not, ...
+        for from_bank in [true, false] {
+            let some = owed(-50_000, from_bank, &all, to_come, today);
+            assert_eq!(some.total_minor, 58_000);
+            assert_eq!(some.to_come_minor, 48_000);
+        }
+        // ... all of them are, or none is.
+        assert_eq!(
+            owed(-58_000, true, &all, to_come, today).total_minor,
+            58_000
+        );
+        assert_eq!(owed(0, true, &all, to_come, today).total_minor, 58_000);
+    }
+
+    #[test]
+    fn what_a_closed_statement_lacks_is_owed_once() {
+        let lines = [
+            line(1, "2026-11-10", -30_000, Flow::Expense),
+            line(2, "2026-12-01", -5_000, Flow::Expense),
+        ];
+        // Until its day, and then on the open one too.
+        for today in ["2026-12-05", "2026-12-15"] {
+            let owed = owed(
+                -35_000,
+                true,
+                &on(today, &lines),
+                ToCome::default(),
+                day(today),
+            );
+            assert_eq!(
+                (owed.total_minor, owed.closed_minor, owed.open_minor),
+                (35_000, 30_000, 5_000),
+                "{today}"
+            );
+        }
+    }
+
+    #[test]
+    fn without_statements_only_the_balance_is_known() {
+        let today = day("2026-12-20");
+        let owed = owed(-1_000, true, &[], ToCome::default(), today);
+        assert_eq!((owed.total_minor, owed.open_minor), (1_000, 0));
     }
 
     #[test]

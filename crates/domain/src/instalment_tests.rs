@@ -1,6 +1,6 @@
 use super::interest::{RATE_MAX, TAX_MAX};
 use super::*;
-use crate::card::{Moves, Statement, Status, Terms, statements};
+use crate::card::{Moves, Owed, Statement, Status, Terms, owed, statements};
 
 fn day(text: &str) -> NaiveDate {
     text.parse().unwrap()
@@ -502,6 +502,48 @@ fn a_statement_of_fixed_payments_paid_in_full_leaves_nothing() {
     assert_eq!(december.status, Status::Paid);
     assert_eq!(december.left_minor(), 0);
     assert_eq!(all[1].carried_minor, 0);
+}
+
+/// What is owed when all the lines, and the payments, are in the balance.
+fn owed_on(lines: &[Purchase], paid: &[(&str, i64)], today: &str, from_bank: bool) -> Owed {
+    let found = of(&[fixed(1, 3, 73_000)], lines, today);
+    let all = billed(&found, lines, paid, today);
+    let balance = lines.iter().map(|line| line.amount_minor).sum::<i64>()
+        + paid.iter().map(|(_, amount)| amount).sum::<i64>();
+    owed(balance, from_bank, &all, found.to_come(), day(today))
+}
+
+#[test]
+fn the_interest_of_the_statements_to_come_is_not_owed_yet() {
+    let charged = [
+        sofa(),
+        bought(20, "2026-12-27", -602, "JUROS PAG FRAC"),
+        bought(21, "2026-12-27", -24, "IMP DO SELO S/JUROS"),
+    ];
+    let paid = [("2027-01-08", 24_752)];
+    for from_bank in [true, false] {
+        // The first is on the open statement, with its interest or without a line
+        // of it yet.
+        for (lines, today) in [(&charged[..1], "2026-12-10"), (&charged[..], "2026-12-27")] {
+            let owed = owed_on(lines, &[], today, from_bank);
+            assert_eq!(owed.open_minor, 24_752, "{today}");
+            assert_eq!(owed.to_come_minor, 24_333 + 24_541);
+            assert_eq!(owed.total_minor, 73_000 + 626);
+        }
+        // Paid, the second is: 24,333 and 419 of interest and tax.
+        let owed = owed_on(&charged, &paid, "2027-01-20", from_bank);
+        assert_eq!((owed.closed_minor, owed.open_minor), (0, 24_752));
+        assert_eq!(owed.to_come_minor, 24_541);
+        assert_eq!(owed.total_minor, 24_752 + 24_541);
+    }
+    // On a card kept by hand nobody wrote the interest of the first.
+    let by_hand = owed_on(&charged[..1], &paid, "2027-01-20", false);
+    assert_eq!(by_hand.total_minor, 24_752 + 24_541);
+    // A bank that counts only what it billed says that nothing is owed.
+    let found = of(&[fixed(1, 3, 73_000)], &charged, "2027-01-20");
+    let all = billed(&found, &charged, &paid, "2027-01-20");
+    let owed = owed(0, true, &all, found.to_come(), day("2027-01-20"));
+    assert_eq!(owed.total_minor, 24_752 + 24_541);
 }
 
 #[test]

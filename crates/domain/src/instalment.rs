@@ -13,7 +13,7 @@ use chrono::{Datelike, Days, Months, NaiveDate};
 use uuid::Uuid;
 
 use crate::{
-    card::{Calendar, Line, LineKind, month_of},
+    card::{Calendar, Line, LineKind, ToCome, month_of},
     transfer::words::words,
 };
 use interest::{Charge, Expected, Interest, Of};
@@ -128,6 +128,19 @@ pub struct Instalment {
     pub by_hand: bool,
     /// What the bank charges in it, when the payment is fixed.
     pub charges: Option<Charges>,
+}
+
+impl Instalment {
+    /// The interest and the tax inside it that the bank has written no line of.
+    fn uncharged_minor(&self) -> i64 {
+        self.charges.map_or(0, |all| {
+            [all.interest, all.tax]
+                .iter()
+                .filter(|one| one.transaction.is_none())
+                .map(|one| one.amount_minor)
+                .sum()
+        })
+    }
 }
 
 /// The interest inside an instalment, and the tax on it.
@@ -348,6 +361,29 @@ impl Instalments {
         }
         billed.sort_by_key(|line| line.on);
         billed
+    }
+
+    /// What is not billed yet, and the charges that no line has.
+    pub fn to_come(&self) -> ToCome {
+        let mut all = ToCome::default();
+        for worked in &self.plans {
+            for one in &worked.instalments {
+                match one.state {
+                    State::Open => all.open_charges_minor += one.uncharged_minor(),
+                    State::Billed => all.billed_charges_minor += one.uncharged_minor(),
+                    State::Unseen | State::ToCome | State::Dropped => {}
+                }
+            }
+            for one in worked.ahead() {
+                let sum = match (worked.purchase_minor, one.state) {
+                    (None, _) => &mut all.each_minor,
+                    (Some(_), State::Open) => &mut all.open_minor,
+                    (Some(_), _) => &mut all.whole_minor,
+                };
+                *sum += one.capital_minor;
+            }
+        }
+        all
     }
 
     /// The plans of purchases booked as one line.

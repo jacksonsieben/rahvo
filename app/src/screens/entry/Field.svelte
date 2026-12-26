@@ -21,7 +21,7 @@
   }: {
     id: string;
     label: string;
-    hint?: string;
+    hint?: string | undefined;
     error?: string | undefined;
     control: Snippet<[ControlProps]>;
   } = $props();

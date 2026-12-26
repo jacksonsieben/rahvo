@@ -8,4 +8,8 @@ export type CardAccount = {
 /**
  * The last four digits of its number, when the bank gives it.
  */
-number_end: string | null, settings: CardSettings, };
+number_end: string | null, 
+/**
+ * The limit the bank gives, when it does. The one in `settings` wins.
+ */
+bank_limit_minor: number | null, settings: CardSettings, };

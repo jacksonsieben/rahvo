@@ -10,6 +10,7 @@
   import {
     hasDays,
     limitCells,
+    limitOf,
     owedOn,
     statementMeta,
     statementTitle,
@@ -21,7 +22,15 @@
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
   import { errorText } from '../lib/errors';
   import { locale, t, tn } from '../lib/i18n/index.svelte';
-  import { planCells, planMeta, statesOf, sumOf, toCome } from '../lib/instalments';
+  import {
+    chargesIn,
+    isRunning,
+    planCells,
+    planMeta,
+    statesOf,
+    sumOf,
+    toCome,
+  } from '../lib/instalments';
   import { typedMoney } from '../lib/money';
   import { mark } from '../lib/month/cascade';
   import { amount } from '../lib/month/text';
@@ -96,16 +105,24 @@
 
   const currency = $derived(account?.currency ?? 'EUR');
   const settings = $derived(account?.card?.settings);
-  const owed = $derived(account ? owedOn(account) : null);
-  const limit = $derived(settings?.credit_limit_minor || null);
+  /** What the balance says, which may leave instalments out. */
+  const balance = $derived(account ? owedOn(account) : null);
+  const limit = $derived(account ? limitOf(account) : null);
   const payer = $derived(settings?.pays_from ? desk.accountOf(settings.pays_from) : undefined);
   const mine = $derived(view?.account_id === id ? view : null);
+  const parts = $derived(mine?.owed ?? null);
+  const owed = $derived(parts?.total_minor ?? balance);
   const shown = $derived(mine?.shown ?? null);
   const statements = $derived(mine?.statements ?? []);
   const others = $derived(
     statements.filter((statement) => statement.month !== shown?.statement.month),
   );
-  const plans = $derived(mine?.instalments ?? []);
+  /** The ones still being paid come first. */
+  const plans = $derived(
+    [...(mine?.instalments ?? [])].sort((a, b) => Number(isRunning(b)) - Number(isRunning(a))),
+  );
+  const running = $derived(plans.filter(isRunning));
+  const past = $derived(others.filter(({ status }) => status !== 'open'));
   const last = $derived(statements.find((statement) => statement.status !== 'open'));
   /** The day the statement after the one shown closes: payments until then are its own. */
   const paidBy = $derived.by(() => {
@@ -133,7 +150,10 @@
     if (limit) {
       list.push({ lead: amount(limit, currency), rest: t('cards.limit') });
       if (owed !== null)
-        list.push({ lead: amount(limit - owed, currency), rest: t('cards.available') });
+        list.push({
+          lead: amount(Math.max(limit - owed, 0), currency),
+          rest: t('cards.available'),
+        });
     }
     const day = (n: number) => t('cards.day', { day: ordinal(n) });
     if (settings.closing_day)
@@ -142,6 +162,52 @@
     if (payer) list.push({ lead: payer.name, rest: t('cards.fact_pays') });
     return list;
   });
+
+  /** When what is owed is asked for: on this statement, the open one, or later. */
+  const schedule = $derived.by(() => {
+    if (!parts || statements.length === 0) return [];
+    const { total_minor, closed_minor, open_minor, to_come_minor } = parts;
+    const list: { label: string; minor: number }[] = [];
+    if (last && closed_minor !== 0) {
+      const key = last.due_on < desk.today() ? 'cards.owe_closed_late' : 'cards.owe_closed';
+      const says = { month: monthName(last.month), day: shortDay(last.due_on) };
+      list.push({ label: t(key, says), minor: closed_minor });
+    }
+    const open = statements.find(({ status }) => status === 'open');
+    if (open)
+      list.push({
+        label: t('cards.owe_open', { day: shortDay(open.closes_on) }),
+        minor: open_minor,
+      });
+    if (to_come_minor !== 0) {
+      const later = plans.flatMap(toCome);
+      const months = later.map(({ month }) => month).sort();
+      const until = monthName(months.at(-1) ?? desk.today());
+      const label = tn('cards.owe_later', later.length, { last: until });
+      list.push({
+        label: later.some(chargesIn) ? t('cards.owe_no_interest', { label }) : label,
+        minor: to_come_minor,
+      });
+    }
+    const rest = total_minor - closed_minor - open_minor - to_come_minor;
+    if (rest !== 0) list.push({ label: t('cards.owe_else'), minor: rest });
+    return list;
+  });
+
+  const source = $derived.by(() => {
+    if (!account || owed === null || balance === null) return '';
+    if (account.by_hand) return t('cards.owe_hand');
+    return owed === balance
+      ? t('cards.owe_bank')
+      : t('cards.owe_worked', { bank: amount(balance, currency) });
+  });
+
+  /** Brings a section of the page into view, for the keyboard too. */
+  function jump(to: string) {
+    const heading = document.getElementById(to);
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView?.({ block: 'start' });
+  }
 
   const section = $derived.by(() => {
     if (shown?.statement.status === 'open') return t('cards.open_statement');
@@ -252,9 +318,21 @@
         <ul class="cd-facts">
           {#each facts as fact (fact.rest)}<li><b>{fact.lead}</b> {fact.rest}</li>{/each}
         </ul>
+        {#if schedule.length > 0}
+          <dl class="mo-sum cd-when">
+            {#each schedule as { label, minor } (label)}
+              <div>
+                <dt>{label}</dt>
+                <dd class="num">{amount(minor, currency)}</dd>
+              </div>
+            {/each}
+          </dl>
+        {/if}
         <p class="mo-detail__foot">
-          {#if owed !== null}{t(account.by_hand ? 'cards.owe_hand' : 'cards.owe_bank')}{/if}
-          {#if limit}{t('cards.limit_note')}{/if}
+          {source}
+          {#if limit}
+            {t(owed !== null && owed > limit ? 'cards.over_limit' : 'cards.limit_note')}
+          {/if}
         </p>
         {#each account.gaps as gap (gap.from + gap.to)}
           <p class="mo-detail__foot">
@@ -262,6 +340,16 @@
           </p>
         {/each}
         <div class="mo-signal__acts">
+          {#if running.length > 0}
+            <button class="mo-act" type="button" onclick={() => jump('card-plans')}>
+              {t('cards.go_plans', { count: running.length })}
+            </button>
+          {/if}
+          {#if past.length > 0}
+            <button class="mo-act" type="button" onclick={() => jump('card-past')}>
+              {t('cards.go_past', { count: past.length })}
+            </button>
+          {/if}
           <button class="mo-act" type="button" onclick={() => desk.show('edit-card', id)}>
             {t('cards.settings')}
           </button>
@@ -347,7 +435,9 @@
 
       {#if plans.length > 0}
         <section>
-          <div class="section-title"><h2>{t('cards.instalments')}</h2></div>
+          <div class="section-title">
+            <h2 id="card-plans" tabindex="-1">{t('cards.instalments')}</h2>
+          </div>
           <div class="card card--flush">
             <ul class="list">
               {#each plans as plan (plan.id)}
@@ -385,7 +475,12 @@
 
       {#if others.length > 0}
         <section>
-          <div class="section-title"><h2>{t('cards.others')}</h2></div>
+          <div class="section-title">
+            <h2 id="card-past" tabindex="-1">
+              {t(past.length === others.length ? 'cards.past' : 'cards.others')}
+            </h2>
+          </div>
+          {#if plans.length === 0}<p class="en-foot">{t('cards.find_split')}</p>{/if}
           <div class="card card--flush">
             <ul class="list">
               {#each every ? others : others.slice(0, FEW) as statement (statement.month)}

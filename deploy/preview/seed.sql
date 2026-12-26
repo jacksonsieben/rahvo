@@ -789,13 +789,14 @@ CREATE OR REPLACE FUNCTION pg_temp.fake_card(
     who uuid, called text, hand boolean, closed integer, due integer, card_limit bigint
 ) RETURNS void LANGUAGE sql AS $$
     INSERT INTO accounts (user_id, name, kind, currency, by_hand, connection_id,
-                          provider_account_id, history_start, credit_limit_minor, closing_day,
-                          due_day, pays_from, card_end, synced_at, created_at)
+                          provider_account_id, history_start, credit_limit_minor, bank_limit_minor,
+                          closing_day, due_day, pays_from, card_end, synced_at, created_at)
     SELECT who, called, 'credit_card', 'EUR', hand,
            CASE WHEN NOT hand THEN main.connection_id END,
-           CASE WHEN NOT hand THEN 'preview-card-' || who END,
+           CASE WHEN NOT hand THEN 'preview-card-' || called || who END,
            CASE WHEN NOT hand THEN current_date - 90 END,
-           card_limit, extract(day FROM current_date - closed)::integer,
+           CASE WHEN hand THEN card_limit END, CASE WHEN NOT hand THEN card_limit END,
+           extract(day FROM current_date - closed)::integer,
            extract(day FROM current_date + due)::integer, main.id,
            CASE WHEN NOT hand THEN '4021' END, main.synced_at, clock_timestamp()
     FROM accounts main WHERE main.user_id = who AND main.name = 'Main account';
@@ -956,6 +957,21 @@ BEGIN
     PERFORM pg_temp.fake_tx(ines, before + 19, -17000, 'LIQUIDACAO CARTAO CREDITO');
     PERFORM pg_temp.fake_on_card(ines, 'Gold card', current_date - before - 20, 17000,
                                  'Payment received');
+
+    -- The bank has only what it billed in this one's balance, and a wrong limit:
+    -- "you owe 0.00, limit 20.00", with three of four instalments still to pay.
+    PERFORM pg_temp.fake_card(ines, 'Blue card', false, 6, 9, 2000);
+    PERFORM pg_temp.fake_on_card(ines, 'Blue card', current_date - closed + 12, -48000, 'Sofa');
+    INSERT INTO instalment_plans
+        (user_id, transaction_id, count, total_minor, first_month, created_at)
+    SELECT ines, id, 4, 48000, date_trunc('month', closed)::date, closed - 11
+    FROM transactions WHERE user_id = ines AND description = 'Sofa';
+    PERFORM pg_temp.fake_tx(ines, current_date - 3, -12000, 'LIQUIDACAO CARTAO CREDITO');
+    PERFORM pg_temp.fake_on_card(ines, 'Blue card', 2, 12000, 'Payment received');
+    INSERT INTO balance_snapshots
+        (user_id, account_id, source, amount_minor, currency, reference_date, balance_type)
+    SELECT ines, id, 'import', 0, 'EUR', current_date, 'CLBD'
+    FROM accounts WHERE user_id = ines AND name = 'Blue card';
 
     -- A card kept by hand has no other side: Review asks if this paid it.
     PERFORM pg_temp.fake_card(ines, 'Store card', true, 20, 4, NULL);

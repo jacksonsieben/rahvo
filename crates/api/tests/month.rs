@@ -1355,7 +1355,7 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     // Purchases in instalments: this month's on Fixed, the next one's committed.
     let ines = sign_in(&app, "instalments@example.com", "rahvo preview only").await;
     let month = view("instalments").await;
-    assert_eq!(month["cascade"]["instalments_minor"], 14_000);
+    assert_eq!(month["cascade"]["instalments_minor"], 26_000);
     let mut counted: Vec<(&str, u64)> = month["instalments"]
         .as_array()
         .unwrap()
@@ -1368,10 +1368,10 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
         })
         .collect();
     counted.sort_unstable();
-    assert_eq!(counted, [("Laptop", 3), ("ONLINE COURSE", 2)]);
+    assert_eq!(counted, [("Laptop", 3), ("ONLINE COURSE", 2), ("Sofa", 1)]);
     assert_eq!(
         month["committed_next"],
-        json!({ "count": 2, "amount_minor": 14_000 })
+        json!({ "count": 3, "amount_minor": 26_000 })
     );
     let signals = &month["signals"]["cards"];
     assert_eq!(signals[0]["statement"]["status"], "due");
@@ -1393,7 +1393,7 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
         .iter()
         .filter(|tx| tx["description"] == "LIQUIDACAO CARTAO CREDITO")
         .collect();
-    assert_eq!(paid.len(), 2);
+    assert_eq!(paid.len(), 3);
     for tx in paid {
         assert_eq!(tx["transfer"]["confidence_pct"], 95);
         let path = format!("/api/transactions/{}/transfer", tx["id"].as_str().unwrap());
@@ -1429,6 +1429,20 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
         "the taxes charged once and the bakery"
     );
     assert_eq!(open["carried_minor"], 0);
+    // What is left of the purchases, and the interest of the open statement only.
+    assert_eq!(
+        card["owed"],
+        json!({ "total_minor": 156_060, "closed_minor": 0, "open_minor": 114_705,
+                "to_come_minor": 41_355 })
+    );
+
+    // A bank that says nothing is owed, with three instalments still to pay.
+    let owed = ines.get(&format!("/api/cards?today={today}")).await;
+    assert_eq!(
+        owed[1]["owed"],
+        json!({ "total_minor": 36_000, "closed_minor": 0, "open_minor": 12_000,
+                "to_come_minor": 24_000 })
+    );
 
     // With no card account, its payment is an expense and nothing is asked.
     let nadia = sign_in(&app, "nocard@example.com", "rahvo preview only").await;
