@@ -6,6 +6,7 @@ use rahvo_api::{
     cli::{self, Command},
     config::{Config, SignUp},
     enable_banking::EnableBanking,
+    mail::Mailer,
     open_banking::{self, OpenBanking},
     trading212::{self, Trading212},
     vault::{self, SEALED_COLUMNS, Vault},
@@ -169,7 +170,34 @@ async fn serve() -> Result<(), String> {
     for provider in &config.providers {
         tracing::info!("people can sign in with {}", provider.name);
     }
+    let mail = match &config.smtp {
+        Some(smtp) => {
+            let mailer = Mailer::smtp(smtp)?;
+            tracing::info!(
+                "email goes through {}:{} from {}",
+                smtp.host,
+                smtp.port,
+                smtp.from
+            );
+            // Only said: the server starts all the same, and each send retries.
+            let check = mailer.clone();
+            tokio::spawn(async move {
+                if let Err(error) = check.check().await {
+                    tracing::warn!("the SMTP server can't be used yet: {error}");
+                }
+            });
+            Some(mailer)
+        }
+        None => {
+            tracing::warn!(
+                "no SMTP server (RAHVO_SMTP_HOST): Rahvo sends no email, so nobody can \
+                 confirm theirs and sign-up stays closed"
+            );
+            None
+        }
+    };
     let state = AppState::new(pool)
+        .with_mail(mail)
         .with_web_dir(config.web_dir)
         .with_sign_up(config.sign_up)
         .with_providers(Providers::new(config.providers, config.public_url))
@@ -187,8 +215,10 @@ async fn serve() -> Result<(), String> {
     // Whoever's transfers were never matched, or by an older matcher.
     rahvo_api::transfers::schedule(state.pool.clone());
     rahvo_api::rates::schedule(state.pool.clone());
-    if state.sign_up == SignUp::Open {
+    if state.sign_up_open() {
         tracing::info!("sign-up is open: anyone who reaches this server can create an account");
+    } else if state.sign_up == SignUp::Open {
+        tracing::warn!("RAHVO_SIGN_UP=open waits for an SMTP server: sign-up is closed");
     }
     if let Some(code) = auth::setup::prepare(&state.pool, &state.setup)
         .await

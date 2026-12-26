@@ -12,8 +12,8 @@ pub enum Refusal {
     EmailUnconfirmed,
     /// No account has any of the confirmed emails.
     NoAccount,
-    /// The account with this email was made by signing up: nobody confirmed
-    /// that the email is theirs.
+    /// The account with this email was made by signing up and hasn't confirmed
+    /// it yet: nobody knows that the email is theirs.
     AccountUnconfirmed,
     /// The account is already linked to another account of this provider.
     OtherLinked,
@@ -64,6 +64,8 @@ pub struct Account<Id> {
     pub id: Id,
     /// Whoever runs the server gave the account its email.
     pub email_trusted: bool,
+    /// The account typed the code sent to its email.
+    pub email_confirmed: bool,
     /// It already has an account of this provider, another one.
     pub linked: bool,
 }
@@ -71,7 +73,7 @@ pub struct Account<Id> {
 /// Whether the account found by email may be linked to the provider's account.
 pub fn link<Id>(account: Option<Account<Id>>) -> Result<Id, Refusal> {
     let account = account.ok_or(Refusal::NoAccount)?;
-    if !account.email_trusted {
+    if !account.email_trusted && !account.email_confirmed {
         Err(Refusal::AccountUnconfirmed)
     } else if account.linked {
         Err(Refusal::OtherLinked)
@@ -114,6 +116,7 @@ mod tests {
         let account = Account {
             id: 7,
             email_trusted: true,
+            email_confirmed: false,
             linked: false,
         };
         assert_eq!(link(Some(account)), Ok(7));
@@ -124,6 +127,15 @@ mod tests {
                 ..account
             })),
             Err(Refusal::AccountUnconfirmed)
+        );
+        // Signed up, then confirmed with the code.
+        assert_eq!(
+            link(Some(Account {
+                email_trusted: false,
+                email_confirmed: true,
+                ..account
+            })),
+            Ok(7)
         );
         assert_eq!(
             link(Some(Account {

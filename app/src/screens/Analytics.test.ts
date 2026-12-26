@@ -22,6 +22,7 @@ const ALEX: Me = {
   initials: 'AD',
   is_admin: true,
   signed_in_with: null,
+  email_confirmation: null,
 };
 
 function account(id: string, name: string, by_hand: boolean, tracked = true): Account {

@@ -7,8 +7,8 @@ use axum::{
     Router,
     http::{Method, StatusCode},
 };
-use common::{Answer, assert_error, call, call_with};
-use rahvo_api::{AppState, app, config::SignUp};
+use common::{Answer, assert_error, call, call_with, code_sent_to};
+use rahvo_api::{AppState, app, config::SignUp, mail::Mailer};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -283,6 +283,9 @@ async fn without_a_live_session_private_routes_answer_401(pool: PgPool) {
             (Method::PUT, "/api/me/password"),
             (Method::DELETE, "/api/session"),
             (Method::POST, "/api/users"),
+            (Method::POST, "/api/me/email/code"),
+            (Method::POST, "/api/me/email/confirm"),
+            (Method::PUT, "/api/me/email"),
         ] {
             let answer = call(&app, method.clone(), path, cookie, Some(json!({}))).await;
             assert_eq!(
@@ -472,11 +475,20 @@ async fn the_database_keeps_no_password_or_token_in_clear(pool: PgPool) {
     assert_eq!(stored, 0);
 }
 
-/// The router with sign-up open (`RAHVO_SIGN_UP=open`).
+/// The router with sign-up open (`RAHVO_SIGN_UP=open`) and email, which it
+/// needs.
 fn open_server(pool: PgPool) -> Router {
-    let state = AppState::new(pool).with_sign_up(SignUp::Open);
+    mail_server(pool).0
+}
+
+/// [`open_server`] and what it sent.
+fn mail_server(pool: PgPool) -> (Router, Mailer) {
+    let mailer = Mailer::memory();
+    let state = AppState::new(pool)
+        .with_sign_up(SignUp::Open)
+        .with_mail(Some(mailer.clone()));
     state.setup.set(CODE);
-    app(state)
+    (app(state), mailer)
 }
 
 fn newcomer() -> Value {
@@ -514,6 +526,7 @@ async fn with_sign_up_open_anyone_creates_an_account_and_is_signed_in(pool: PgPo
     assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.body);
     assert_eq!(answer.body["email"], "mia@example.com");
     assert_eq!(answer.body["is_admin"], false);
+    assert_eq!(answer.body["email_confirmation"]["code_sent"], true);
     let me = call(
         &app,
         Method::GET,
@@ -522,7 +535,8 @@ async fn with_sign_up_open_anyone_creates_an_account_and_is_signed_in(pool: PgPo
         None,
     )
     .await;
-    assert_eq!(me.body, answer.body);
+    assert_eq!(me.body["id"], answer.body["id"]);
+    assert_eq!(me.body["email_confirmation"]["code_sent"], true);
 
     let again = sign_in(&app, "mia@example.com", USER_PASSWORD).await;
     assert_eq!(again.status, StatusCode::OK);
@@ -643,4 +657,360 @@ async fn changing_the_password_needs_the_current_one_and_a_good_new_one(pool: Pg
     // Nothing changed, and signing in does not wait for it.
     let answer = sign_in(&app, "alex@example.com", ADMIN_PASSWORD).await;
     assert_eq!(answer.status, StatusCode::OK);
+}
+
+// Confirming the email (issue #98).
+
+/// `PATCH /api/me`: a private route an account that must confirm can't use.
+async fn rename(app: &Router, cookie: &str) -> Answer {
+    let body = json!({ "name": "Mia Lund" });
+    call(app, Method::PATCH, "/api/me", Some(cookie), Some(body)).await
+}
+
+async fn confirm(app: &Router, cookie: &str, code: &str) -> Answer {
+    let body = json!({ "code": code });
+    call(
+        app,
+        Method::POST,
+        "/api/me/email/confirm",
+        Some(cookie),
+        Some(body),
+    )
+    .await
+}
+
+/// As if the last code had gone more than a minute ago.
+async fn a_minute_passes(pool: &PgPool) {
+    sqlx::query("UPDATE email_codes SET sent_at = sent_at - interval '61 seconds'")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Signs Mia up in Portuguese; returns her cookie.
+async fn mia_signs_up(app: &Router) -> String {
+    let answer = call_with(
+        app,
+        Method::POST,
+        "/api/sign-up",
+        &[("accept-language", "pt-BR,pt;q=0.9,en;q=0.8")],
+        Some(newcomer()),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.body);
+    answer.session_cookie()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn without_smtp_sign_up_stays_closed(pool: PgPool) {
+    let state = AppState::new(pool.clone()).with_sign_up(SignUp::Open);
+    state.setup.set(CODE);
+    let app = app(state);
+    admin(&app).await;
+    let status = call(&app, Method::GET, "/api/setup", None, None).await;
+    assert_eq!(status.body["sign_up_open"], false);
+    let answer = call(&app, Method::POST, "/api/sign-up", None, Some(newcomer())).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    assert_error(&answer.body, "sign_up_closed");
+    assert_eq!(users(&pool).await, 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_new_account_uses_rahvo_once_it_types_the_code_it_was_sent(pool: PgPool) {
+    let (app, mailer) = mail_server(pool.clone());
+    let alex = admin(&app).await;
+    sqlx::query("UPDATE users SET email_confirmed_at = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mia = mia_signs_up(&app).await;
+
+    // One email, in her language, from the server's sender.
+    let sent = mailer.sent();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].to, "mia@example.com");
+    let code = code_sent_to(&mailer, "mia@example.com");
+    assert_eq!(sent[0].subject, format!("Seu código do Rahvo: {code}"));
+    assert!(sent[0].text.starts_with("Olá Mia,"), "{}", sent[0].text);
+
+    // Until then: who she is, and nothing else.
+    let me = call(&app, Method::GET, "/api/me", Some(&mia), None).await;
+    assert_eq!(me.status, StatusCode::OK);
+    assert_eq!(me.body["email_confirmation"]["can_send"], true);
+    assert_eq!(me.body["email_confirmation"]["code_sent"], true);
+    let answer = rename(&app, &mia).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    assert_error(&answer.body, "email_unconfirmed");
+    let answer = call(&app, Method::GET, "/api/categories", Some(&mia), None).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    assert_error(&answer.body, "email_unconfirmed");
+    // Alex, confirmed, is not held up.
+    assert_eq!(rename(&app, &alex).await.status, StatusCode::OK);
+
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    let answer = confirm(&app, &mia, wrong).await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    assert_error(&answer.body, "code_wrong");
+
+    // Spaces don't matter.
+    let typed = format!(" {} {} ", &code[..3], &code[3..]);
+    let answer = confirm(&app, &mia, &typed).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    assert_eq!(answer.body["email_confirmation"], Value::Null);
+    assert_eq!(rename(&app, &mia).await.status, StatusCode::OK);
+
+    // Once is enough.
+    let answer = confirm(&app, &mia, &code).await;
+    assert_eq!(answer.status, StatusCode::CONFLICT);
+    assert_error(&answer.body, "email_confirmed");
+    let answer = call(&app, Method::POST, "/api/me/email/code", Some(&mia), None).await;
+    assert_eq!(answer.status, StatusCode::CONFLICT);
+    assert_eq!(mailer.sent().len(), 1);
+
+    // Only the code's hash was kept, and it is gone.
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM email_codes")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn another_code_waits_a_minute_and_replaces_the_last(pool: PgPool) {
+    let (app, mailer) = mail_server(pool.clone());
+    admin(&app).await;
+    let mia = mia_signs_up(&app).await;
+    let first = code_sent_to(&mailer, "mia@example.com");
+
+    let answer = call(&app, Method::POST, "/api/me/email/code", Some(&mia), None).await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_error(&answer.body, "code_recently_sent");
+    let wait: u32 = answer.headers["retry-after"]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((59..=60).contains(&wait), "{wait}");
+    assert_eq!(mailer.sent().len(), 1);
+
+    a_minute_passes(&pool).await;
+    let answer = call_with(
+        &app,
+        Method::POST,
+        "/api/me/email/code",
+        &[("cookie", &mia), ("accept-language", "en-GB")],
+        None,
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    assert_eq!(answer.body["email_confirmation"]["code_sent"], true);
+    assert!(
+        answer.body["email_confirmation"]["resend_in_seconds"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    assert_eq!(mailer.sent().len(), 2);
+    assert!(mailer.sent()[1].subject.starts_with("Your Rahvo code"));
+    let second = code_sent_to(&mailer, "mia@example.com");
+
+    if first != second {
+        let answer = confirm(&app, &mia, &first).await;
+        assert_error(&answer.body, "code_wrong");
+    }
+    let answer = confirm(&app, &mia, &second).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_code_takes_five_wrong_tries_then_a_new_one_is_needed(pool: PgPool) {
+    let (app, mailer) = mail_server(pool.clone());
+    admin(&app).await;
+    let mia = mia_signs_up(&app).await;
+    let code = code_sent_to(&mailer, "mia@example.com");
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    for left in (1..=4).rev() {
+        let answer = confirm(&app, &mia, wrong).await;
+        assert_error(&answer.body, "code_wrong");
+        let message = answer.body["error"]["message"].as_str().unwrap();
+        assert!(message.contains(&left.to_string()), "{message}");
+    }
+    let answer = confirm(&app, &mia, wrong).await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    assert_error(&answer.body, "code_expired");
+    let me = call(&app, Method::GET, "/api/me", Some(&mia), None).await;
+    assert_eq!(me.body["email_confirmation"]["code_sent"], false);
+
+    // Five failures: the next try waits too, right code or not.
+    let answer = confirm(&app, &mia, &code).await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(answer.headers.contains_key("retry-after"));
+
+    let confirmed: bool = sqlx::query_scalar(
+        "SELECT email_confirmed_at IS NOT NULL FROM users WHERE email = 'mia@example.com'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!confirmed);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_expired_code_confirms_nothing(pool: PgPool) {
+    let (app, mailer) = mail_server(pool.clone());
+    admin(&app).await;
+    let mia = mia_signs_up(&app).await;
+    let code = code_sent_to(&mailer, "mia@example.com");
+    sqlx::query("UPDATE email_codes SET expires_at = now() - interval '1 second'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let answer = confirm(&app, &mia, &code).await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    assert_error(&answer.body, "code_expired");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_wrong_email_is_corrected_and_the_code_goes_to_the_right_one(pool: PgPool) {
+    let (app, mailer) = mail_server(pool.clone());
+    admin(&app).await;
+    let mia = mia_signs_up(&app).await;
+    let old = code_sent_to(&mailer, "mia@example.com");
+    let change = |email: &str| json!({ "email": email });
+
+    // Not before the minute is up.
+    let answer = call(
+        &app,
+        Method::PUT,
+        "/api/me/email",
+        Some(&mia),
+        Some(change("mia.lund@example.com")),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+    a_minute_passes(&pool).await;
+
+    let answer = call(
+        &app,
+        Method::PUT,
+        "/api/me/email",
+        Some(&mia),
+        Some(change("Alex@example.com")),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::CONFLICT);
+    assert_error(&answer.body, "email_taken");
+    let answer = call(
+        &app,
+        Method::PUT,
+        "/api/me/email",
+        Some(&mia),
+        Some(change("nope")),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+
+    let answer = call(
+        &app,
+        Method::PUT,
+        "/api/me/email",
+        Some(&mia),
+        Some(change(" Mia.Lund@Example.com")),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    assert_eq!(answer.body["email"], "mia.lund@example.com");
+    assert_eq!(answer.body["email_confirmation"]["code_sent"], true);
+    let new = code_sent_to(&mailer, "mia.lund@example.com");
+
+    // The code sent to the wrong email no longer counts.
+    if old != new {
+        assert_error(&confirm(&app, &mia, &old).await.body, "code_wrong");
+    }
+    assert_eq!(confirm(&app, &mia, &new).await.status, StatusCode::OK);
+    // She signs in with the right email now.
+    assert_eq!(
+        sign_in(&app, "mia.lund@example.com", USER_PASSWORD)
+            .await
+            .status,
+        StatusCode::OK
+    );
+
+    // A confirmed email doesn't change this way.
+    let answer = call(
+        &app,
+        Method::PUT,
+        "/api/me/email",
+        Some(&mia),
+        Some(change("mia@example.com")),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::CONFLICT);
+    assert_error(&answer.body, "email_confirmed");
+}
+
+/// Accounts from before email (issue #98): asked once, at their next visit,
+/// when the server sends email; untouched while it doesn't.
+#[sqlx::test(migrations = "../../migrations")]
+async fn accounts_that_exist_confirm_their_email_once_the_server_sends_it(pool: PgPool) {
+    let before = server(pool.clone());
+    let alex = admin(&before).await;
+    let me = call(&before, Method::GET, "/api/me", Some(&alex), None).await;
+    assert_eq!(me.body["email_confirmation"], Value::Null);
+    assert_eq!(rename(&before, &alex).await.status, StatusCode::OK);
+
+    let (after, mailer) = mail_server(pool.clone());
+    // The session they had is held up too.
+    let me = call(&after, Method::GET, "/api/me", Some(&alex), None).await;
+    assert_eq!(
+        me.body["email_confirmation"],
+        json!({ "can_send": true, "code_sent": false, "resend_in_seconds": 0 })
+    );
+    assert_error(&rename(&after, &alex).await.body, "email_unconfirmed");
+
+    let answer = call(
+        &after,
+        Method::POST,
+        "/api/me/email/code",
+        Some(&alex),
+        None,
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    let code = code_sent_to(&mailer, "alex@example.com");
+    assert_eq!(confirm(&after, &alex, &code).await.status, StatusCode::OK);
+    assert_eq!(rename(&after, &alex).await.status, StatusCode::OK);
+}
+
+/// Without email, the accounts whose email nobody vouched for wait; the rest
+/// work as before.
+#[sqlx::test(migrations = "../../migrations")]
+async fn without_smtp_only_accounts_that_signed_up_wait(pool: PgPool) {
+    let (with_mail, _) = mail_server(pool.clone());
+    admin(&with_mail).await;
+    let mia = mia_signs_up(&with_mail).await;
+
+    let without = server(pool.clone());
+    let alex = sign_in(&without, "alex@example.com", ADMIN_PASSWORD)
+        .await
+        .session_cookie();
+    assert_eq!(rename(&without, &alex).await.status, StatusCode::OK);
+
+    let me = call(&without, Method::GET, "/api/me", Some(&mia), None).await;
+    assert_eq!(me.body["email_confirmation"]["can_send"], false);
+    assert_error(&rename(&without, &mia).await.body, "email_unconfirmed");
+    a_minute_passes(&pool).await;
+    let answer = call(
+        &without,
+        Method::POST,
+        "/api/me/email/code",
+        Some(&mia),
+        None,
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_error(&answer.body, "mail_unavailable");
+    // She can still sign out.
+    let answer = call(&without, Method::DELETE, "/api/session", Some(&mia), None).await;
+    assert_eq!(answer.status, StatusCode::NO_CONTENT);
 }

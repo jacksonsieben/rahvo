@@ -34,6 +34,7 @@
   import Accounts from './screens/Accounts.svelte';
   import Card from './screens/Card.svelte';
   import Categories from './screens/Categories.svelte';
+  import ConfirmEmail from './screens/ConfirmEmail.svelte';
   import CategoryRules from './screens/CategoryRules.svelte';
   import Analytics from './screens/Analytics.svelte';
   import AddButton from './screens/entry/AddButton.svelte';
@@ -137,6 +138,9 @@
   }
 
   const place = $derived(phase === 'ready' ? allowed(current()) : null);
+
+  /** Signed in with the email confirmed, or nothing to confirm: the rest of Rahvo opens. */
+  const inside = $derived(me !== null && me.email_confirmation === null);
 
   $effect(() => {
     if (place && place !== current()) {
@@ -273,7 +277,7 @@
 
   // Coming to a place shows it as it is now, without what was open in the last one.
   $effect(() => {
-    if (!me || !place) return;
+    if (!inside || !place) return;
     untrack(() => {
       desk.close();
       // The analytics give a category to what has none.
@@ -302,7 +306,7 @@
 
   // The apps notify an access about to end, also while left open.
   $effect(() => {
-    if (!native || !me) return;
+    if (!native || !inside) return;
     const from = api;
     const check = async () => {
       await banks.load(from);
@@ -323,12 +327,12 @@
   }
 
   $effect(() => {
-    if (me) untrack(refreshValues);
+    if (inside) untrack(refreshValues);
   });
 
   /** An app left open overnight comes back to a new day. */
   function visible() {
-    if (document.hidden || !me) return;
+    if (document.hidden || !inside) return;
     refreshValues();
     if (day !== dayItIs()) load();
     // Maybe back from the bank's tab, where an access was renewed.
@@ -445,6 +449,8 @@
       {/if}
     </div>
   </main>
+{:else if me?.email_confirmation && place && PRIVATE.includes(place)}
+  <ConfirmEmail {api} {me} onChanged={(next) => (me = next)} onSignOut={signOut} />
 {:else if me && place && PRIVATE.includes(place)}
   <Shell
     {me}

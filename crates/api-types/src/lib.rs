@@ -65,7 +65,8 @@ pub struct OpenBankingStatus {
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct SetupStatus {
     pub needed: bool,
-    /// `RAHVO_SIGN_UP=open`: `POST /api/sign-up` takes new accounts.
+    /// `RAHVO_SIGN_UP=open`, and the server sends email to confirm theirs:
+    /// `POST /api/sign-up` takes new accounts.
     pub sign_up_open: bool,
     /// The providers to offer on the sign-in screen, in this order.
     pub providers: Vec<SignInProvider>,
@@ -137,6 +138,39 @@ pub struct Me {
     /// The provider this session was opened with (`Google`); null for a
     /// password.
     pub signed_in_with: Option<String>,
+    /// Set while the account must confirm its email: until then the rest of the
+    /// API answers 403 `email_unconfirmed`. Null once it needs nothing.
+    pub email_confirmation: Option<EmailConfirmation>,
+}
+
+/// Where confirming an account's email stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct EmailConfirmation {
+    /// The server sends email. When it doesn't, the account waits for whoever
+    /// runs it.
+    pub can_send: bool,
+    /// A code was sent and still works.
+    pub code_sent: bool,
+    /// Seconds before another code may be sent; 0 now.
+    pub resend_in_seconds: u32,
+}
+
+/// Body of `POST /api/me/email/confirm`: the code the email brought. The
+/// answer is the new [`Me`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct EmailCode {
+    pub code: String,
+}
+
+/// Body of `PUT /api/me/email`: the right email, for an account that typed a
+/// wrong one and hasn't confirmed it. A code goes to it; the answer is the new
+/// [`Me`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct EmailChange {
+    pub email: String,
 }
 
 /// Body of `PATCH /api/me`: what a person changes of their own profile. The
@@ -204,6 +238,11 @@ mod tests {
             initials: "A".to_owned(),
             is_admin: true,
             signed_in_with: None,
+            email_confirmation: Some(EmailConfirmation {
+                can_send: true,
+                code_sent: true,
+                resend_in_seconds: 42,
+            }),
         };
         let json = serde_json::to_value(me).unwrap();
         assert_eq!(
@@ -215,6 +254,11 @@ mod tests {
                 "initials": "A",
                 "is_admin": true,
                 "signed_in_with": null,
+                "email_confirmation": {
+                    "can_send": true,
+                    "code_sent": true,
+                    "resend_in_seconds": 42,
+                },
             })
         );
     }

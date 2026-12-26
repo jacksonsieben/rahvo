@@ -30,6 +30,7 @@ describe('Api', () => {
       initials: 'A',
       is_admin: true,
       signed_in_with: null,
+      email_confirmation: null,
     };
     const fetchFn = vi.fn().mockResolvedValue(Response.json(me));
     const api = new Api('https://rahvo.app', fetchFn);
@@ -78,6 +79,7 @@ describe('Api', () => {
       initials: 'A',
       is_admin: true,
       signed_in_with: null,
+      email_confirmation: null,
     };
     const fetchFn = vi
       .fn()

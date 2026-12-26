@@ -9,15 +9,19 @@
 //! browser asks first (CORS), and only the apps' origins are let in.
 //!
 //! Every route behind [`require_session`] needs one; the handler then reads the
-//! [`CurrentUser`] and filters every query on its id.
+//! [`CurrentUser`] and filters every query on its id. It also needs the account's
+//! email confirmed, when it must be ([`rahvo_domain::email::must_confirm`]):
+//! only signing out, `GET /api/me` and confirming the email do without, behind
+//! [`require_any_session`].
 
 use axum::{
     extract::{FromRequestParts, Request, State},
-    http::{HeaderMap, HeaderValue, header, request::Parts},
+    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
     middleware::Next,
     response::Response,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use rahvo_domain::email::must_confirm;
 use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -48,6 +52,8 @@ pub struct CurrentUser {
     pub is_admin: bool,
     /// The session this request came with, so signing out ends only it.
     pub session_id: Uuid,
+    /// The account must confirm its email before anything else.
+    pub must_confirm_email: bool,
 }
 
 /// Reads the user [`require_session`] found. On a route without it, refuses:
@@ -65,45 +71,81 @@ impl<S: Send + Sync> FromRequestParts<S> for CurrentUser {
 }
 
 /// The layer on every private route: a request without a live session is
-/// answered 401 `unauthorized` before its handler runs.
+/// answered 401 `unauthorized`, and one whose account must first confirm its
+/// email 403 `email_unconfirmed`, before its handler runs.
 pub(crate) async fn require_session(
     State(state): State<AppState>,
-    mut request: Request,
+    request: Request,
     next: Next,
 ) -> Result<Response, ApiError> {
+    with_session(&state, request, next, true).await
+}
+
+/// [`require_session`] for the few routes an account that must confirm its
+/// email may call: signing out, who is signed in, and confirming it.
+pub(crate) async fn require_any_session(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Result<Response, ApiError> {
+    with_session(&state, request, next, false).await
+}
+
+async fn with_session(
+    state: &AppState,
+    mut request: Request,
+    next: Next,
+    confirmed: bool,
+) -> Result<Response, ApiError> {
     let token = token_in(request.headers()).ok_or_else(ApiError::unauthorized)?;
-    let user = find(&state.pool, token)
+    let user = find(state, token)
         .await?
         .ok_or_else(ApiError::unauthorized)?;
+    if confirmed && user.must_confirm_email {
+        return Err(email_unconfirmed());
+    }
     request.extensions_mut().insert(user);
     Ok(next.run(request).await)
 }
 
+/// 403 `email_unconfirmed`: the account confirms its email first.
+pub(crate) fn email_unconfirmed() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "email_unconfirmed",
+        "Confirm your email first: type the code Rahvo sent to it",
+    )
+}
+
 /// Who is signed in on a public route, if anyone.
 pub(crate) async fn signed_in(
-    pool: &PgPool,
+    state: &AppState,
     headers: &HeaderMap,
 ) -> Result<Option<CurrentUser>, sqlx::Error> {
     match token_in(headers) {
-        Some(token) => find(pool, token).await,
+        Some(token) => find(state, token).await,
         None => Ok(None),
     }
 }
 
-async fn find(pool: &PgPool, token: &str) -> Result<Option<CurrentUser>, sqlx::Error> {
-    let row: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
-        "SELECT s.id, s.user_id, u.is_admin
+async fn find(state: &AppState, token: &str) -> Result<Option<CurrentUser>, sqlx::Error> {
+    let row: Option<(Uuid, Uuid, bool, bool, bool, bool)> = sqlx::query_as(
+        "SELECT s.id, s.user_id, u.is_admin,
+                u.email IS NOT NULL, u.email_confirmed_at IS NOT NULL, u.email_trusted
          FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.expires_at > now()",
     )
     .bind(token_hash(token))
-    .fetch_optional(pool)
+    .fetch_optional(&state.pool)
     .await?;
-    Ok(row.map(|(session_id, id, is_admin)| CurrentUser {
-        id,
-        is_admin,
-        session_id,
-    }))
+    Ok(row.map(
+        |(session_id, id, is_admin, has_email, confirmed, given)| CurrentUser {
+            id,
+            is_admin,
+            session_id,
+            must_confirm_email: must_confirm(has_email, confirmed, given, state.mail.is_some()),
+        },
+    ))
 }
 
 /// Starts a session for `user_id` and returns its token, for the cookie. Drops

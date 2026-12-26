@@ -46,7 +46,11 @@ linux/amd64; it is never built on the server. The package is public:
 | `DATABASE_URL` or `DATABASE_URL_FILE` | Required. The `_FILE` form names a file holding the URL (Docker secrets, e.g. `/run/secrets/database_url`). Set one, not both |
 | `RAHVO_LISTEN` | Default `0.0.0.0:8080` |
 | `RAHVO_WEB_DIR` | The app the API serves; set by the image |
-| `RAHVO_SIGN_UP` | `closed` (default) or `open`: whether people may create their own account |
+| `RAHVO_SIGN_UP` | `closed` (default) or `open`: whether people may create their own account. Open needs [email](#email) |
+| `RAHVO_SMTP_HOST`, `RAHVO_SMTP_FROM` | [Email](#email): the SMTP server, and the sender, e.g. `Rahvo <no-reply@<domain>>` |
+| `RAHVO_SMTP_PORT`, `RAHVO_SMTP_SECURITY` | Default `587` and `starttls`; `tls` for port 465 (its default there); `none` only to a server on the same machine |
+| `RAHVO_SMTP_USERNAME`, `RAHVO_SMTP_PASSWORD` | The SMTP login, both or neither |
+| `RAHVO_SMTP_REPLY_TO` | Optional: where a reply to Rahvo's email goes |
 | `RAHVO_GOOGLE_CLIENT_ID`, `RAHVO_GOOGLE_CLIENT_SECRET` | [Sign in with Google](#sign-in-with-a-provider) |
 | `RAHVO_GITHUB_CLIENT_ID`, `RAHVO_GITHUB_CLIENT_SECRET` | Sign in with GitHub |
 | `RAHVO_OIDC_ISSUER`, `RAHVO_OIDC_CLIENT_ID`, `RAHVO_OIDC_CLIENT_SECRET`, `RAHVO_OIDC_NAME` | Sign in with any OpenID Connect provider; the name is for the button |
@@ -54,7 +58,7 @@ linux/amd64; it is never built on the server. The package is public:
 | `RAHVO_PUBLIC_URL` | The address people open Rahvo at. Only needed when the reverse proxy doesn't pass on `Host` and `X-Forwarded-Proto` |
 | `RUST_LOG` | Default `info` |
 
-The client secrets also have a `_FILE` form.
+The client secrets and `RAHVO_SMTP_PASSWORD` also have a `_FILE` form.
 
 ```sh
 docker run -d -p 127.0.0.1:8080:8080 \
@@ -70,6 +74,21 @@ European Central Bank's public reference rates (`www.ecb.europa.eu`) at most
 every six hours, to recognise a transfer between them. Nothing about anybody is
 sent. Without them everything else works.
 
+### Email
+
+Rahvo sends one kind of email: a 6-digit code that confirms an account's address,
+in English or Portuguese (Brazil), whichever the person uses. It sends it through
+your SMTP server or provider (`RAHVO_SMTP_*` above), from an address on your own
+domain. Use a sender your provider has verified, with SPF, DKIM and DMARC set
+in your DNS as it says, or the codes land in spam.
+
+With email, every account confirms its address before it uses Rahvo: the API
+answers `email_unconfirmed` to everything but the confirmation until then. That
+includes accounts made before the server had email, the next time they open
+Rahvo. Without email, sign-up stays closed whatever `RAHVO_SIGN_UP` says, and
+the accounts the admin adds use Rahvo as before. The log says at start which it
+is, and whether the SMTP server answered.
+
 ### Sign in with a provider
 
 Besides email and password, people can sign in with Google, GitHub or an OpenID
@@ -83,10 +102,12 @@ https://<domain>/api/oauth/oidc/callback
 ```
 
 A provider opens an account that exists already, found by the email that the
-provider has confirmed. It never creates one, also with sign-up open. Accounts
-that people made themselves through sign-up are left out: Rahvo doesn't check
-their email. An OpenID Connect provider must send `email_verified: true` and have
-a certificate of a public authority. The Android and desktop apps don't offer
+provider has confirmed. It never creates one, also with sign-up open. An account
+that someone made through sign-up opens once its email is confirmed with the
+code Rahvo sent to it; until then a provider leaves it out. Signing in with a
+provider that confirms the account's email also confirms it for Rahvo. An OpenID
+Connect provider must send `email_verified: true` and have a certificate of a
+public authority. The Android and desktop apps don't offer
 providers yet.
 
 ### Connect banks
@@ -250,8 +271,10 @@ the API and the app, filled with the invented data of
 and keeps nothing: never put real data in it. CI smoke-tests it on every pull
 request and publishes it as `preview-pr-<number>` (and `preview` from `main`),
 for the per-PR previews. A pretend provider, "Example ID", is there to try
-signing in with one, and a pretend Trading 212 with the invented keys of
-[`preview_trading212.rs`](crates/api/examples/preview_trading212.rs).
+signing in with one, a pretend Trading 212 with the invented keys of
+[`preview_trading212.rs`](crates/api/examples/preview_trading212.rs), and a
+pretend mail server: sign-up is open, and the email with the code is at
+`/preview-mailbox/` instead of anyone's inbox.
 
 ```sh
 docker build --target preview -t rahvo:preview .

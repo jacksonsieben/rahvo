@@ -11,6 +11,7 @@ pub mod bank;
 pub mod card;
 pub mod categorise;
 pub mod category;
+pub mod email;
 pub mod flow;
 pub mod history;
 pub mod instalment;

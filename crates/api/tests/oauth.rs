@@ -20,6 +20,7 @@ use rahvo_api::{
     AppState, app,
     auth::oauth::{Kind, ProviderConfig, Providers, Secret},
     config::SignUp,
+    mail::Mailer,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -80,6 +81,11 @@ fn provider(id: &'static str, name: &str, kind: Kind) -> ProviderConfig {
 
 /// A server with both pretend providers.
 async fn server(pool: PgPool, sign_up: SignUp) -> Router {
+    server_and_mail(pool, sign_up).await.0
+}
+
+/// [`server`], and with sign-up open what it sent: it needs email then.
+async fn server_and_mail(pool: PgPool, sign_up: SignUp) -> (Router, Mailer) {
     let issuer = serve(preview_provider::router).await;
     let site = serve(github).await;
     let providers = vec![
@@ -93,11 +99,13 @@ async fn server(pool: PgPool, sign_up: SignUp) -> Router {
         ),
         provider("oidc", "Home", Kind::Oidc { issuer }),
     ];
+    let mailer = Mailer::memory();
     let state = AppState::new(pool)
         .with_sign_up(sign_up)
+        .with_mail((sign_up == SignUp::Open).then(|| mailer.clone()))
         .with_providers(Providers::new(providers, None));
     state.setup.set(CODE);
-    app(state)
+    (app(state), mailer)
 }
 
 /// [`server`], with Alex as its admin.
@@ -363,8 +371,12 @@ async fn a_provider_never_creates_an_account(pool: PgPool) {
     assert_refused(&answer, "oauth_no_account", "oidc");
     assert_eq!(counts(&pool).await, (0, 0));
 
-    // Nor with sign-up open and an admin.
+    // Nor with sign-up open and an admin (who confirmed their email).
     let cookie = admin(&app).await;
+    sqlx::query("UPDATE users SET email_confirmed_at = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
     let answer = sign_in(&app, "oidc", &who).await;
     assert_refused(&answer, "oauth_no_account", "oidc");
     assert_eq!(counts(&pool).await, (1, 0));
@@ -392,6 +404,49 @@ async fn an_account_made_by_signing_up_is_not_linked_by_its_email(pool: PgPool) 
     let answer = sign_in(&app, "oidc", &who).await;
     assert_refused(&answer, "oauth_account_unconfirmed", "oidc");
     assert_eq!(counts(&pool).await, (2, 0));
+}
+
+/// Once the person who signed up types the code sent to the email, it is
+/// theirs: a provider that confirms it opens the account (issue #98).
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_account_made_by_signing_up_is_linked_once_its_email_is_confirmed(pool: PgPool) {
+    let (app, mailer) = server_and_mail(pool.clone(), SignUp::Open).await;
+    admin(&app).await;
+    let body = json!({ "name": "Mia", "email": "mia@example.com", "password": PASSWORD });
+    let answer = call(&app, Method::POST, "/api/sign-up", None, Some(body)).await;
+    assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.body);
+    let cookie = answer.session_cookie();
+    let code = common::code_sent_to(&mailer, "mia@example.com");
+    let body = json!({ "code": code });
+    let answer = call(
+        &app,
+        Method::POST,
+        "/api/me/email/confirm",
+        Some(&cookie),
+        Some(body),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+
+    let who = json!({ "sub": "mia", "email": "mia@example.com", "email_verified": true });
+    let me = assert_signed_in(&app, &sign_in(&app, "oidc", &who).await).await;
+    assert_eq!(me["id"], answer.body["id"]);
+    assert_eq!(counts(&pool).await, (2, 1));
+}
+
+/// An account whose email whoever runs the server gave, asked to confirm it:
+/// signing in with a provider that confirms the same email is enough.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_provider_that_confirms_the_email_confirms_it_for_rahvo(pool: PgPool) {
+    let (app, _) = server_and_mail(pool.clone(), SignUp::Open).await;
+    admin(&app).await;
+    let me = assert_signed_in(&app, &sign_in(&app, "oidc", &alex()).await).await;
+    assert_eq!(me["email_confirmation"], Value::Null);
+    let confirmed: bool = sqlx::query_scalar("SELECT email_confirmed_at IS NOT NULL FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(confirmed);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

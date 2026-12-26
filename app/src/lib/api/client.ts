@@ -90,6 +90,9 @@ import type { ClosedPeriod } from './generated/ClosedPeriod';
 import type { ErrorBody } from './generated/ErrorBody';
 import type { Health } from './generated/Health';
 import type { MainIncomeRequest } from './generated/MainIncomeRequest';
+import type { EmailChange } from './generated/EmailChange';
+import type { EmailCode } from './generated/EmailCode';
+import type { EmailConfirmation } from './generated/EmailConfirmation';
 import type { Me } from './generated/Me';
 import type { Month } from './generated/Month';
 import type { MonthGap } from './generated/MonthGap';
@@ -128,6 +131,7 @@ import type { MonthInstalment } from './generated/MonthInstalment';
 import type { NewInstalments } from './generated/NewInstalments';
 import type { TransferWhy } from './generated/TransferWhy';
 import type { TokenStore } from '../server';
+import { locale } from '../i18n/index.svelte';
 
 export type {
   CategorySpending,
@@ -147,6 +151,7 @@ export type {
   NewTrading212Connection,
   Trading212Environment,
   Trading212Key,
+  EmailConfirmation,
   Health,
   Me,
   OpenBankingStatus,
@@ -277,6 +282,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The paths that send an email: the code that confirms the address. */
+const MAILS = new Set(['/api/sign-up', '/api/me/email/code', '/api/me/email']);
+
 /** The response header in which the API hands a session token to the apps. */
 export const TOKEN_HEADER = 'rahvo-session';
 
@@ -295,6 +303,8 @@ export class Api {
 
   private async send(method: string, path: string, body?: unknown): Promise<Response> {
     const headers: Record<string, string> = { Accept: 'application/json' };
+    // What sends an email writes it in the person's language.
+    if (MAILS.has(path)) headers['Accept-Language'] = locale();
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (this.tokens) headers['Rahvo-Client'] = 'app';
     const token = this.tokens?.get();
@@ -915,6 +925,23 @@ export class Api {
 
   updateProfile(body: ProfileUpdate): Promise<Me> {
     return this.json('PATCH', '/api/me', body);
+  }
+
+  /** Sends a new code to the email to confirm; the server says how long before another. */
+  sendEmailCode(): Promise<Me> {
+    return this.json('POST', '/api/me/email/code');
+  }
+
+  /** Confirms the email with the code sent to it. */
+  confirmEmail(code: string): Promise<Me> {
+    const body: EmailCode = { code };
+    return this.json('POST', '/api/me/email/confirm', body);
+  }
+
+  /** Corrects an email not yet confirmed, and sends the code to the new one. */
+  changeEmail(email: string): Promise<Me> {
+    const body: EmailChange = { email };
+    return this.json('PUT', '/api/me/email', body);
   }
 
   /** Changes the password; signs out the person's other devices, not this one. */

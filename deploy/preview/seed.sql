@@ -83,6 +83,33 @@ WHERE u.id BETWEEN '00000000-0000-4000-8000-000000000002'
   AND alex.subject = '00000000-0000-4000-8000-000000000001'
 ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
 
+-- All of them confirmed their email long ago (issue #98): the preview sends
+-- email, to its pretend mailbox, so an account not confirmed is asked first.
+UPDATE users SET email_confirmed_at = '2026-01-01T00:00:00Z'
+WHERE id BETWEEN '00000000-0000-4000-8000-000000000001'
+             AND '00000000-0000-4000-8000-000000000013'
+  AND email_confirmed_at IS NULL;
+
+-- Uma signed up and hasn't confirmed her email yet: she signs in to the screen
+-- that asks for the code, which goes to /preview-mailbox/. Each start puts her
+-- back there, with the same password as Alex.
+INSERT INTO users (id, name, email)
+VALUES ('00000000-0000-4000-8000-000000000014', 'Uma Unconfirmed', 'unconfirmed@example.com')
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
+-- Back to her address, unless someone signed up with it after she changed it.
+UPDATE users SET email = 'unconfirmed@example.com'
+WHERE id = '00000000-0000-4000-8000-000000000014'
+  AND NOT EXISTS (SELECT 1 FROM users WHERE email = 'unconfirmed@example.com');
+UPDATE users SET email_trusted = false, email_confirmed_at = NULL
+WHERE id = '00000000-0000-4000-8000-000000000014';
+DELETE FROM email_codes WHERE user_id = '00000000-0000-4000-8000-000000000014';
+INSERT INTO identities (user_id, provider, subject, secret_hash)
+SELECT '00000000-0000-4000-8000-000000000014', 'password',
+       '00000000-0000-4000-8000-000000000014', secret_hash
+FROM identities
+WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
+ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
+
 BEGIN;
 
 TRUNCATE categories, hidden_categories, connections, connection_starts, accounts, plan_items, income_sources, declined_payers,

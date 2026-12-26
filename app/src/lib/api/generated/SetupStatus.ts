@@ -8,7 +8,8 @@ import type { SignInProvider } from "./SignInProvider";
  */
 export type SetupStatus = { needed: boolean, 
 /**
- * `RAHVO_SIGN_UP=open`: `POST /api/sign-up` takes new accounts.
+ * `RAHVO_SIGN_UP=open`, and the server sends email to confirm theirs:
+ * `POST /api/sign-up` takes new accounts.
  */
 sign_up_open: boolean, 
 /**

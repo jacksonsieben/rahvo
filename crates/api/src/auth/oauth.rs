@@ -554,7 +554,22 @@ fn now() -> i64 {
 }
 
 /// The account this person may open, linking it the first time.
+/// The provider confirming the account's own email confirms it for Rahvo too.
 async fn account_for(pool: &PgPool, provider: &str, person: &Person) -> Result<Uuid, Failure> {
+    let id = find_or_link(pool, provider, person).await?;
+    let emails = confirmed_emails(&person.emails);
+    sqlx::query(
+        "UPDATE users SET email_confirmed_at = now()
+         WHERE id = $1 AND email = ANY($2) AND email_confirmed_at IS NULL",
+    )
+    .bind(id)
+    .bind(&emails)
+    .execute(pool)
+    .await?;
+    Ok(id)
+}
+
+async fn find_or_link(pool: &PgPool, provider: &str, person: &Person) -> Result<Uuid, Failure> {
     if let Some(id) = linked_user(pool, provider, &person.subject).await? {
         return Ok(id);
     }
@@ -562,8 +577,8 @@ async fn account_for(pool: &PgPool, provider: &str, person: &Person) -> Result<U
     if emails.is_empty() {
         return Err(Refusal::EmailUnconfirmed.into());
     }
-    let found: Option<(Uuid, bool, bool)> = sqlx::query_as(
-        "SELECT u.id, u.email_trusted,
+    let found: Option<(Uuid, bool, bool, bool)> = sqlx::query_as(
+        "SELECT u.id, u.email_trusted, u.email_confirmed_at IS NOT NULL,
                 EXISTS (SELECT 1 FROM identities i WHERE i.user_id = u.id AND i.provider = $2)
          FROM users u
          WHERE u.email = ANY($1)
@@ -574,11 +589,14 @@ async fn account_for(pool: &PgPool, provider: &str, person: &Person) -> Result<U
     .bind(provider)
     .fetch_optional(pool)
     .await?;
-    let id = link(found.map(|(id, email_trusted, linked)| Account {
-        id,
-        email_trusted,
-        linked,
-    }))?;
+    let id = link(
+        found.map(|(id, email_trusted, email_confirmed, linked)| Account {
+            id,
+            email_trusted,
+            email_confirmed,
+            linked,
+        }),
+    )?;
     let added = sqlx::query(
         "INSERT INTO identities (user_id, provider, subject) VALUES ($1, $2, $3)
          ON CONFLICT DO NOTHING",

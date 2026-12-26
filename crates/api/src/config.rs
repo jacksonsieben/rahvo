@@ -10,6 +10,7 @@ use crate::{
     auth::oauth::{Kind, ProviderConfig, Secret},
     enable_banking::Application,
     https,
+    mail::{Security, SmtpConfig},
     vault::MasterKey,
 };
 
@@ -73,6 +74,9 @@ pub struct Config {
     /// `RAHVO_COUNTRY`: the country whose banks the app lists first, two letters
     /// (`PT`). Each person can choose another.
     pub country: String,
+    /// `RAHVO_SMTP_*`: the server that sends email, which confirming an
+    /// account's email needs. Without it sign-up stays closed.
+    pub smtp: Option<SmtpConfig>,
 }
 
 #[derive(Debug, Clone)]
@@ -134,6 +138,7 @@ impl Config {
             })?,
             None => DEFAULT_COUNTRY.to_owned(),
         };
+        let smtp = smtp(var, &read)?;
         Ok(Self {
             database_url,
             listen,
@@ -145,8 +150,81 @@ impl Config {
             trading212_url,
             open_banking,
             country,
+            smtp,
         })
     }
+}
+
+/// The SMTP server, when `RAHVO_SMTP_HOST` names one: then `RAHVO_SMTP_FROM`
+/// is needed too, and the user name and password come together.
+fn smtp(
+    var: impl Fn(&str) -> Option<String>,
+    read: impl Fn(&str) -> Result<String, String>,
+) -> Result<Option<SmtpConfig>, String> {
+    let login = match (
+        var("RAHVO_SMTP_USERNAME"),
+        secret(&var, &read, "RAHVO_SMTP_PASSWORD")?,
+    ) {
+        (Some(user), Some(password)) => Some((user, Secret(password))),
+        (None, None) => None,
+        _ => {
+            return Err(
+                "RAHVO_SMTP_USERNAME and RAHVO_SMTP_PASSWORD go together; set both".to_owned(),
+            );
+        }
+    };
+    let Some(host) = var("RAHVO_SMTP_HOST") else {
+        let others = [
+            "RAHVO_SMTP_PORT",
+            "RAHVO_SMTP_SECURITY",
+            "RAHVO_SMTP_FROM",
+            "RAHVO_SMTP_REPLY_TO",
+        ];
+        if login.is_some() || others.iter().any(|name| var(name).is_some()) {
+            return Err("the RAHVO_SMTP_* variables need RAHVO_SMTP_HOST".to_owned());
+        }
+        return Ok(None);
+    };
+    let port = var("RAHVO_SMTP_PORT")
+        .map(|port| {
+            port.parse::<u16>()
+                .ok()
+                .filter(|port| *port > 0)
+                .ok_or_else(|| format!("RAHVO_SMTP_PORT is a port number, not `{port}`"))
+        })
+        .transpose()?;
+    let security = match var("RAHVO_SMTP_SECURITY") {
+        Some(value) => Security::parse(&value)?,
+        None if port == Some(465) => Security::Tls,
+        None => Security::StartTls,
+    };
+    if security == Security::None && !https::is_this_machine(&host) {
+        return Err(format!(
+            "RAHVO_SMTP_SECURITY=none only goes to this machine, not to {host}: \
+             the password and the codes would cross the network in the clear"
+        ));
+    }
+    let mailbox = |name: &str| {
+        var(name)
+            .map(|value| {
+                value
+                    .parse()
+                    .map_err(|_| format!("{name} is an address, like `Rahvo <no-reply@<domain>>`"))
+            })
+            .transpose()
+    };
+    let from = mailbox("RAHVO_SMTP_FROM")?.ok_or(
+        "RAHVO_SMTP_FROM is needed with RAHVO_SMTP_HOST: who the email comes from, \
+         like `Rahvo <no-reply@<domain>>`",
+    )?;
+    Ok(Some(SmtpConfig {
+        port: port.unwrap_or(security.default_port()),
+        host,
+        security,
+        login,
+        from,
+        reply_to: mailbox("RAHVO_SMTP_REPLY_TO")?,
+    }))
 }
 
 /// A key that only comes from a file: an environment variable shows up in
@@ -394,6 +472,122 @@ mod tests {
     /// `config` with a database and these variables.
     fn with(pairs: &[(&str, &str)]) -> Result<Config, String> {
         config(&[&[("DATABASE_URL", "postgres://x")][..], pairs].concat())
+    }
+
+    #[test]
+    fn smtp_is_off_without_a_host() {
+        assert!(with(&[]).unwrap().smtp.is_none());
+        for name in ["RAHVO_SMTP_FROM", "RAHVO_SMTP_PORT", "RAHVO_SMTP_SECURITY"] {
+            let error = with(&[(name, "x")]).unwrap_err();
+            assert!(error.contains("RAHVO_SMTP_HOST"), "{error}");
+        }
+    }
+
+    #[test]
+    fn smtp_needs_a_sender_and_defaults_to_starttls_on_587() {
+        let error = with(&[("RAHVO_SMTP_HOST", "smtp.example.com")]).unwrap_err();
+        assert!(error.contains("RAHVO_SMTP_FROM"), "{error}");
+
+        let smtp = with(&[
+            ("RAHVO_SMTP_HOST", "smtp.example.com"),
+            ("RAHVO_SMTP_FROM", "Rahvo <no-reply@rahvo.app>"),
+        ])
+        .unwrap()
+        .smtp
+        .unwrap();
+        assert_eq!(smtp.host, "smtp.example.com");
+        assert_eq!((smtp.port, smtp.security), (587, Security::StartTls));
+        assert_eq!(smtp.from.to_string(), "Rahvo <no-reply@rahvo.app>");
+        assert!(smtp.login.is_none() && smtp.reply_to.is_none());
+
+        let error = with(&[
+            ("RAHVO_SMTP_HOST", "smtp.example.com"),
+            ("RAHVO_SMTP_FROM", "not an address"),
+        ])
+        .unwrap_err();
+        assert!(error.contains("RAHVO_SMTP_FROM"), "{error}");
+    }
+
+    #[test]
+    fn smtp_port_465_means_tls() {
+        let base = [
+            ("RAHVO_SMTP_HOST", "smtp.example.com"),
+            ("RAHVO_SMTP_FROM", "no-reply@rahvo.app"),
+        ];
+        let smtp = |extra: &[(&str, &str)]| with(&[&base[..], extra].concat());
+        let tls = smtp(&[("RAHVO_SMTP_PORT", "465")]).unwrap().smtp.unwrap();
+        assert_eq!((tls.port, tls.security), (465, Security::Tls));
+        let tls = smtp(&[("RAHVO_SMTP_SECURITY", "tls")])
+            .unwrap()
+            .smtp
+            .unwrap();
+        assert_eq!((tls.port, tls.security), (465, Security::Tls));
+        let other = smtp(&[("RAHVO_SMTP_PORT", "2587")]).unwrap().smtp.unwrap();
+        assert_eq!((other.port, other.security), (2587, Security::StartTls));
+        for bad in [
+            ("RAHVO_SMTP_PORT", "0"),
+            ("RAHVO_SMTP_PORT", "smtp"),
+            ("RAHVO_SMTP_SECURITY", "ssl"),
+        ] {
+            assert!(smtp(&[bad]).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn smtp_in_the_clear_only_to_this_machine() {
+        let error = with(&[
+            ("RAHVO_SMTP_HOST", "smtp.example.com"),
+            ("RAHVO_SMTP_FROM", "no-reply@rahvo.app"),
+            ("RAHVO_SMTP_SECURITY", "none"),
+        ])
+        .unwrap_err();
+        assert!(error.contains("none"), "{error}");
+
+        let smtp = with(&[
+            ("RAHVO_SMTP_HOST", "127.0.0.1"),
+            ("RAHVO_SMTP_PORT", "2525"),
+            ("RAHVO_SMTP_FROM", "no-reply@rahvo.app"),
+            ("RAHVO_SMTP_SECURITY", "none"),
+        ])
+        .unwrap()
+        .smtp
+        .unwrap();
+        assert_eq!((smtp.port, smtp.security), (2525, Security::None));
+    }
+
+    #[test]
+    fn smtp_login_comes_whole_and_the_password_from_a_file() {
+        let base = [
+            ("DATABASE_URL", "postgres://x"),
+            ("RAHVO_SMTP_HOST", "smtp.example.com"),
+            ("RAHVO_SMTP_FROM", "no-reply@rahvo.app"),
+            ("RAHVO_SMTP_REPLY_TO", "Help <help@rahvo.app>"),
+        ];
+        let read = |extra: &[(&str, &str)]| {
+            Config::from_sources(vars(&[&base[..], extra].concat()), files("hunter2\n"))
+        };
+        let error = read(&[("RAHVO_SMTP_USERNAME", "rahvo")]).unwrap_err();
+        assert!(error.contains("go together"), "{error}");
+
+        let smtp = read(&[
+            ("RAHVO_SMTP_USERNAME", "rahvo"),
+            ("RAHVO_SMTP_PASSWORD_FILE", "/run/secrets/db"),
+        ])
+        .unwrap()
+        .smtp
+        .unwrap();
+        let (user, password) = smtp.login.as_ref().unwrap();
+        assert_eq!((user.as_str(), password.0.as_str()), ("rahvo", "hunter2"));
+        assert_eq!(smtp.reply_to.unwrap().to_string(), "Help <help@rahvo.app>");
+        assert!(!format!("{:?}", smtp.login).contains("hunter2"));
+
+        let error = read(&[
+            ("RAHVO_SMTP_USERNAME", "rahvo"),
+            ("RAHVO_SMTP_PASSWORD", "hunter2"),
+            ("RAHVO_SMTP_PASSWORD_FILE", "/run/secrets/db"),
+        ])
+        .unwrap_err();
+        assert!(!error.contains("hunter2"), "{error}");
     }
 
     #[test]
