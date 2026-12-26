@@ -9,11 +9,12 @@
   import { checkSplit, countOf, splitBody } from '../../lib/entry/draft';
   import { previewOf } from '../../lib/entry/preview.svelte';
   import { t } from '../../lib/i18n/index.svelte';
-  import { eachText, planCells } from '../../lib/instalments';
+  import { chargesIn, eachText, planCells } from '../../lib/instalments';
   import { typedMoney } from '../../lib/money';
   import { amount } from '../../lib/month/text';
   import Svg from '../../lib/ui/Svg.svelte';
   import Actions from '../entry/Actions.svelte';
+  import Choice from '../entry/Choice.svelte';
   import Effects from '../entry/Effects.svelte';
   import Field from '../entry/Field.svelte';
   import Head from '../entry/Head.svelte';
@@ -32,11 +33,11 @@
     (body) => api.previewSplit(desk.today(), body),
   );
   const firsts = $derived(tried.answer?.first_statements ?? []);
+  const fits = $derived(Object.keys(checkSplit(draft)).length === 0);
   const shown = $derived(
-    count !== null && tried.answer?.instalments.length === count && !checkSplit(draft).total
-      ? tried.answer.instalments
-      : [],
+    fits && tried.answer?.instalments.length === count ? tried.answer.instalments : [],
   );
+  const interest = $derived(shown.reduce((sum, one) => sum + chargesIn(one), 0));
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -82,22 +83,64 @@
       {/snippet}
     </Field>
   </div>
-  <Field
-    id="entry-total"
-    label={t('cards.split_total')}
-    hint={t('cards.split_total_hint')}
-    error={desk.errors.total}
-  >
-    {#snippet control(props)}
-      <input
-        {...props}
-        inputmode="decimal"
-        autocomplete="off"
-        placeholder={typedMoney(draft.minor, draft.currency)}
-        bind:value={desk.split.total}
-      />
-    {/snippet}
-  </Field>
+  <Choice
+    name="entry-method"
+    label={t('cards.method')}
+    value={draft.method}
+    options={[
+      { value: 'even', label: t('cards.method_even') },
+      { value: 'fixed', label: t('cards.method_fixed') },
+    ]}
+    onChange={(method) => (desk.split.method = method)}
+  />
+  {#if draft.method === 'fixed'}
+    <div class="cd-two">
+      <Field id="entry-rate" label={t('cards.rate')} error={desk.errors.rate}>
+        {#snippet control(props)}
+          <input
+            {...props}
+            inputmode="decimal"
+            autocomplete="off"
+            placeholder={t('cards.rate_example')}
+            bind:value={desk.split.rate}
+          />
+        {/snippet}
+      </Field>
+      <Field
+        id="entry-interest-tax"
+        label={t('cards.interest_tax')}
+        error={desk.errors.interestTax}
+      >
+        {#snippet control(props)}
+          <input
+            {...props}
+            inputmode="decimal"
+            autocomplete="off"
+            placeholder="4"
+            bind:value={desk.split.interestTax}
+          />
+        {/snippet}
+      </Field>
+    </div>
+    <p class="small muted">{t('cards.method_fixed_text')}</p>
+  {:else}
+    <Field
+      id="entry-total"
+      label={t('cards.split_total')}
+      hint={t('cards.split_total_hint')}
+      error={desk.errors.total}
+    >
+      {#snippet control(props)}
+        <input
+          {...props}
+          inputmode="decimal"
+          autocomplete="off"
+          placeholder={typedMoney(draft.minor, draft.currency)}
+          bind:value={desk.split.total}
+        />
+      {/snippet}
+    </Field>
+  {/if}
   {#if shown.length > 0}
     {@const last = shown.at(-1)}
     <div class="cd-preview" aria-live="polite">
@@ -113,6 +156,12 @@
           </dt>
           <dd class="amount">{eachText(shown, draft.currency)}</dd>
         </div>
+        {#if interest > 0}
+          <div>
+            <dt>{t('cards.split_interest')}</dt>
+            <dd class="amount">{figure(interest)}</dd>
+          </div>
+        {/if}
       </dl>
       <p>{t('cards.split_text', { count: shown.length, amount: figure(draft.minor) })}</p>
     </div>

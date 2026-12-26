@@ -8,7 +8,16 @@
   import { TINT } from '../../lib/dm';
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { t } from '../../lib/i18n/index.svelte';
-  import { isSplit, planCells, statesOf, sumOf, toCome } from '../../lib/instalments';
+  import {
+    chargesIn,
+    hasTheRest,
+    interestText,
+    isSplit,
+    planCells,
+    statesOf,
+    sumOf,
+    toCome,
+  } from '../../lib/instalments';
   import { money } from '../../lib/money';
   import { mark } from '../../lib/month/cascade';
   import { amount } from '../../lib/month/text';
@@ -32,7 +41,7 @@
   const goesOn = $derived(!plan.ended && left.length > 0);
 
   const fields = $derived.by(() => {
-    const { bought_on, purchase_minor, total_minor, ended, made_on } = plan;
+    const { bought_on, purchase_minor, total_minor, interest, ended, made_on } = plan;
     const rows: { label: string; value: string }[] = [];
     if (bought_on) rows.push({ label: t('cards.plan_bought'), value: weekDay(bought_on) });
     rows.push({
@@ -59,6 +68,7 @@
             ? figure(total_minor - purchase_minor)
             : t('cards.plan_no_interest'),
       });
+    if (interest) rows.push({ label: t('cards.plan_rate'), value: interestText(interest) });
     if (ended) {
       const key = ended.why === 'refunded' ? 'cards.plan_refunded' : 'cards.plan_paid_off';
       rows.push({ label: t('cards.plan_ended'), value: t(key, { month: monthName(ended.month) }) });
@@ -70,12 +80,48 @@
     return rows;
   });
 
+  /** What an instalment is made of, and who says so. */
+  function madeOf(one: Instalment): string {
+    const parts: string[] = [];
+    if (one.charges) {
+      const { interest, tax } = one.charges;
+      const seen = interest.transaction_id !== null || tax.transaction_id !== null;
+      parts.push(
+        t('cards.inst_capital', { amount: figure(one.capital_minor) }),
+        t('cards.inst_charges', { amount: figure(chargesIn(one)) }),
+        t(seen ? 'cards.charges_from_bank' : 'cards.charges_worked_out'),
+      );
+    }
+    if (one.by_hand) parts.push(t('cards.capital_by_you'));
+    return parts.join(' · ');
+  }
+  /** Of the bank's own lines, and of the rest a plan ends with, there is nothing to say. */
+  const corrects = (one: Instalment) => split && (plan.interest !== null || !hasTheRest(plan, one));
+
   function lead({ state }: Instalment): string {
     if (state === 'billed') return mark('square', TINT.square);
     if (state === 'open') return mark('half', TINT.half);
     return state === 'unseen' ? mark('square', 'var(--ink-3)') : mark('ring', 'var(--ink-3)');
   }
 </script>
+
+{#snippet inside(one: Instalment)}
+  <span class="lrow__lead"><Svg svg={lead(one)} /></span>
+  <span class="lrow__body">
+    <span class="lrow__title d-block">
+      {t('cards.inst_line', { number: one.number, count: plan.instalments.length })}
+    </span>
+    <span class="lrow__meta d-block">
+      {t('cards.plan_on', { month: monthName(one.month) })} · {shortDay(one.on)} · {t(
+        one.state === 'dropped' ? 'cards.state_billed' : `cards.state_${one.state}`,
+      )}
+    </span>
+    {#if madeOf(one)}<span class="lrow__meta d-block">{madeOf(one)}</span>{/if}
+  </span>
+  <span class="lrow__trail amount">
+    <Amount value={money(0 - one.amount_minor, currency)} />
+  </span>
+{/snippet}
 
 <div class="en-form">
   <Head {desk} over={t('cards.plan_over', { card: card?.name ?? '' })} title={plan.name || '—'} />
@@ -108,24 +154,23 @@
     </div>
     <ul class="list cd-plan">
       {#each listed as one (one.number)}
-        <li class="lrow">
-          <span class="lrow__lead"><Svg svg={lead(one)} /></span>
-          <span class="lrow__body">
-            <span class="lrow__title d-block">
-              {t('cards.inst_line', { number: one.number, count: plan.instalments.length })}
-            </span>
-            <span class="lrow__meta d-block">
-              {t('cards.plan_on', { month: monthName(one.month) })} · {shortDay(one.on)} · {t(
-                one.state === 'dropped' ? 'cards.state_billed' : `cards.state_${one.state}`,
-              )}
-            </span>
-          </span>
-          <span class="lrow__trail amount">
-            <Amount value={money(0 - one.amount_minor, currency)} />
-          </span>
+        <li>
+          {#if corrects(one)}
+            <button
+              class="lrow"
+              type="button"
+              disabled={desk.busy}
+              onclick={() => desk.startCorrection(one.number)}
+            >
+              {@render inside(one)}
+            </button>
+          {:else}
+            <div class="lrow">{@render inside(one)}</div>
+          {/if}
         </li>
       {/each}
     </ul>
+    {#if split}<p class="small muted">{t('cards.correct_hint')}</p>{/if}
   </section>
   {#if split && first}
     <p class="small muted">

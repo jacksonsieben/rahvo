@@ -1282,6 +1282,9 @@ async fn merge(
                                OR EXISTS (SELECT 1 FROM instalment_plans p
                                           WHERE p.user_id = t.user_id
                                             AND p.transaction_id = t.id)
+                               OR EXISTS (SELECT 1 FROM instalment_corrections c
+                                          WHERE c.user_id = t.user_id
+                                            AND t.id IN (c.interest_id, c.tax_id))
                                OR EXISTS (SELECT 1 FROM declined_instalments n
                                           WHERE n.user_id = t.user_id
                                             AND n.transaction_id = t.id)

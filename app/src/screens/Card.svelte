@@ -58,6 +58,7 @@
     'split-tx',
     'plan',
     'end-plan',
+    'correct-instalment',
   ];
   /** How many of the other statements show at first. */
   const FEW = 6;

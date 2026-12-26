@@ -1,5 +1,6 @@
+use super::interest::{RATE_MAX, TAX_MAX};
 use super::*;
-use crate::card::{Moves, Status, Terms, statements};
+use crate::card::{Moves, Statement, Status, Terms, statements};
 
 fn day(text: &str) -> NaiveDate {
     text.parse().unwrap()
@@ -37,8 +38,10 @@ fn split(count: u32, total_minor: i64, first: &str) -> Plan {
             count,
             total_minor,
             first: day(first),
+            interest: None,
         }),
         ended: None,
+        corrections: BTreeMap::new(),
     }
 }
 
@@ -334,4 +337,311 @@ fn the_first_one_is_on_the_purchases_statement_or_soon_after() {
     let none = Calendar::default();
     assert_eq!(none.month_on(day("2026-10-28")), day("2026-10-01"));
     assert_eq!(none.closes_on(day("2026-11-01")), day("2026-11-30"));
+}
+
+/* ------------------------------------------------------ a fixed payment */
+
+/// 9.9% a year, and 4% of tax on it.
+fn activo() -> Interest {
+    Interest::new(9_900, 4_000).unwrap()
+}
+
+fn fixed(purchase: u128, count: u32, cost_minor: i64) -> Plan {
+    Plan {
+        id: Uuid::from_u128(PLAN.as_u128() + (purchase << 8)),
+        transaction: Uuid::from_u128(purchase),
+        split: Some(Split {
+            count,
+            total_minor: cost_minor,
+            first: day("2026-12-01"),
+            interest: Some(activo()),
+        }),
+        ended: None,
+        corrections: BTreeMap::new(),
+    }
+}
+
+fn sofa() -> Purchase {
+    bought(1, "2026-12-02", -73_000, "Sofa")
+}
+
+/// Of each instalment: what it asks for, its capital, its interest and its tax.
+fn parts(worked: &Worked) -> Vec<(i64, i64, i64, i64)> {
+    let one = |one: &Instalment| {
+        let charges = one.charges.unwrap();
+        let (interest, tax) = (charges.interest.amount_minor, charges.tax.amount_minor);
+        (one.amount_minor, one.capital_minor, interest, tax)
+    };
+    worked.instalments.iter().map(one).collect()
+}
+
+/// What the statements make of these lines.
+fn billed(
+    found: &Instalments,
+    lines: &[Purchase],
+    paid: &[(&str, i64)],
+    on: &str,
+) -> Vec<Statement> {
+    let line = |id, on, amount_minor, kind| Line {
+        id,
+        on,
+        amount_minor,
+        kind,
+    };
+    let bought = lines
+        .iter()
+        .map(|one| line(one.id, one.on, one.amount_minor, LineKind::Purchase));
+    let paid = paid
+        .iter()
+        .map(|(on, minor)| line(Uuid::from_u128(999), day(on), *minor, LineKind::Payment));
+    let all: Vec<Line> = bought.chain(paid).collect();
+    let terms = calendar().terms.unwrap();
+    statements(terms, &Moves::new(), &found.billed(&all), day(on))
+}
+
+#[test]
+fn a_fixed_payment_has_more_capital_each_month() {
+    let found = of(&[fixed(1, 3, 73_000)], &[sofa()], "2026-12-18");
+    let sofa = &found.plans[0];
+    assert_eq!(
+        parts(sofa),
+        [
+            (24_752, 24_126, 602, 24),
+            (24_752, 24_333, 403, 16),
+            (24_751, 24_541, 202, 8),
+        ]
+    );
+    assert_eq!(sofa.total_minor, 74_255);
+    assert_eq!(sofa.purchase_minor, Some(73_000));
+}
+
+#[test]
+fn a_fixed_payment_pays_off_the_purchase_whatever_the_rate() {
+    for (rate, tax) in [(1, 0), (9_900, 4_000), (180_000, 0), (RATE_MAX, TAX_MAX)] {
+        for count in [2, 3, 12, 99] {
+            for cost in [1, 99, 73_000, 99_999_999] {
+                let mut plan = fixed(1, count, cost);
+                plan.split.as_mut().unwrap().interest = Interest::new(rate, tax);
+                let purchase = bought(1, "2026-12-02", -cost, "Sofa");
+                let found = of(&[plan], &[purchase], "2026-12-18");
+                let all = &found.plans[0].instalments;
+                let what = format!("{cost} in {count} at {rate} and {tax}");
+                let capital: i64 = all.iter().map(|one| one.capital_minor).sum();
+                assert_eq!(capital, cost, "{what}");
+                assert!(all.iter().all(|one| one.capital_minor >= 0), "{what}");
+            }
+        }
+    }
+    assert_eq!(Interest::new(0, 4_000), None);
+    assert_eq!(Interest::new(RATE_MAX + 1, 0), None);
+    assert_eq!(Interest::new(9_900, TAX_MAX + 1), None);
+}
+
+/// Three purchases in 3, and what the bank wrote on the statement that bills
+/// their first instalments.
+fn three() -> (Vec<Plan>, Vec<Purchase>) {
+    let plans = vec![
+        fixed(1, 3, 73_000),
+        fixed(2, 3, 30_000),
+        fixed(3, 3, 45_000),
+    ];
+    let lines = vec![
+        sofa(),
+        bought(2, "2026-12-03", -30_000, "Lamp"),
+        bought(3, "2026-12-04", -45_000, "Desk"),
+        // Charged once, for splitting them.
+        bought(10, "2026-12-05", -103, "IMP DO SELO S/PAG FRAC"),
+        bought(11, "2026-12-05", -42, "IMP DO SELO S/PAG FRAC"),
+        bought(12, "2026-12-05", -63, "IMP DO SELO S/PAG FRAC"),
+        // The bank's own rounding: a cent more than the first should be.
+        bought(20, "2026-12-27", -371, "JUROS PAG FRAC"),
+        bought(21, "2026-12-27", -248, "JUROS PAG FRAC"),
+        bought(22, "2026-12-27", -603, "JUROS PAG FRAC"),
+        bought(30, "2026-12-27", -10, "IMP DO SELO S/JUROS"),
+        bought(31, "2026-12-27", -15, "IMP DO SELO S/JUROS"),
+        bought(32, "2026-12-27", -24, "IMP DO SELO S/JUROS"),
+        bought(40, "2026-12-20", -2_000, "Bakery"),
+    ];
+    (plans, lines)
+}
+
+#[test]
+fn the_banks_lines_of_interest_are_of_the_purchase_they_match() {
+    let (plans, lines) = three();
+    let found = of(&plans, &lines, "2026-12-28");
+    let said = |at: usize| {
+        let charges = found.plans[at].instalments[0].charges.unwrap();
+        [charges.interest, charges.tax].map(|one| (one.transaction.unwrap().as_u128(), one.by_hand))
+    };
+    assert_eq!(said(0), [(22, false), (32, false)]);
+    assert_eq!(said(1), [(21, false), (30, false)]);
+    assert_eq!(said(2), [(20, false), (31, false)]);
+    // The month asks for the same: a cent more of interest is one less of capital.
+    assert_eq!(parts(&found.plans[0])[0], (24_752, 24_125, 603, 24));
+    // The next ones have no line yet.
+    let next = found.plans[0].instalments[1].charges.unwrap();
+    assert_eq!(next.interest.transaction, None);
+    assert_eq!(next.interest.amount_minor, 403);
+}
+
+#[test]
+fn a_statement_of_fixed_payments_paid_in_full_leaves_nothing() {
+    let (plans, lines) = three();
+    let found = of(&plans, &lines, "2027-01-20");
+    // Three payments, the tax charged once and the bakery.
+    let payments: i64 = [73_000, 30_000, 45_000]
+        .iter()
+        .map(|cost| activo().payment(*cost, 3))
+        .sum();
+    let asked = payments + 103 + 42 + 63 + 2_000;
+    let all = billed(&found, &lines, &[("2027-01-08", asked)], "2027-01-20");
+    let december = &all[0];
+    assert_eq!(december.total_minor, asked);
+    assert_eq!(december.instalments_minor, payments);
+    assert_eq!((december.instalments, december.purchases), (3, 4));
+    assert_eq!(december.status, Status::Paid);
+    assert_eq!(december.left_minor(), 0);
+    assert_eq!(all[1].carried_minor, 0);
+}
+
+#[test]
+fn a_line_that_is_no_charge_of_an_instalment_stays_a_line() {
+    for (on, amount, what) in [
+        ("2026-12-27", -602, "Juros Bar"),
+        ("2026-12-27", -900, "JUROS DE MORA"),
+        ("2026-12-28", -602, "JUROS PAG FRAC"),
+        ("2026-12-27", -24, "IMP DO SELO S/PAG FRAC"),
+        ("2026-12-27", -602, "Bakery"),
+    ] {
+        let lines = [sofa(), bought(2, on, amount, what)];
+        let found = of(&[fixed(1, 3, 73_000)], &lines, "2026-12-28");
+        let is_one = found.plans[0].charge_lines().count() == 1;
+        // The bar says it and costs just that: there is no telling it apart.
+        assert_eq!(is_one, what == "Juros Bar", "{what} {on}");
+    }
+}
+
+#[test]
+fn the_user_says_which_line_it_is() {
+    let lines = [
+        sofa(),
+        bought(2, "2026-12-27", -602, "JUROS PAG FRAC"),
+        bought(3, "2026-12-29", -750, "Encargos"),
+    ];
+    let mut plan = fixed(1, 3, 73_000);
+    let said = Correction {
+        interest: Some(Uuid::from_u128(3)),
+        ..Correction::default()
+    };
+    plan.corrections.insert(1, said);
+    let found = of(&[plan.clone()], &lines, "2026-12-30");
+    let first = found.plans[0].instalments[0];
+    let interest = first.charges.unwrap().interest;
+    assert_eq!(interest.transaction, Some(Uuid::from_u128(3)));
+    assert!(interest.by_hand);
+    assert_eq!((first.amount_minor, first.capital_minor), (24_752, 23_978));
+    // The other is a line of the statement again.
+    let statement = &billed(&found, &lines, &[], "2026-12-30")[0];
+    assert_eq!(statement.total_minor, 24_752 + 602);
+
+    // A purchase that is split itself is no charge, nor is a line that is gone.
+    for id in [1, 77] {
+        let line = Some(Uuid::from_u128(id));
+        plan.corrections.get_mut(&1).unwrap().interest = line;
+        let found = of(&[plan.clone()], &lines, "2026-12-30");
+        let interest = found.plans[0].instalments[0].charges.unwrap().interest;
+        assert_eq!(interest.transaction, Some(Uuid::from_u128(2)));
+    }
+}
+
+fn with_capital(mut plan: Plan, said: &[(u32, i64)]) -> Plan {
+    for (number, capital) in said {
+        plan.corrections.entry(*number).or_default().capital_minor = Some(*capital);
+    }
+    plan
+}
+
+#[test]
+fn a_capital_set_by_hand_leaves_its_difference_to_the_last() {
+    let capitals = |plan: Plan| -> Vec<i64> {
+        let found = of(&[plan], &[sofa()], "2026-12-18");
+        let all = found.plans[0].instalments.iter();
+        all.map(|one| one.capital_minor).collect()
+    };
+    let plan = || fixed(1, 3, 73_000);
+    // The second has the interest of what is then owed.
+    assert_eq!(
+        capitals(with_capital(plan(), &[(1, 24_000)])),
+        [24_000, 24_332, 24_668]
+    );
+    assert_eq!(
+        capitals(with_capital(plan(), &[(3, 25_000)])),
+        [24_126, 23_874, 25_000]
+    );
+    let whole = [(1, 24_000), (2, 24_000), (3, 25_000)];
+    assert_eq!(
+        capitals(with_capital(plan(), &whole)),
+        [24_000, 24_000, 25_000]
+    );
+    assert_eq!(
+        capitals(with_capital(plan(), &[(1, 73_000)])),
+        [73_000, 0, 0]
+    );
+    // In equal parts too.
+    let mut even = with_capital(plan(), &[(1, 25_000)]);
+    even.split.as_mut().unwrap().interest = None;
+    assert_eq!(capitals(even), [25_000, 24_333, 23_667]);
+}
+
+#[test]
+fn what_a_capital_may_be() {
+    let worked = |plan: Plan| of(&[plan], &[sofa()], "2026-12-18").plans.remove(0);
+    let plan = || fixed(1, 3, 73_000);
+    let first = worked(with_capital(plan(), &[(1, 24_000)]));
+    assert!(first.may_have(1, 0));
+    assert!(first.may_have(1, 73_000));
+    assert!(!first.may_have(1, 73_001));
+    assert!(!first.may_have(1, -1));
+    assert!(first.may_have(2, 49_000));
+    assert!(!first.may_have(2, 49_001));
+    assert!(!first.may_have(4, 100));
+    // With all the others set, it can only be the rest.
+    let two = worked(with_capital(plan(), &[(1, 24_000), (2, 24_000)]));
+    assert!(two.may_have(3, 25_000));
+    assert!(!two.may_have(3, 24_999));
+    // The one it ends at has the rest, and the ones after it nothing.
+    let ended = worked(Plan {
+        ended: Some(day("2027-01-01")),
+        ..plan()
+    });
+    assert!(ended.may_have(1, 20_000));
+    assert!(!ended.may_have(2, 20_000));
+    assert!(!ended.may_have(3, 20_000));
+}
+
+#[test]
+fn a_fixed_payment_paid_off_early_has_the_interest_until_then() {
+    let plan = Plan {
+        ended: Some(day("2027-01-01")),
+        ..with_capital(fixed(1, 3, 73_000), &[(3, 1_000)])
+    };
+    let found = of(&[plan], &[sofa()], "2026-12-18");
+    let all = &found.plans[0].instalments;
+    assert_eq!(
+        (all[1].capital_minor, all[1].amount_minor),
+        (48_874, 49_293)
+    );
+    assert_eq!((all[2].amount_minor, all[2].state), (0, State::Dropped));
+    assert_eq!(all[2].charges, None);
+}
+
+#[test]
+fn a_line_of_interest_is_never_asked_about_as_an_instalment() {
+    let lines = [
+        sofa(),
+        bought(2, "2026-12-27", -602, "JUROS PAG FRAC 01/03"),
+    ];
+    let found = of(&[fixed(1, 3, 73_000)], &lines, "2026-12-28");
+    assert!(found.found.is_empty());
+    assert_eq!(found.plans[0].transactions(), [1, 2].map(Uuid::from_u128));
 }

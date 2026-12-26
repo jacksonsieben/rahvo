@@ -5,7 +5,9 @@
 //! way a plan only says which transaction it is about; its instalments are
 //! worked out here every time.
 
-use std::collections::{HashMap, HashSet};
+pub mod interest;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{Datelike, Days, Months, NaiveDate};
 use uuid::Uuid;
@@ -14,6 +16,7 @@ use crate::{
     card::{Calendar, Line, LineKind, month_of},
     transfer::words::words,
 };
+use interest::{Charge, Expected, Interest, Of};
 
 pub const COUNT_MIN: u32 = 2;
 pub const COUNT_MAX: u32 = 99;
@@ -22,7 +25,7 @@ pub const COUNT_MAX: u32 = 99;
 const FIRST_LATER: u32 = 2;
 
 /// What the user said of a purchase.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub id: Uuid,
     /// The whole purchase, or any of the lines when the bank writes one for each
@@ -32,17 +35,44 @@ pub struct Plan {
     pub split: Option<Split>,
     /// The month of the statement it ends at: paid off early, or refunded.
     pub ended: Option<NaiveDate>,
+    /// What the user corrected, by the number of the instalment.
+    pub corrections: BTreeMap<u32, Correction>,
+}
+
+/// What the user says of one instalment of a split. What isn't said is worked
+/// out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Correction {
+    /// The part of the purchase it pays.
+    pub capital_minor: Option<i64>,
+    /// The bank's line of its interest.
+    pub interest: Option<Uuid>,
+    /// The bank's line of the tax on that interest.
+    pub tax: Option<Uuid>,
+}
+
+impl Correction {
+    fn line(&self, charge: Charge) -> Option<Uuid> {
+        match charge {
+            Charge::Interest => self.interest,
+            Charge::Tax => self.tax,
+        }
+    }
 }
 
 /// How a whole purchase is spread over the statements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Split {
     pub count: u32,
-    /// What is paid in the end: more than the purchase when the instalments have
-    /// interest inside.
+    /// What the instalments pay off. In equal parts, what is paid in the end:
+    /// more than the purchase when they have interest inside. With `interest`,
+    /// what the purchase cost.
     pub total_minor: i64,
     /// The month of the first statement that bills one.
     pub first: NaiveDate,
+    /// `None`: equal parts. Otherwise every month asks for the same, with this
+    /// inside.
+    pub interest: Option<Interest>,
 }
 
 /// Money out of a card: what may be paid in instalments.
@@ -92,6 +122,29 @@ pub struct Instalment {
     pub state: State,
     /// The bank's own line of it.
     pub transaction: Option<Uuid>,
+    /// What it takes off the purchase: all of it but the charges.
+    pub capital_minor: i64,
+    /// The user said what its capital is.
+    pub by_hand: bool,
+    /// What the bank charges in it, when the payment is fixed.
+    pub charges: Option<Charges>,
+}
+
+/// The interest inside an instalment, and the tax on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Charges {
+    pub interest: Charged,
+    pub tax: Charged,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Charged {
+    pub amount_minor: i64,
+    /// The bank's line of it, whose amount it then is. Without one it is worked
+    /// out.
+    pub transaction: Option<Uuid>,
+    /// The user said which line it is.
+    pub by_hand: bool,
 }
 
 /// A plan with its instalments.
@@ -105,6 +158,8 @@ pub struct Worked {
     /// The purchase as the bank booked it, when it is one line.
     pub purchase_minor: Option<i64>,
     pub total_minor: i64,
+    /// Set when the payment is fixed, with this inside.
+    pub interest: Option<Interest>,
     pub ended: Option<NaiveDate>,
     /// All of them, in order.
     pub instalments: Vec<Instalment>,
@@ -118,12 +173,47 @@ impl Worked {
     /// The transactions of the record it is made of.
     pub fn transactions(&self) -> Vec<Uuid> {
         if self.purchase_minor.is_some() {
-            return vec![self.transaction];
+            return std::iter::once(self.transaction)
+                .chain(self.charge_lines())
+                .collect();
         }
         self.instalments
             .iter()
             .filter_map(|one| one.transaction)
             .collect()
+    }
+
+    /// The bank's lines of the interest and the tax inside its instalments.
+    pub fn charge_lines(&self) -> impl Iterator<Item = Uuid> {
+        self.instalments
+            .iter()
+            .filter_map(|one| one.charges)
+            .flat_map(|charges| [charges.interest.transaction, charges.tax.transaction])
+            .flatten()
+    }
+
+    /// Whether the user may say that instalment `number` has this capital: with
+    /// the others they said, it can't pass what is paid off, and something has to
+    /// have the rest.
+    pub fn may_have(&self, number: u32, capital_minor: i64) -> bool {
+        let billed = || {
+            self.instalments
+                .iter()
+                .filter(|one| one.state != State::Dropped)
+        };
+        // The one it ends at has the rest, whatever it is.
+        let end = self.ended.and(billed().last()).map(|one| one.number);
+        if end == Some(number) || !billed().any(|one| one.number == number) {
+            return false;
+        }
+        let whole: i64 = billed().map(|one| one.capital_minor).sum();
+        let others = || billed().filter(|one| one.number != number);
+        let said: i64 = others()
+            .filter(|one| one.by_hand)
+            .map(|one| one.capital_minor)
+            .sum();
+        let rest = whole - said - capital_minor;
+        capital_minor >= 0 && (rest == 0 || (rest > 0 && others().any(|one| !one.by_hand)))
     }
 
     /// What is still to be paid.
@@ -164,9 +254,11 @@ impl Instalments {
             .filter(|plan| plan.split.is_some())
             .map(|plan| plan.transaction)
             .collect();
+        let charged = charged(plans, &by_id, calendar, today);
+        let charges: HashSet<Uuid> = charged.values().map(|(line, _)| line.id).collect();
         let mut lines: Vec<Written> = purchases
             .iter()
-            .filter(|one| !split.contains(&one.id))
+            .filter(|one| !split.contains(&one.id) && !charges.contains(&one.id))
             .filter_map(Written::of)
             .collect();
         lines.sort_by_key(|line| (line.purchase.booked_on, line.purchase.id));
@@ -176,12 +268,8 @@ impl Instalments {
                 continue;
             };
             if let Some(how) = plan.split {
-                let ended = plan.ended;
-                let worked = split_up(purchase, how, ended, calendar, today);
-                all.plans.push(Worked {
-                    plan: Some(plan.id),
-                    ..worked
-                });
+                all.plans
+                    .push(split_up(purchase, plan, how, &charged, calendar, today));
             } else if let Some(at) = lines
                 .iter()
                 .position(|line| line.purchase.id == plan.transaction)
@@ -219,10 +307,11 @@ impl Instalments {
         self.plans.iter().flat_map(lines).collect()
     }
 
-    /// What the statements bill: `lines` with each purchase the user split
-    /// replaced by its instalments, on the closing dates of their statements.
+    /// What the statements bill: `lines` with each purchase the user split, and
+    /// the bank's lines of its interest, replaced by its instalments, on the
+    /// closing dates of their statements.
     pub fn billed(&self, lines: &[Line]) -> Vec<Line> {
-        let split: HashSet<Uuid> = self.splits().map(|worked| worked.transaction).collect();
+        let split: HashSet<Uuid> = self.splits().flat_map(Worked::transactions).collect();
         let numbered = self.of_line();
         let own = self.plans.iter().flat_map(|worked| &worked.instalments);
         let booked: HashMap<Uuid, NaiveDate> = own
@@ -286,56 +375,163 @@ fn shares(total_minor: i64, count: u32) -> impl Iterator<Item = i64> {
     std::iter::once(first).chain(std::iter::repeat_n(each, count as usize - 1))
 }
 
+/// The bank's line of each charge, and whether the user said so.
+type ChargeLines<'a> = HashMap<Of, (&'a Purchase, bool)>;
+
+/// The bank's lines of what it charges in the instalments of a fixed payment: the
+/// ones the user said, then the ones that are found.
+fn charged<'a>(
+    plans: &[Plan],
+    purchases: &HashMap<Uuid, &'a Purchase>,
+    calendar: &Calendar,
+    today: NaiveDate,
+) -> ChargeLines<'a> {
+    // What is in a plan of its own is no charge.
+    let mut taken: HashSet<Uuid> = plans.iter().map(|plan| plan.transaction).collect();
+    let fixed: Vec<(&Plan, Split, &Purchase)> = plans
+        .iter()
+        .filter_map(|plan| {
+            let split = plan.split.filter(|split| split.interest.is_some())?;
+            Some((plan, split, *purchases.get(&plan.transaction)?))
+        })
+        .collect();
+    let mut lines = ChargeLines::new();
+    for (plan, _, _) in &fixed {
+        for (number, said) in &plan.corrections {
+            for charge in [Charge::Interest, Charge::Tax] {
+                let line = said.line(charge).and_then(|id| purchases.get(&id));
+                if let Some(line) = line.filter(|line| taken.insert(line.id)) {
+                    lines.insert((plan.id, *number, charge), (*line, true));
+                }
+            }
+        }
+    }
+    // What each should be, to tell the bank's lines by.
+    let mut expected = Vec::new();
+    for (plan, split, purchase) in fixed {
+        let worked = split_up(purchase, plan, split, &lines, calendar, today);
+        for one in &worked.instalments {
+            let Some(charges) = one.charges else { continue };
+            for (charge, charged) in [
+                (Charge::Interest, charges.interest),
+                (Charge::Tax, charges.tax),
+            ] {
+                if charged.transaction.is_none() {
+                    expected.push(Expected {
+                        of: (plan.id, one.number, charge),
+                        month: one.month,
+                        amount_minor: charged.amount_minor,
+                    });
+                }
+            }
+        }
+    }
+    let found = interest::lines_of(&expected, purchases.values().copied(), &taken, |on| {
+        calendar.month_on(on)
+    });
+    lines.extend(found.into_iter().map(|(of, line)| (of, (line, false))));
+    lines
+}
+
 fn split_up(
     purchase: &Purchase,
+    plan: &Plan,
     split: Split,
-    ended: Option<NaiveDate>,
+    charged: &ChargeLines,
     calendar: &Calendar,
     today: NaiveDate,
 ) -> Worked {
     let open = calendar.month_on(today);
+    let billed_in = |number: u32| split.first + Months::new(number - 1);
+    let end = plan
+        .ended
+        .and_then(|ended| (1..=split.count).find(|number| ended <= billed_in(*number)));
+    let last = end.unwrap_or(split.count);
+    // The one it ends at has the rest, whatever was said of it before.
+    let said = |number: u32| {
+        plan.corrections
+            .get(&number)
+            .and_then(|said| said.capital_minor)
+            .filter(|_| number <= last && end != Some(number))
+    };
+    // The last one that the user didn't set has what the others leave.
+    let has_the_rest = (1..=last).rev().find(|number| said(*number).is_none());
+    let mut said_later: i64 = (1..=last).filter_map(said).sum();
+    let payment = split
+        .interest
+        .map(|interest| interest.payment(split.total_minor, split.count));
+
     let mut left = split.total_minor;
-    let mut over = false;
-    let instalments = (1..=split.count)
-        .zip(shares(split.total_minor, split.count))
-        .map(|(number, share)| {
-            let month = split.first + Months::new(number - 1);
-            let on = calendar.closes_on(month);
-            let mut one = Instalment {
-                number,
-                month,
-                on,
-                amount_minor: share,
-                state: if month < open {
-                    State::Billed
-                } else if month == open {
-                    State::Open
-                } else {
-                    State::ToCome
+    let mut instalments = Vec::new();
+    for (number, share) in (1..=split.count).zip(shares(split.total_minor, split.count)) {
+        let month = billed_in(number);
+        let state = if number > last {
+            State::Dropped
+        } else if month < open {
+            State::Billed
+        } else if month == open {
+            State::Open
+        } else {
+            State::ToCome
+        };
+        let charges = split.interest.filter(|_| number <= last).map(|interest| {
+            let line = |charge| charged.get(&(plan.id, number, charge));
+            let one = |charge, worked_out| match line(charge) {
+                Some((line, by_hand)) => Charged {
+                    amount_minor: -line.amount_minor,
+                    transaction: Some(line.id),
+                    by_hand: *by_hand,
                 },
-                transaction: None,
+                None => Charged {
+                    amount_minor: worked_out,
+                    transaction: None,
+                    by_hand: false,
+                },
             };
-            if over {
-                one.amount_minor = 0;
-                one.state = State::Dropped;
-            } else if ended.is_some_and(|ended| ended <= month) {
-                one.amount_minor = left;
-                over = true;
+            let (interest, tax) = interest.on(left);
+            Charges {
+                interest: one(Charge::Interest, interest),
+                tax: one(Charge::Tax, tax),
             }
-            left -= one.amount_minor;
-            one
-        })
-        .collect();
+        });
+        let charges_minor =
+            charges.map_or(0, |all| all.interest.amount_minor + all.tax.amount_minor);
+        let by_hand = said(number);
+        said_later -= by_hand.unwrap_or(0);
+        let room = left - said_later;
+        let capital_minor = match by_hand {
+            _ if number > last => 0,
+            Some(capital) => capital.min(left),
+            None if has_the_rest == Some(number) => room,
+            None => payment
+                .map_or(share, |payment| payment - charges_minor)
+                .min(room),
+        };
+        let capital_minor = capital_minor.max(0);
+        left -= capital_minor;
+        instalments.push(Instalment {
+            number,
+            month,
+            on: calendar.closes_on(month),
+            amount_minor: capital_minor + charges_minor,
+            state,
+            transaction: None,
+            capital_minor,
+            by_hand: by_hand.is_some(),
+            charges,
+        });
+    }
     Worked {
-        plan: None,
+        plan: Some(plan.id),
         transaction: purchase.id,
         name: purchase
             .counterparty
             .clone()
             .unwrap_or_else(|| purchase.description.clone()),
         purchase_minor: Some(-purchase.amount_minor),
-        total_minor: split.total_minor,
-        ended,
+        total_minor: instalments.iter().map(|one| one.amount_minor).sum(),
+        interest: split.interest,
+        ended: plan.ended,
         instalments,
     }
 }
@@ -364,11 +560,15 @@ fn from_lines(
                 ),
             };
             let month = calendar.month_on(on);
+            let amount_minor = seen.map_or(usual, |line| -line.purchase.amount_minor);
             Instalment {
                 number,
                 month,
                 on,
-                amount_minor: seen.map_or(usual, |line| -line.purchase.amount_minor),
+                amount_minor,
+                capital_minor: amount_minor,
+                by_hand: false,
+                charges: None,
                 state: if seen.is_some() {
                     State::Billed
                 } else if number < last.number {
@@ -389,6 +589,7 @@ fn from_lines(
         name: last.name.clone(),
         purchase_minor: None,
         total_minor: instalments.iter().map(|one| one.amount_minor).sum(),
+        interest: None,
         ended,
         instalments,
     }

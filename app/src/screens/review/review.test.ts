@@ -325,6 +325,9 @@ describe('the questions about cards', () => {
       amount_minor: 4000,
       state: i < 2 ? 'billed' : 'to_come',
       transaction_id: i < 2 ? `line ${i}` : null,
+      capital_minor: 4000,
+      by_hand: false,
+      charges: null,
     })),
     total_minor: 16000,
   };

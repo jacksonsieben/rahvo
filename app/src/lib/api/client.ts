@@ -122,6 +122,9 @@ import type { TransferUndone } from './generated/TransferUndone';
 import type { CommittedNext } from './generated/CommittedNext';
 import type { DeclinedInstalment } from './generated/DeclinedInstalment';
 import type { Instalment } from './generated/Instalment';
+import type { InstalmentCharge } from './generated/InstalmentCharge';
+import type { InstalmentCorrection } from './generated/InstalmentCorrection';
+import type { InstalmentInterest } from './generated/InstalmentInterest';
 import type { InstalmentPlan } from './generated/InstalmentPlan';
 import type { InstalmentPlans } from './generated/InstalmentPlans';
 import type { InstalmentState } from './generated/InstalmentState';
@@ -235,6 +238,9 @@ export type {
   CommittedNext,
   DeclinedInstalment,
   Instalment,
+  InstalmentCharge,
+  InstalmentCorrection,
+  InstalmentInterest,
   InstalmentPlan,
   InstalmentPlans,
   InstalmentState,
@@ -550,6 +556,16 @@ export class Api {
   /** What splitting it would give; nothing is saved. */
   previewSplit(today: string, body: NewInstalments): Promise<InstalmentsPreview> {
     return this.json('POST', `/api/instalments/preview?today=${today}`, body);
+  }
+
+  /** All that the person says of one instalment, in place of what they said before. */
+  async correctInstalment(
+    today: string,
+    id: string,
+    number: number,
+    body: InstalmentCorrection,
+  ): Promise<void> {
+    await this.send('PUT', `/api/instalments/${id}/${number}?today=${today}`, body);
   }
 
   /** The purchase counts as it was booked again. */

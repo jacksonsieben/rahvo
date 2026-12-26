@@ -7,7 +7,7 @@
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { versionOf } from '../../lib/entry/draft';
   import { t, tn } from '../../lib/i18n/index.svelte';
-  import { isSplit } from '../../lib/instalments';
+  import { chargesIn, isSplit } from '../../lib/instalments';
   import { money } from '../../lib/money';
   import { mark } from '../../lib/month/cascade';
   import { amount } from '../../lib/month/text';
@@ -87,9 +87,13 @@
   function about(line: StatementLine): string {
     if (line.instalment) {
       const { number, count } = line.instalment;
-      const bought = splitOf(line)?.bought_on;
+      const plan = splitOf(line);
+      const bought = plan?.bought_on;
+      const one = plan?.instalments.find((other) => other.number === number);
+      const charges = one ? chargesIn(one) : 0;
       return [
         t('cards.inst_line', { number, count }),
+        charges > 0 && t('cards.inst_charges', { amount: amount(charges, currency) }),
         bought && t('cards.inst_bought', { day: shortDay(bought) }),
         t('month.line_fixed'),
       ]

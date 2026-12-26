@@ -39,6 +39,7 @@
     'split-tx',
     'plan',
     'end-plan',
+    'correct-instalment',
     'edit-rule',
   ];
 

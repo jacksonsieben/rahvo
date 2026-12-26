@@ -9,6 +9,9 @@ import type {
   CardSettings,
   Category,
   CategoryKind,
+  Instalment,
+  InstalmentCorrection,
+  InstalmentInterest,
   InstalmentPlan,
   MonthTransaction,
   NewAccount,
@@ -88,8 +91,22 @@ export interface SplitDraft {
   count: string;
   /** The first statement that bills one, by its month; "" for its own. */
   first: string;
-  /** What is paid in the end, if it is more. */
+  /** Equal parts, or the same payment each month with interest inside. */
+  method: 'even' | 'fixed';
+  /** In equal parts: what is paid in the end, if it is more. */
   total: string;
+  /** Of a fixed payment, in percent: the interest of a year, and the tax on it. */
+  rate: string;
+  interestTax: string;
+}
+
+/** What is said of one instalment. Empty is as Rahvo works it out. */
+export interface CorrectionDraft {
+  number: number;
+  capital: string;
+  /** The bank's lines of its interest and of its tax, by their ids. */
+  interest: string;
+  tax: string;
 }
 
 export type Errors = Partial<
@@ -116,7 +133,10 @@ export type Errors = Partial<
     | 'totalSignal'
     // Of a purchase to split.
     | 'count'
-    | 'total',
+    | 'total'
+    | 'rate'
+    | 'interestTax'
+    | 'capital',
     string
   >
 >;
@@ -446,7 +466,10 @@ export function emptySplit(): SplitDraft {
     currency: 'EUR',
     count: '',
     first: '',
+    method: 'even',
     total: '',
+    rate: '',
+    interestTax: '',
   };
 }
 
@@ -464,10 +487,33 @@ function totalOf(draft: SplitDraft): number | null {
   return total !== null && total >= draft.minor ? total : null;
 }
 
+/** The most of each that the API takes, in thousandths of a percent. */
+const RATE_MAX = 1_000_000;
+const TAX_MAX = 100_000;
+
+/** "9,9" is 9900: thousandths of a percent. Null when it isn't a percentage. */
+function millipct(text: string, max: number): number | null {
+  const typed = text.replace(/[\s%]/g, '').replace(',', '.');
+  if (!/^\d{1,4}(\.\d{1,3})?$/.test(typed)) return null;
+  const value = Math.round(Number(typed) * 1000);
+  return value <= max ? value : null;
+}
+
+/** null while there is no interest typed. An empty tax is none. */
+function interestOf(draft: SplitDraft): InstalmentInterest | null {
+  const rate_millipct = millipct(draft.rate, RATE_MAX);
+  const tax_millipct = millipct(draft.interestTax.trim() || '0', TAX_MAX);
+  return rate_millipct && tax_millipct !== null ? { rate_millipct, tax_millipct } : null;
+}
+
 export function checkSplit(draft: SplitDraft): Errors {
   const errors: Errors = {};
   if (countOf(draft) === null) errors.count = t('cards.count_wrong');
-  if (draft.total.trim() && totalOf(draft) === null)
+  if (draft.method === 'fixed') {
+    if (!millipct(draft.rate, RATE_MAX)) errors.rate = t('cards.rate_wrong');
+    if (draft.interestTax.trim() && millipct(draft.interestTax, TAX_MAX) === null)
+      errors.interestTax = t('cards.interest_tax_wrong');
+  } else if (draft.total.trim() && totalOf(draft) === null)
     errors.total = t('cards.total_wrong', { amount: typedMoney(draft.minor, draft.currency) });
   return errors;
 }
@@ -479,7 +525,8 @@ export function splitBody(draft: SplitDraft, count = countOf(draft)): NewInstalm
     transaction_id: draft.id,
     count,
     first_statement: draft.first || null,
-    total_minor: totalOf(draft),
+    total_minor: draft.method === 'even' ? totalOf(draft) : null,
+    interest: draft.method === 'fixed' ? interestOf(draft) : null,
   };
 }
 
@@ -489,7 +536,56 @@ export function splitOf(plan: InstalmentPlan): NewInstalments {
     transaction_id: plan.transaction_id,
     count: plan.instalments.length,
     first_statement: plan.instalments[0]?.month ?? null,
-    total_minor: plan.total_minor,
+    total_minor: plan.interest ? null : plan.total_minor,
+    interest: plan.interest,
+  };
+}
+
+export function emptyCorrection(): CorrectionDraft {
+  return { number: 0, capital: '', interest: '', tax: '' };
+}
+
+/** What was said of an instalment before, with the capital it has now. */
+export function correctionDraft(one: Instalment, currency: string): CorrectionDraft {
+  const { interest_transaction_id, tax_transaction_id } = correctionOf(one);
+  return {
+    number: one.number,
+    capital: typedMoney(one.capital_minor, currency),
+    interest: interest_transaction_id ?? '',
+    tax: tax_transaction_id ?? '',
+  };
+}
+
+/** All that was said of an instalment, as the API takes it. */
+export function correctionOf(one: Instalment): InstalmentCorrection {
+  const { interest, tax } = one.charges ?? {};
+  return {
+    capital_minor: one.by_hand ? one.capital_minor : null,
+    interest_transaction_id: interest?.by_hand ? interest.transaction_id : null,
+    tax_transaction_id: tax?.by_hand ? tax.transaction_id : null,
+  };
+}
+
+/** Whether anything was said of it. */
+export const isCorrected = (one: Instalment) =>
+  Object.values(correctionOf(one)).some((said) => said !== null);
+
+export function checkCorrection(draft: CorrectionDraft, currency: string): Errors {
+  const wrong = draft.capital.trim() !== '' && parseMoney(draft.capital, currency) === null;
+  return wrong ? { capital: t('cards.capital_wrong') } : {};
+}
+
+/** The capital Rahvo worked out, left as it was, is not said by the person. */
+export function correctionBody(
+  draft: CorrectionDraft,
+  one: Instalment,
+  currency: string,
+): InstalmentCorrection {
+  const typed = draft.capital.trim() ? parseMoney(draft.capital, currency) : null;
+  return {
+    capital_minor: !one.by_hand && typed === one.capital_minor ? null : typed,
+    interest_transaction_id: draft.interest || null,
+    tax_transaction_id: draft.tax || null,
   };
 }
 
