@@ -693,7 +693,7 @@ async fn a_yes_is_kept_and_its_rule_answers_the_next_one(pool: PgPool) {
     assert_eq!(choice["credit"]["account_id"], wallet.to_string());
     assert_eq!(choice["confidence_pct"], 60);
     let rule = json!({
-        "account_id": main, "counterparty_iban": null, "description": "Moved",
+        "account_id": main, "way": "out", "counterparty_iban": null, "description": "Moved",
         "to_account_id": wallet,
     });
     assert_eq!(choice["rule"], rule);
@@ -952,4 +952,333 @@ async fn rules_are_changed_removed_and_left_out_of_one(pool: PgPool) {
     alex.does(Method::DELETE, &path, None).await;
     assert_eq!(alex.questions().await.len(), 1);
     assert_eq!(alex.flow(other).await, "expense");
+}
+
+/* ------------------------------------------------------- said by hand */
+
+/// A current account the bank fills in and savings it tells nothing about
+/// (issue #105): €1,000.00 in PoupeUp today, by the user's word.
+struct Savings {
+    current: Uuid,
+    poupeup: Uuid,
+    put_aside: Uuid,
+    taken_back: Uuid,
+}
+
+async fn savings(user: &User<'_>) -> Savings {
+    let current = user.synced("Current", "checking", "EUR", Some(MAIN)).await;
+    let made = user
+        .does(
+            Method::POST,
+            &format!("/api/accounts?today={}", day(0)),
+            Some(json!({
+                "name": "PoupeUp", "kind": "checking", "currency": "EUR",
+                "balance_minor": 100_000, "iban": null,
+            })),
+        )
+        .await;
+    let poupeup = id_of(&made);
+    let put_aside = user.says(current, 0, -30_000, "TRF P PoupeUp Ferias").await;
+    let taken_back = user.says(current, 0, 5_000, "TRF DE PoupeUp Ferias").await;
+    user.matched().await;
+    Savings {
+        current,
+        poupeup,
+        put_aside,
+        taken_back,
+    }
+}
+
+impl User<'_> {
+    /// [`User::sent`], with a description.
+    async fn says(&self, account: Uuid, ago: u64, amount: i64, text: &str) -> Uuid {
+        sqlx::query_scalar(
+            "INSERT INTO transactions (user_id, account_id, currency, source, provider_tx_id,
+                                       booked_on, amount_minor, description)
+             SELECT user_id, id, currency, 'import', gen_random_uuid()::text, $2, $3, $4
+             FROM accounts WHERE id = $1 RETURNING id",
+        )
+        .bind(account)
+        .bind(day(ago))
+        .bind(amount)
+        .bind(text)
+        .fetch_one(self.pool)
+        .await
+        .unwrap()
+    }
+
+    async fn balance(&self, account: Uuid) -> Value {
+        let id = account.to_string();
+        let accounts = self.get("/api/accounts").await;
+        let mut all = accounts.as_array().unwrap().iter();
+        let found = all.find(|one| one["id"] == id.as_str()).unwrap();
+        found["balance_minor"].clone()
+    }
+}
+
+fn between(transaction: Uuid, account: Uuid, rule: Value) -> Value {
+    json!({
+        "answer": "transfer", "transaction_id": transaction, "account_id": account,
+        "rule": rule,
+    })
+}
+
+fn rule_of(account: Uuid, way: &str, text: &str, with: Uuid) -> Value {
+    json!({
+        "account_id": account, "way": way, "counterparty_iban": null, "description": text,
+        "to_account_id": with,
+    })
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn savings_the_bank_hides_are_said_to_be_transfers(pool: PgPool) {
+    let app = server(&pool);
+    let (alex, rui) = two_users(&app, &pool).await;
+    let of = savings(&alex).await;
+    // Nothing suspects them, so nothing is asked.
+    assert_eq!(alex.questions().await.len(), 0);
+    let apart = alex.cascade().await;
+    assert_eq!(apart["income_minor"], 5_000);
+    assert_eq!(apart["unplanned_minor"], 30_000);
+
+    // Nobody else says it, nor of an account of nobody, nor of its own.
+    let answers = "/api/review/answers";
+    for (user, body, status) in [
+        (
+            &rui,
+            between(of.put_aside, of.poupeup, Value::Null),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            &alex,
+            between(of.put_aside, Uuid::max(), Value::Null),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            &alex,
+            between(of.put_aside, of.current, Value::Null),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let (got, answer) = user.try_to(Method::POST, answers, Some(body)).await;
+        assert_eq!(got, status, "{answer}");
+    }
+
+    let yes = between(of.put_aside, of.poupeup, Value::Null);
+    let tried = alex
+        .preview(json!({ "change": "answer_review", "answer": yes }))
+        .await;
+    assert_eq!(tried["after"]["month"]["cascade"]["unplanned_minor"], 0);
+    let out = alex.answer(yes.clone()).await;
+    let back = alex
+        .answer(between(of.taken_back, of.poupeup, Value::Null))
+        .await;
+    for id in [of.put_aside, of.taken_back] {
+        let shown = alex.transaction(id).await;
+        assert_eq!(shown["flow"], "transfer");
+        assert_eq!(shown["transfer"]["account_id"], of.poupeup.to_string());
+        assert_eq!(shown["transfer"]["auto"], false);
+        assert_eq!(shown["transfer"]["in_transit"], false);
+    }
+    let together = alex.cascade().await;
+    assert_eq!(together["income_minor"], 0);
+    assert_eq!(together["unplanned_minor"], 0);
+    // It stays so when Rahvo matches again, and is said once.
+    alex.matched().await;
+    assert_eq!(alex.cascade().await, together);
+    let (status, body) = alex.try_to(Method::POST, answers, Some(yes)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_error(&body, "question_gone");
+
+    // Taken back as an answer, or as any transfer.
+    alex.take_back(out).await;
+    assert_eq!(alex.flow(of.put_aside).await, "expense");
+    let path = format!("/api/transactions/{}/transfer", of.taken_back);
+    let undone = alex.does(Method::DELETE, &path, None).await;
+    assert_eq!(undone["rejection_id"], Value::Null);
+    assert_eq!(alex.cascade().await, apart);
+    assert_eq!(back["rule_id"], Value::Null);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_rule_each_way_sorts_the_whole_history(pool: PgPool) {
+    let app = server(&pool);
+    let (alex, rui) = two_users(&app, &pool).await;
+    let of = savings(&alex).await;
+    let other_goal = alex
+        .says(of.current, 60, -2_000, "TRF P PoupeUpCarro 0042")
+        .await;
+    let friend = alex.says(of.current, 3, -1_000, "TRF P Rui").await;
+
+    // What a rule would go by; the account is still to be said.
+    let path = format!("/api/transactions/{}/rule", of.taken_back);
+    let offered = alex.get(&path).await;
+    assert_eq!(
+        offered,
+        json!({
+            "account_id": of.current, "way": "in", "counterparty_iban": null,
+            "description": "TRF DE PoupeUp Ferias", "to_account_id": null,
+        })
+    );
+    let (status, _) = rui.try_to(Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let add = |way: &'static str, text: &'static str| {
+        let body = rule_of(of.current, way, text, of.poupeup);
+        alex.does(Method::POST, "/api/rules", Some(body))
+    };
+    let out = add("out", "TRF P PoupeUp*").await;
+    assert_eq!(out["way"], "out");
+    assert_eq!(out["transfers"], 2);
+    let back = add("in", "TRF DE PoupeUp*").await;
+    assert_eq!(back["way"], "in");
+    assert_eq!(back["transfers"], 1);
+    for id in [of.put_aside, of.taken_back, other_goal] {
+        assert_eq!(alex.flow(id).await, "transfer");
+    }
+    assert_eq!(alex.flow(friend).await, "expense");
+
+    // The same words the other way are another rule; the same way, the same one.
+    add("in", "TRF P PoupeUp*").await;
+    let again = rule_of(of.current, "out", "trf p poupeup*", of.poupeup);
+    let (status, body) = alex.try_to(Method::POST, "/api/rules", Some(again)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_error(&body, "rule_exists");
+
+    // Turned around, it is about none of them.
+    let path = format!("/api/rules/{}", back["id"].as_str().unwrap());
+    let turned = rule_of(of.current, "out", "TRF DE PoupeUp*", of.poupeup);
+    let changed = alex.does(Method::PUT, &path, Some(turned)).await;
+    assert_eq!(changed["transfers"], 0);
+    assert_eq!(alex.flow(of.taken_back).await, "income");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn said_with_a_rule_and_undone_it_is_no_transfer(pool: PgPool) {
+    let app = server(&pool);
+    let (alex, _) = two_users(&app, &pool).await;
+    let of = savings(&alex).await;
+    let later = alex
+        .says(of.current, 0, -4_000, "TRF P PoupeUp Ferias")
+        .await;
+    let rule = rule_of(of.current, "out", "TRF P PoupeUp*", of.poupeup);
+    let said = alex.answer(between(of.put_aside, of.poupeup, rule)).await;
+    assert_eq!(alex.rules().await[0]["transfers"], 1);
+    assert_eq!(alex.flow(later).await, "transfer");
+
+    // The rule doesn't say it again at once.
+    let path = format!("/api/transactions/{}/transfer", of.put_aside);
+    let undone = alex.does(Method::DELETE, &path, None).await;
+    assert_eq!(alex.flow(of.put_aside).await, "expense");
+    assert_eq!(alex.flow(later).await, "transfer");
+    // Said again, the "no" is no longer so.
+    alex.answer(between(of.put_aside, of.poupeup, Value::Null))
+        .await;
+    assert_eq!(alex.flow(of.put_aside).await, "transfer");
+    alex.does(Method::DELETE, &path, None).await;
+    assert_eq!(alex.flow(of.put_aside).await, "expense");
+    let no = undone["rejection_id"].as_str().unwrap();
+    alex.does(
+        Method::DELETE,
+        &format!("/api/transfers/rejected/{no}"),
+        None,
+    )
+    .await;
+    assert_eq!(alex.flow(of.put_aside).await, "transfer");
+
+    alex.take_back(said).await;
+    assert_eq!(alex.flow(later).await, "expense");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_other_side_joins_what_was_said(pool: PgPool) {
+    let app = server(&pool);
+    let (alex, _) = two_users(&app, &pool).await;
+    let main = alex.synced("Main", "checking", "EUR", Some(MAIN)).await;
+    let wallet = alex.synced("Wallet", "checking", "EUR", None).await;
+    let debit = alex.sent(main, 3, -5_000, None).await;
+    alex.answer(between(debit, wallet, Value::Null)).await;
+    let alone = alex.transaction(debit).await;
+    assert_eq!(alone["transfer"]["account_id"], wallet.to_string());
+    assert_eq!(alone["transfer"]["transaction_id"], Value::Null);
+
+    // The bank brings it later: one movement, and no question about it.
+    let credit = alex.sent(wallet, 2, 5_000, None).await;
+    alex.matched().await;
+    assert_eq!(alex.questions().await.len(), 0);
+    let shown = alex.transaction(debit).await;
+    assert_eq!(shown["transfer"]["transaction_id"], credit.to_string());
+    assert_eq!(alex.flow(credit).await, "transfer");
+    alex.matched().await;
+    assert_eq!(alex.transaction(debit).await, shown);
+
+    // Neither can be answered about as if it were free.
+    let pair = json!({ "debit_transaction_id": debit, "credit_transaction_id": credit });
+    let (status, body) = alex
+        .try_to(
+            Method::POST,
+            "/api/review/answers",
+            Some(json!({ "answer": "pair", "pairs": [pair], "rule": null })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_error(&body, "question_gone");
+
+    // Undone from the side that was found, it is undone.
+    let path = format!("/api/transactions/{credit}/transfer");
+    alex.does(Method::DELETE, &path, None).await;
+    assert_eq!(alex.flow(debit).await, "expense");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn what_moved_changes_the_balance_of_an_account_kept_by_hand(pool: PgPool) {
+    let app = server(&pool);
+    let (alex, _) = two_users(&app, &pool).await;
+    let of = savings(&alex).await;
+    assert_eq!(alex.balance(of.poupeup).await, 100_000);
+    // Moved by the day the balance was given, it is in it already.
+    alex.answer(between(of.put_aside, of.poupeup, Value::Null))
+        .await;
+    assert_eq!(alex.balance(of.poupeup).await, 100_000);
+
+    // Given ten days ago, it isn't.
+    sqlx::query(
+        "INSERT INTO accounts (user_id, name, kind, currency)
+         VALUES ($1, 'Older', 'savings', 'EUR')",
+    )
+    .bind(alex.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let older: Uuid = sqlx::query_scalar(
+        "INSERT INTO balance_snapshots
+             (user_id, account_id, source, amount_minor, currency, reference_date)
+         SELECT $1, id, 'manual', 100000, 'EUR', $2 FROM accounts
+         WHERE user_id = $1 AND name = 'Older' RETURNING account_id",
+    )
+    .bind(alex.id)
+    .bind(day(10))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let path = format!("/api/transactions/{}/transfer", of.put_aside);
+    alex.does(Method::DELETE, &path, None).await;
+    alex.answer(between(of.put_aside, older, Value::Null)).await;
+    assert_eq!(alex.flow(of.put_aside).await, "saving");
+    assert_eq!(alex.balance(older).await, 130_000);
+    alex.answer(between(of.taken_back, older, Value::Null))
+        .await;
+    assert_eq!(alex.flow(of.taken_back).await, "transfer");
+    assert_eq!(alex.balance(older).await, 125_000);
+
+    // Written there too, it is the other side and counts once.
+    let written = alex.book(older, 0, 30_000).await;
+    assert_eq!(alex.balance(older).await, 125_000);
+    let shown = alex.transaction(of.put_aside).await;
+    assert_eq!(shown["transfer"]["transaction_id"], written.to_string());
+    // Deleted, what was said is still so.
+    let path = format!("/api/transactions/{written}");
+    alex.does(Method::DELETE, &path, None).await;
+    assert_eq!(alex.flow(of.put_aside).await, "saving");
+    assert_eq!(alex.balance(older).await, 125_000);
 }

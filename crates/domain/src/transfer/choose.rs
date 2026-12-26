@@ -4,11 +4,12 @@
 use std::cmp::Reverse;
 
 use chrono::Days;
+use uuid::Uuid;
 
 use super::{
     ACCEPT_PCT, Account, DAYS_AFTER, IN_TRANSIT_PCT, MARGIN_PCT, Matched, ONE_SIDED_PCT, Pool,
     RULE_PCT, Review, SUGGEST_PCT, Sides, Transfer, Tx,
-    rule::Action,
+    rule::{Action, Rule, Way},
     score::{Candidate, Scorer, Side},
     words::iban,
 };
@@ -22,6 +23,7 @@ impl Pool {
         let scorer = Scorer::new(self);
         let sides = &scorer.sides;
         let mut taken = vec![false; sides.len()];
+        let said = self.by_the_person(&scorer, &mut taken);
         let mut found = self.by_rules(&scorer, &mut taken);
 
         let mut candidates = scorer.candidates();
@@ -69,11 +71,47 @@ impl Pool {
                 found.push(transfer);
             }
         }
-        let questions = self.questions(&scorer, &candidates, &unsettled, &found, &taken);
+        let questions = self.questions(&scorer, &candidates, &unsettled, &found, &said, &taken);
         Matched {
             transfers: found,
             questions,
+            said,
         }
+    }
+
+    /// The other sides of what the person said is between two accounts, when they
+    /// are there. Both sides are then `taken`.
+    fn by_the_person(&self, scorer: &Scorer<'_>, taken: &mut [bool]) -> Vec<(Uuid, Uuid)> {
+        let sides = &scorer.sides;
+        let said_of = |at: usize| self.said.get(&sides[at].tx.id).copied();
+        let mut pairs: Vec<Candidate> = Vec::new();
+        for ours in 0..sides.len() {
+            let Some(with) = said_of(ours) else { continue };
+            taken[ours] = true;
+            // One the person also spoke of has its own say.
+            let theirs = (0..sides.len())
+                .filter(|&at| sides[at].tx.account == with && said_of(at).is_none());
+            pairs.extend(theirs.filter_map(|theirs| scorer.of_two(ours, theirs)));
+        }
+        surest_first(&mut pairs, sides);
+        let mut found = Vec::new();
+        let mut paired = vec![false; sides.len()];
+        for pair in pairs {
+            if paired[pair.debit] || paired[pair.credit] {
+                continue;
+            }
+            for at in [pair.debit, pair.credit] {
+                paired[at] = true;
+                taken[at] = true;
+            }
+            let (ours, theirs) = if said_of(pair.debit).is_some() {
+                (pair.debit, pair.credit)
+            } else {
+                (pair.credit, pair.debit)
+            };
+            found.push((sides[ours].tx.id, sides[theirs].tx.id));
+        }
+        found
     }
 
     /// What the rules say, in their order. What they decide about is `taken`.
@@ -81,44 +119,36 @@ impl Pool {
         let sides = &scorer.sides;
         let mut found = Vec::new();
         for rule in &self.rules {
-            let debits: Vec<usize> = (0..sides.len())
-                .filter(|&at| {
-                    let tx = sides[at].tx;
-                    !taken[at]
-                        && tx.amount_minor < 0
-                        && tx.account == rule.account
-                        && rule.payee.fits(tx)
-                })
+            let ours: Vec<usize> = (0..sides.len())
+                .filter(|&at| !taken[at] && is_about(rule, sides[at].tx))
                 .collect();
-            let to = match rule.action {
+            let with = match rule.action {
                 Action::NeverTransfer => {
-                    debits.into_iter().for_each(|at| taken[at] = true);
+                    ours.into_iter().for_each(|at| taken[at] = true);
                     continue;
                 }
-                Action::TransferTo(to) => to,
+                Action::TransferWith(with) => with,
             };
-            let Some(account) = self.accounts.iter().find(|account| account.id == to) else {
+            let Some(account) = self.accounts.iter().find(|account| account.id == with) else {
                 continue;
             };
             // "Not this one": the rule leaves it alone.
-            let debits: Vec<usize> = debits
+            let ours: Vec<usize> = ours
                 .into_iter()
                 .filter(|&at| {
                     let tx = sides[at].tx;
-                    tx.account != to
-                        && !scorer.is_apart_from(tx.id, to)
-                        && !account.is_card_unknown_on(tx.booked_on)
+                    let too_early =
+                        rule.way == Way::Out && account.is_card_unknown_on(tx.booked_on);
+                    tx.account != with && !scorer.is_apart_from(tx.id, with) && !too_early
                 })
                 .collect();
-            let credits: Vec<usize> = (0..sides.len())
-                .filter(|&at| {
-                    !taken[at] && sides[at].tx.account == to && sides[at].tx.amount_minor > 0
-                })
+            let theirs: Vec<usize> = (0..sides.len())
+                .filter(|&at| !taken[at] && sides[at].tx.account == with)
                 .collect();
-            let mut pairs: Vec<Candidate> = debits
+            let mut pairs: Vec<Candidate> = ours
                 .iter()
-                .flat_map(|&debit| credits.iter().map(move |&credit| (debit, credit)))
-                .filter_map(|(debit, credit)| scorer.score(debit, credit))
+                .flat_map(|&our| theirs.iter().map(move |&their| (our, their)))
+                .filter_map(|(our, their)| scorer.of_two(our, their))
                 .collect();
             surest_first(&mut pairs, sides);
             for pair in pairs {
@@ -137,13 +167,18 @@ impl Pool {
                     rule: Some(rule.id),
                 });
             }
-            for debit in debits {
-                if !taken[debit] {
-                    taken[debit] = true;
+            for our in ours {
+                if !taken[our] {
+                    taken[our] = true;
+                    let tx = sides[our].tx;
+                    let alone = match rule.way {
+                        Way::Out => self.sent(tx, account),
+                        Way::In => received(tx, account),
+                    };
                     found.push(Transfer {
                         confidence_pct: RULE_PCT,
                         rule: Some(rule.id),
-                        ..self.sent(sides[debit].tx, account)
+                        ..alone
                     });
                 }
             }
@@ -170,15 +205,7 @@ impl Pool {
         }
         // A synced account would have shown the debit.
         let unseen = !shows(account, tx.booked_on - WINDOW);
-        unseen.then_some(Transfer {
-            sides: Sides::From {
-                credit: tx.id,
-                account: account.id,
-            },
-            confidence_pct: ONE_SIDED_PCT,
-            review: None,
-            rule: None,
-        })
+        unseen.then(|| received(tx, account))
     }
 
     /// Money that left for an account and wasn't seen there.
@@ -202,6 +229,24 @@ impl Pool {
             review: late.then_some(Review::NotArrived),
             rule: None,
         }
+    }
+}
+
+/// Whether a rule says something of a transaction.
+fn is_about(rule: &Rule, tx: &Tx) -> bool {
+    tx.account == rule.account && Way::of(tx.amount_minor) == Some(rule.way) && rule.payee.fits(tx)
+}
+
+/// Money that came from an account and wasn't seen leaving it.
+fn received(tx: &Tx, account: &Account) -> Transfer {
+    Transfer {
+        sides: Sides::From {
+            credit: tx.id,
+            account: account.id,
+        },
+        confidence_pct: ONE_SIDED_PCT,
+        review: None,
+        rule: None,
     }
 }
 

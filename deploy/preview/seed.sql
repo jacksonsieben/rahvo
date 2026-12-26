@@ -49,6 +49,8 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 --   instalments@ purchases in instalments, and payments of statements: see
 --             fake_instalments
 --   nocard@   pays a card Rahvo knows nothing about: it is an expense
+--   poupeup@  savings her bank tells nothing about, on an account kept by hand:
+--             see fake_savings
 --
 -- And for each state of a bank connection (docs/spec/02-import.md, "Consent and
 -- renewal"):
@@ -106,6 +108,18 @@ DELETE FROM email_codes WHERE user_id = '00000000-0000-4000-8000-000000000014';
 INSERT INTO identities (user_id, provider, subject, secret_hash)
 SELECT '00000000-0000-4000-8000-000000000014', 'password',
        '00000000-0000-4000-8000-000000000014', secret_hash
+FROM identities
+WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
+ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
+
+-- Paula puts money aside at her bank, which tells only of her current account.
+INSERT INTO users (id, name, email, email_confirmed_at)
+VALUES ('00000000-0000-4000-8000-000000000015', 'Paula Poupa', 'poupeup@example.com',
+        '2026-01-01T00:00:00Z')
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
+INSERT INTO identities (user_id, provider, subject, secret_hash)
+SELECT '00000000-0000-4000-8000-000000000015', 'password',
+       '00000000-0000-4000-8000-000000000015', secret_hash
 FROM identities
 WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
 ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
@@ -326,6 +340,48 @@ BEGIN
     INSERT INTO transaction_flows (transaction_id, user_id, flow, source)
     VALUES (withdrawal, who, 'transfer', 'user');
 END;
+$$;
+
+-- Money put aside in PoupeUp and taken back from it, known only by what the
+-- current account says (issue #105). Nothing is a transfer until it is said: by
+-- hand, or by a rule each way ("TRF P PoupeUp*", "TRF DE PoupeUp*").
+CREATE OR REPLACE FUNCTION pg_temp.fake_savings(who uuid) RETURNS void LANGUAGE sql AS $$
+    WITH connection AS (
+        INSERT INTO connections (user_id, provider, institution, country, consent_expires_at,
+                                 created_at)
+        VALUES (who, 'enablebanking', 'Banco Exemplo', 'PT', now() + interval '120 days',
+                now() - interval '60 days')
+        RETURNING id
+    )
+    INSERT INTO accounts (user_id, name, kind, currency, by_hand, connection_id,
+                          provider_account_id, iban, history_start, synced_at)
+    SELECT who, 'Current', 'checking', 'EUR', false, id, 'preview-savings-current',
+           'PT50000000000000000000915', current_date - 60, now()
+    FROM connection;
+    -- Given 30 days ago: what moved since is worked out.
+    WITH savings AS (
+        INSERT INTO accounts (user_id, name, kind, currency, created_at)
+        VALUES (who, 'PoupeUp', 'checking', 'EUR', now() + interval '1 second')
+        RETURNING id
+    )
+    INSERT INTO balance_snapshots
+        (user_id, account_id, source, amount_minor, currency, reference_date)
+    SELECT who, id, 'manual', 100000, 'EUR', current_date - 30 FROM savings;
+    INSERT INTO transactions
+        (user_id, account_id, currency, source, provider_tx_id, booked_on, amount_minor,
+         description, counterparty_name)
+    SELECT who, a.id, 'EUR', 'import', 'preview-savings-' || t.place, current_date - t.ago,
+           t.amount, t.text, t.party
+    FROM (VALUES
+        (1, 21, 200000, 'Salary', 'Northwind Ltd'),
+        (2, 19, -30000, 'TRF P PoupeUp Ferias', NULL),
+        (3, 15, -6240, 'Groceries', 'Corner Market'),
+        (4, 12, -10000, 'TRF P PoupeUpCarro 0042', NULL),
+        (5, 8, 5000, 'TRF DE PoupeUp Ferias', NULL),
+        (6, 6, -2500, 'TRF P Rui', 'Rui Friend'),
+        (7, 3, 2500, 'TRF DE PoupeUpCarro 0051', NULL)
+    ) AS t (place, ago, amount, text, party)
+    JOIN accounts a ON a.user_id = who AND a.name = 'Current';
 $$;
 
 -- The examples of docs/spec/03-transfers.md, on accounts of one person. The
@@ -967,6 +1023,9 @@ BEGIN
            'Bakery', 'Example Bakery'
     FROM accounts WHERE user_id = tess AND name = 'Wallet BRL';
     PERFORM pg_temp.fake_main_income(tess, current_date - 21);
+
+    PERFORM pg_temp.fake_savings('00000000-0000-4000-8000-000000000015');
+    PERFORM pg_temp.fake_main_income('00000000-0000-4000-8000-000000000015', current_date - 21);
 
     PERFORM pg_temp.fake_cards(
         '00000000-0000-4000-8000-000000000008', '00000000-0000-4000-8000-000000000009',

@@ -129,7 +129,11 @@ pub(crate) async fn list_accounts(
                     -- What paid a card kept by hand may only be seen where it left.
                     + COALESCE((SELECT sum(p.amount_minor) FROM card_payments_out p
                                 WHERE p.user_id = a.user_id AND p.account_id = a.id
-                                  AND p.booked_on > b.reference_date), 0))::bigint
+                                  AND p.booked_on > b.reference_date), 0)
+                    -- So may what moved on another account kept by hand.
+                    + COALESCE((SELECT sum(m.amount_minor) FROM moves_elsewhere m
+                                WHERE m.user_id = a.user_id AND m.account_id = a.id
+                                  AND m.booked_on > b.reference_date), 0))::bigint
                     AS balance_minor,
                 count(t.id) AS transactions, max(t.booked_on) AS last_booked_on,
                 (SELECT count(*) FROM pending_transactions p

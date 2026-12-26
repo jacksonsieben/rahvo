@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::{
     Pool, Question, Rejection, Review, Sides, Transfer, Tx,
     examples::*,
-    rule::{Action, Payee, Rule},
+    rule::{Action, Payee, Rule, Way},
 };
 
 const TOP_UP: &str = "Top-up 0512";
@@ -26,6 +26,7 @@ fn rule(n: u128, description: &str, action: Action) -> Rule {
     Rule {
         id: id(n),
         account: id(BPI),
+        way: Way::Out,
         payee: Payee::new(None, Some(description)).unwrap(),
         action,
     }
@@ -62,7 +63,7 @@ fn two_sides() -> Sides {
 fn a_rule_pairs_without_asking() {
     let mut pool = top_up();
     assert_eq!(pool.matched().questions.len(), 1);
-    pool.rules = vec![rule(1, "Top-up", Action::TransferTo(id(WISE_EUR)))];
+    pool.rules = vec![rule(1, "Top-up", Action::TransferWith(id(WISE_EUR)))];
     let matched = pool.matched();
     assert_eq!(matched.transfers, [ruled(two_sides(), 1, None)]);
     assert_eq!(matched.questions, []);
@@ -75,7 +76,7 @@ fn a_rule_pairs_without_asking() {
 #[test]
 fn a_rule_looks_for_the_credit_only_on_its_account() {
     let mut pool = top_up();
-    pool.rules = vec![rule(1, "Top-up", Action::TransferTo(id(ACTIVO)))];
+    pool.rules = vec![rule(1, "Top-up", Action::TransferWith(id(ACTIVO)))];
     let on_its_way = Sides::To {
         debit: t(1),
         account: id(ACTIVO),
@@ -90,7 +91,7 @@ fn a_rule_looks_for_the_credit_only_on_its_account() {
     );
     assert_eq!(late.questions.len(), 1);
     // An account where nothing is seen has nothing to wait for.
-    pool.rules[0].action = Action::TransferTo(id(CAIXA_BR));
+    pool.rules[0].action = Action::TransferWith(id(CAIXA_BR));
     assert_eq!(pool.matched().transfers[0].review, None);
 }
 
@@ -98,7 +99,7 @@ fn a_rule_looks_for_the_credit_only_on_its_account() {
 fn the_first_rule_that_fits_decides() {
     let mut pool = top_up();
     let never = rule(1, "Top-up", Action::NeverTransfer);
-    let transfer = rule(2, "Top-up", Action::TransferTo(id(WISE_EUR)));
+    let transfer = rule(2, "Top-up", Action::TransferWith(id(WISE_EUR)));
     pool.rules = vec![never.clone(), transfer.clone()];
     assert_eq!(pool.matched(), super::Matched::default());
     pool.rules = vec![transfer, never];
@@ -108,7 +109,7 @@ fn the_first_rule_that_fits_decides() {
 #[test]
 fn a_rule_leaves_alone_what_the_user_said_is_no_transfer() {
     let mut pool = top_up();
-    pool.rules = vec![rule(1, "Top-up", Action::TransferTo(id(WISE_EUR)))];
+    pool.rules = vec![rule(1, "Top-up", Action::TransferWith(id(WISE_EUR)))];
     pool.rejections = vec![Rejection::Pair {
         debit: t(1),
         debit_account: id(BPI),
@@ -253,5 +254,131 @@ fn an_unknown_account_in_ones_own_name_is_asked_about_once() {
     assert_eq!(declared.matched().questions, []);
 
     pool.declined_ibans = vec![iban.to_owned()];
+    assert_eq!(pool.matched(), super::Matched::default());
+}
+
+/* ------------------------------------------- savings no bank tells about */
+
+const POUPEUP: u128 = 7;
+
+/// A rule about money of ACTIVO that says `text`, and PoupeUp on the other side.
+fn savings_rule(n: u128, way: Way, text: &str) -> Rule {
+    Rule {
+        account: id(ACTIVO),
+        way,
+        ..rule(n, text, Action::TransferWith(id(POUPEUP)))
+    }
+}
+
+/// Money put aside in PoupeUp and taken back from it. The bank tells nothing of
+/// that account, which is kept by hand, and gives no IBAN.
+fn savings() -> Pool {
+    let mut pool = Pool {
+        txs: vec![
+            described(tx(1, ACTIVO, "2026-12-01", -20_000), "TRF P PoupeUp Ferias"),
+            described(tx(2, ACTIVO, "2026-12-05", 5_000), "TRF DE PoupeUp Ferias"),
+            described(tx(3, ACTIVO, "2026-12-06", -5_000), "TRF P Rui"),
+            described(tx(4, ACTIVO, "2026-12-07", 7_000), "TRF DE Rui"),
+        ],
+        ..pool()
+    };
+    pool.accounts.push(account(POUPEUP, "EUR", None, false));
+    pool
+}
+
+fn put_aside() -> Sides {
+    Sides::To {
+        debit: t(1),
+        account: id(POUPEUP),
+    }
+}
+
+fn taken_back() -> Sides {
+    Sides::From {
+        credit: t(2),
+        account: id(POUPEUP),
+    }
+}
+
+#[test]
+fn a_rule_goes_both_ways() {
+    let mut pool = savings();
+    // Nothing of it is suspected, nor asked.
+    assert_eq!(pool.matched(), super::Matched::default());
+    pool.rules = vec![
+        savings_rule(1, Way::Out, "TRF P PoupeUp*"),
+        savings_rule(2, Way::In, "TRF DE PoupeUp*"),
+    ];
+    let matched = pool.matched();
+    assert_eq!(
+        matched.transfers,
+        [ruled(put_aside(), 1, None), ruled(taken_back(), 2, None)]
+    );
+    assert_eq!(matched.questions, []);
+
+    // One that would fit both ways is only about its own.
+    pool.rules = vec![savings_rule(1, Way::In, "TRF * PoupeUp*")];
+    assert_eq!(pool.matched().transfers, [ruled(taken_back(), 1, None)]);
+
+    // "Not this one."
+    pool.rejections = vec![Rejection::OneSided {
+        tx: t(2),
+        account: id(POUPEUP),
+    }];
+    assert_eq!(pool.matched(), super::Matched::default());
+}
+
+#[test]
+fn a_rule_about_money_in_finds_where_it_left() {
+    let mut pool = top_up();
+    pool.txs[1].description = "Money added".to_owned();
+    let money_in = |action| Rule {
+        account: id(WISE_EUR),
+        way: Way::In,
+        ..rule(1, "Money added", action)
+    };
+    pool.rules = vec![money_in(Action::TransferWith(id(BPI)))];
+    assert_eq!(pool.matched().transfers, [ruled(two_sides(), 1, None)]);
+    pool.rules = vec![money_in(Action::NeverTransfer)];
+    assert_eq!(pool.matched(), super::Matched::default());
+}
+
+#[test]
+fn what_the_person_says_comes_before_the_rules() {
+    let mut pool = savings();
+    pool.rules = vec![savings_rule(1, Way::Out, "TRF P PoupeUp*")];
+    pool.said = [(t(1), id(POUPEUP)), (t(2), id(POUPEUP))].into();
+    // No other side to find: it stays as the person said it, not as a rule does.
+    assert_eq!(pool.matched(), super::Matched::default());
+}
+
+#[test]
+fn the_other_side_of_what_the_person_said_is_found() {
+    let mut pool = top_up();
+    let both = super::Matched {
+        said: vec![(t(1), t(2))],
+        ..super::Matched::default()
+    };
+    // Said of the debit, even after a "no" to this very pair.
+    pool.said = [(t(1), id(WISE_EUR))].into();
+    assert_eq!(pool.matched(), both);
+    pool.rejections = vec![Rejection::Pair {
+        debit: t(1),
+        debit_account: id(BPI),
+        credit: t(2),
+        credit_account: id(WISE_EUR),
+    }];
+    assert_eq!(pool.matched(), both);
+    // Said of the credit.
+    pool.said = [(t(2), id(BPI))].into();
+    assert_eq!(pool.matched().said, [(t(2), t(1))]);
+    // Not there yet: nothing is asked, and it is found once it is.
+    pool.said = [(t(1), id(WISE_EUR))].into();
+    let credit = pool.txs.pop().unwrap();
+    assert_eq!(pool.matched(), super::Matched::default());
+    pool.txs.push(credit);
+    assert_eq!(pool.matched(), both);
+    // In another account, it is no other side.
+    pool.said = [(t(1), id(ACTIVO))].into();
     assert_eq!(pool.matched(), super::Matched::default());
 }

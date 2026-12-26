@@ -26,7 +26,7 @@ use rahvo_domain::{
     record,
     transfer::{
         Choice, DAYS_AFTER, Pool, Question, Signals, Tx,
-        rule::{Payee, Rule},
+        rule::{Payee, Rule, Way},
     },
 };
 use sqlx::PgConnection;
@@ -174,20 +174,7 @@ impl<'a> Shown<'a> {
     fn rule_to(&self, debit: Uuid, to: Uuid) -> Option<api::NewRule> {
         let from = self.txs.get(&debit)?;
         let payee = Payee::of(from)?;
-        let known = |rule: &Rule| rule.account == from.account && rule.payee.is_same(&payee);
-        if self.rules.iter().any(known) {
-            return None;
-        }
-        let (counterparty_iban, description) = match payee {
-            Payee::Iban(iban) => (Some(iban), None),
-            Payee::Description(text) => (None, Some(text)),
-        };
-        Some(api::NewRule {
-            account_id: from.account,
-            counterparty_iban,
-            description,
-            to_account_id: Some(to),
-        })
+        rules::offered(self.rules, from.account, Way::Out, payee, Some(to))
     }
 }
 
@@ -370,6 +357,15 @@ pub(crate) async fn answer_in(
             instalments::decline(db, user_id, transaction_id, today).await?;
             answered.declined_instalment_id = Some(transaction_id);
         }
+        api::ReviewAnswer::Transfer {
+            transaction_id,
+            account_id,
+            rule,
+        } => {
+            let said = transfers::say(db, user_id, transaction_id, account_id).await?;
+            answered.transfer_ids.push(said);
+            answered.rule_id = keep_rule(db, user_id, rule).await?;
+        }
     }
     recompute(db, user_id).await?;
     Ok(answered)
@@ -385,7 +381,17 @@ async fn open_pairs(
     if pairs.is_empty() {
         return Err(ApiError::bad_request("There is no pair in the answer"));
     }
-    let pool = load(db, user_id, Utc::now().date_naive()).await?;
+    let mut pool = load(db, user_id, Utc::now().date_naive()).await?;
+    // Said to be between two accounts, or found on the other side of one.
+    let said: HashSet<Uuid> = sqlx::query_scalar(
+        "SELECT transaction_id FROM transfer_sides WHERE user_id = $1 AND source = 'user'",
+    )
+    .bind(user_id)
+    .fetch_all(&mut *db)
+    .await?
+    .into_iter()
+    .collect();
+    pool.txs.retain(|tx| !said.contains(&tx.id));
     let txs: HashMap<Uuid, &Tx> = pool.txs.iter().map(|tx| (tx.id, tx)).collect();
     let fits = |pair: &api::TransferPair| {
         let debit = txs.get(&pair.debit_transaction_id)?;

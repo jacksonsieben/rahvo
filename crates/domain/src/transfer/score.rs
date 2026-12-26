@@ -183,8 +183,17 @@ impl<'a> Scorer<'a> {
         let mut rejected = HashSet::new();
         let mut apart_from = HashSet::new();
         let mut one_sided = HashSet::new();
+        // "Between my accounts", said since, is the last word.
+        let said = |tx: Uuid, account: Uuid| pool.said.get(&tx) == Some(&account);
         for rejection in &pool.rejections {
             match *rejection {
+                Rejection::Pair {
+                    debit,
+                    debit_account,
+                    credit,
+                    credit_account,
+                } if said(debit, credit_account) || said(credit, debit_account) => {}
+                Rejection::OneSided { tx, account } if said(tx, account) => {}
                 Rejection::Pair {
                     debit,
                     debit_account,
@@ -260,6 +269,15 @@ impl<'a> Scorer<'a> {
             );
         }
         found
+    }
+
+    /// [`Scorer::score`] of two transactions, whichever of them is the debit.
+    pub fn of_two(&self, one: usize, other: usize) -> Option<Candidate> {
+        match [one, other].map(|at| self.sides[at].tx.amount_minor.signum()) {
+            [-1, 1] => self.score(one, other),
+            [1, -1] => self.score(other, one),
+            _ => None,
+        }
     }
 
     /// `None` when they can't be one movement.
