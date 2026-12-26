@@ -13,6 +13,9 @@ use crate::instalment::{InstalmentOf, InstalmentPlan};
 pub struct CardAccount {
     /// The last four digits of its number, when the bank gives it.
     pub number_end: Option<String>,
+    /// The limit the bank gives, when it does. The one in `settings` wins.
+    #[ts(type = "number | null")]
+    pub bank_limit_minor: Option<i64>,
     pub settings: CardSettings,
 }
 
@@ -21,7 +24,8 @@ pub struct CardAccount {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct CardSettings {
-    /// Only shown, never counted.
+    /// The limit the user typed, over the bank's; null is the bank's. Only
+    /// shown, never counted.
     #[ts(type = "number | null")]
     pub credit_limit_minor: Option<i64>,
     /// 1 to 31; a short month uses its last day. Without it and the due day the
@@ -118,6 +122,26 @@ pub struct Statement {
     pub rolls_over: bool,
 }
 
+/// What is owed on a card, and when it is asked for: worked out, never stored.
+/// Above zero is owed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct CardOwed {
+    /// All that is left to pay, the instalments to come included. It may differ
+    /// from the sum of the others: a balance knows of more than the statements.
+    #[ts(type = "number")]
+    pub total_minor: i64,
+    /// Left of the last closed statement.
+    #[ts(type = "number")]
+    pub closed_minor: i64,
+    /// On the open statement so far.
+    #[ts(type = "number")]
+    pub open_minor: i64,
+    /// The instalments of the statements after it.
+    #[ts(type = "number")]
+    pub to_come_minor: i64,
+}
+
 /// An item of `GET /api/cards`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
@@ -126,6 +150,8 @@ pub struct CardSummary {
     /// The one to look at: the last closed one until it is paid, then the open
     /// one. Null until the card has its closing and due days.
     pub statement: Option<Statement>,
+    /// Null when nobody said what was owed on it.
+    pub owed: Option<CardOwed>,
 }
 
 /// Body of `GET /api/cards/{id}`.
@@ -133,6 +159,8 @@ pub struct CardSummary {
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct CardView {
     pub account_id: Uuid,
+    /// Null when nobody said what was owed on it.
+    pub owed: Option<CardOwed>,
     /// The one asked for, or the one to look at. Null until the card has its
     /// closing and due days.
     pub shown: Option<StatementDetail>,

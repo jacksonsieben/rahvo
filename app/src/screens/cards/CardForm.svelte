@@ -3,6 +3,7 @@
   import { CURRENCIES, type Desk } from '../../lib/entry/desk.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { moneyParts, typedMoney } from '../../lib/money';
+  import { amount } from '../../lib/month/text';
   import Actions from '../entry/Actions.svelte';
   import Field from '../entry/Field.svelte';
   import Head from '../entry/Head.svelte';
@@ -15,6 +16,13 @@
       ({ kind, currency }) => kind !== 'credit_card' && currency === desk.card.currency,
     ),
   );
+  /** What the bank says the limit is; undefined for a card kept by hand. */
+  const bankLimit = $derived(old && !old.by_hand ? old.card?.bank_limit_minor : undefined);
+  const limitHint = $derived.by(() => {
+    if (bankLimit === undefined) return undefined;
+    if (bankLimit === null) return t('cards.limit_no_bank');
+    return t('cards.limit_bank', { amount: amount(bankLimit, desk.card.currency) });
+  });
   const days = Array.from({ length: 31 }, (_, i) => String(i + 1));
   const ENTRIES = [
     { value: 'purchases', label: 'cards.each_purchase', text: 'cards.each_purchase_text' },
@@ -53,17 +61,27 @@
 {/snippet}
 
 {#snippet limit()}
-  <Field id="entry-limit" label={t('cards.limit_optional')} error={desk.errors.limit}>
+  <Field
+    id="entry-limit"
+    label={t('cards.limit_optional')}
+    hint={limitHint}
+    error={desk.errors.limit}
+  >
     {#snippet control(props)}
       <input
         {...props}
         inputmode="decimal"
         autocomplete="off"
-        placeholder={typedMoney(150000, desk.card.currency)}
+        placeholder={typedMoney(bankLimit ?? 150000, desk.card.currency)}
         bind:value={desk.card.limit}
       />
     {/snippet}
   </Field>
+  {#if typeof bankLimit === 'number' && desk.card.limit.trim()}
+    <button class="mo-act" type="button" onclick={() => (desk.card.limit = '')}>
+      {t('cards.limit_use_bank')}
+    </button>
+  {/if}
 {/snippet}
 
 <form class="en-form" novalidate onsubmit={submit}>

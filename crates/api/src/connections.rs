@@ -712,7 +712,7 @@ async fn keep(
         let known: Option<Uuid> = sqlx::query_scalar(
             "UPDATE accounts SET connection_id = $3, iban = COALESCE($4, iban), shared = true,
                                  paused_until = NULL, card_end = COALESCE($5, card_end),
-                                 credit_limit_minor = COALESCE($6, credit_limit_minor)
+                                 bank_limit_minor = COALESCE($6, bank_limit_minor)
              WHERE user_id = $1 AND provider_account_id = $2 RETURNING id",
         )
         .bind(user_id)
@@ -735,7 +735,7 @@ async fn keep(
                 let id: Uuid = sqlx::query_scalar(
                     "INSERT INTO accounts (user_id, name, kind, currency, iban, by_hand,
                                            connection_id, provider_account_id, card_end,
-                                           credit_limit_minor)
+                                           bank_limit_minor)
                      VALUES ($1, $2, $3, $4, $5, false, $6, $7, $8, $9) RETURNING id",
                 )
                 .bind(user_id)

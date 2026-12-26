@@ -11,7 +11,7 @@ use chrono::{Datelike, Days, Months, NaiveDate};
 use uuid::Uuid;
 
 use crate::{
-    card::{Calendar, Line, LineKind, month_of},
+    card::{Calendar, Line, LineKind, ToCome, month_of},
     transfer::words::words,
 };
 
@@ -259,6 +259,22 @@ impl Instalments {
         }
         billed.sort_by_key(|line| line.on);
         billed
+    }
+
+    /// What is not billed yet.
+    pub fn to_come(&self) -> ToCome {
+        let mut all = ToCome::default();
+        for worked in &self.plans {
+            for one in worked.ahead() {
+                let sum = match (worked.purchase_minor, one.state) {
+                    (None, _) => &mut all.each_minor,
+                    (Some(_), State::Open) => &mut all.open_minor,
+                    (Some(_), _) => &mut all.whole_minor,
+                };
+                *sum += one.amount_minor;
+            }
+        }
+        all
     }
 
     /// The plans of purchases booked as one line.

@@ -20,7 +20,7 @@ use axum::{
     routing::{delete, get, post},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use chrono::{Days, NaiveDate, Utc};
+use chrono::{Datelike, Days, NaiveDate, Utc};
 use common::{assert_error, call};
 use rahvo_api::{
     AppState, app,
@@ -51,6 +51,9 @@ struct Bank {
     /// What `GET /accounts/{uid}/transactions` answers, by uid; nothing for
     /// the others.
     transactions: HashMap<String, Vec<Value>>,
+    /// What `GET /accounts/{uid}/balances` answers, by uid; the same ones for
+    /// the others.
+    balances: HashMap<String, Value>,
     /// An error that route answers instead: its status and Enable Banking's code.
     refuse: Option<(StatusCode, &'static str)>,
     /// `DELETE /sessions/{id}` fails.
@@ -222,6 +225,9 @@ async fn pretend_bank() -> (String, Shared) {
                 let shared = shared.clone();
                 move |Path(uid): Path<String>| async move {
                     seen(&shared, format!("GET balances {uid}"));
+                    if let Some(balances) = shared.lock().unwrap().balances.get(&uid) {
+                        return Json(json!({ "balances": balances }));
+                    }
                     Json(json!({ "balances": [
                         { "name": "EUR", "balance_amount": { "currency": "EUR", "amount": "10.00" }, "balance_type": "CLBD" },
                         { "name": "USD", "balance_amount": { "currency": "USD", "amount": "20.00" }, "balance_type": "CLBD" },
@@ -788,22 +794,111 @@ async fn a_card_comes_as_a_credit_card(pool: PgPool) {
     assert_eq!(gold["kind"], "credit_card");
     assert_eq!(gold["by_hand"], false);
     assert_eq!(gold["card"]["number_end"], "4021");
-    assert_eq!(gold["card"]["settings"]["credit_limit_minor"], 200_000);
+    assert_eq!(gold["card"]["bank_limit_minor"], 200_000);
+    assert_eq!(gold["card"]["settings"]["credit_limit_minor"], Value::Null);
     assert_eq!(gold["card"]["settings"]["closing_day"], Value::Null);
     let month = format!("/api/month?today={}", today());
     let (_, month) = alex.try_to(Method::GET, &month, None).await;
     let spent = &month["month"]["unplanned"][0];
     assert_eq!(spent["booked_on"], days_ago(3), "the day of the purchase");
 
-    // The one kept by hand until now takes it in, and keeps its days.
+    // The one kept by hand until now takes it in, and keeps its days and its limit.
     let merge = format!("/api/accounts/{}/merge", gold["id"].as_str().unwrap());
     let body = json!({ "manual_account_id": by_hand["id"] });
     let (status, merged) = alex.try_to(Method::POST, &merge, Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{merged}");
     assert_eq!(merged["name"], "Gold by hand");
     assert_eq!(merged["card"]["number_end"], "4021");
-    assert_eq!(merged["card"]["settings"]["credit_limit_minor"], 200_000);
+    assert_eq!(merged["card"]["bank_limit_minor"], 200_000);
+    assert_eq!(merged["card"]["settings"]["credit_limit_minor"], 100);
     assert_eq!(merged["card"]["settings"]["closing_day"], 27);
+}
+
+/// A bank whose balance has only what it billed, and whose limit is wrong: with
+/// instalments to come it said "you owe 0.00, limit 20.00".
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_card_the_bank_says_owes_nothing_still_has_its_instalments(pool: PgPool) {
+    let (app, shared) = server(pool.clone()).await;
+    let (alex, _) = two_users(&app).await;
+    let uid = "aaaaaaaa-0000-4000-8000-000000000005";
+    let offered = session(json!([{
+        "uid": uid,
+        "identification_hash": "aW52ZW50ZWQtY2FyZC0y",
+        "account_id": { "other": { "identification": "522185******4022",
+                                   "scheme_name": "CPAN" } },
+        "product": "Blue",
+        "currency": "EUR",
+        "cash_account_type": "CARD",
+        // In euros, as the API says: 20.00 and not 2000 cents.
+        "credit_limit": { "currency": "EUR", "amount": "20.00" },
+    }]));
+    let balance = |kind: &str, amount: &str| {
+        json!({ "name": kind, "balance_type": kind, "reference_date": days_ago(0),
+                "balance_amount": { "currency": "EUR", "amount": amount } })
+    };
+    {
+        let mut bank = shared.lock().unwrap();
+        bank.session = Some(offered);
+        bank.transactions.insert(
+            uid.to_owned(),
+            vec![sent(Some("B-1"), "BOOK", 2, "-600.00", "Sofa")],
+        );
+        bank.balances.insert(
+            uid.to_owned(),
+            json!([balance("ITAV", "20.00"), balance("CLBD", "0.00")]),
+        );
+    }
+    let state = alex.start(&shared).await;
+    connected(&alex.back(&format!("code=c&state={state}")).await);
+    settle(&shared).await;
+
+    let blue = alex.accounts().await.remove(0);
+    assert_eq!(
+        blue["balance_minor"], 0,
+        "the record keeps what the bank said"
+    );
+    assert_eq!(blue["card"]["bank_limit_minor"], 2_000);
+    let id = blue["id"].as_str().unwrap().to_owned();
+
+    // It closes in some days, so the first of the six is on the open statement.
+    let closing = Utc::now().date_naive() + Days::new(5);
+    let due = closing + Days::new(10);
+    let settings = json!({ "credit_limit_minor": 150_000, "closing_day": closing.day(),
+                           "due_day": due.day(), "pays_from": null });
+    let path = format!("/api/cards/{id}");
+    let (status, set) = alex
+        .try_to(Method::PUT, &path, Some(settings.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+    let view = format!("{path}?today={}", today());
+    let (_, before) = alex.try_to(Method::GET, &view, None).await;
+    let sofa = before["shown"]["lines"][0]["id"].clone();
+    let split = json!({ "transaction_id": sofa, "count": 6, "first_statement": null,
+                        "total_minor": null });
+    let split_path = format!("/api/instalments?today={}", today());
+    let (status, plan) = alex.try_to(Method::POST, &split_path, Some(split)).await;
+    assert_eq!(status, StatusCode::CREATED, "{plan}");
+
+    let owed = json!({ "total_minor": 60_000, "closed_minor": 0, "open_minor": 10_000,
+                       "to_come_minor": 50_000 });
+    let (_, card) = alex.try_to(Method::GET, &view, None).await;
+    assert_eq!(card["owed"], owed);
+    let list = format!("/api/cards?today={}", today());
+    let (_, cards) = alex.try_to(Method::GET, &list, None).await;
+    assert_eq!(cards[0]["owed"], owed);
+
+    // The bank says its limit again: the one typed stays, until it is taken off.
+    let state = alex.start(&shared).await;
+    connected(&alex.back(&format!("code=c&state={state}")).await);
+    settle(&shared).await;
+    let blue = alex.accounts().await.remove(0);
+    assert_eq!(blue["card"]["settings"]["credit_limit_minor"], 150_000);
+    assert_eq!(blue["card"]["bank_limit_minor"], 2_000);
+    let mut back = settings;
+    back["credit_limit_minor"] = Value::Null;
+    let (_, blue) = alex.try_to(Method::PUT, &path, Some(back)).await;
+    assert_eq!(blue["card"]["settings"]["credit_limit_minor"], Value::Null);
+    assert_eq!(blue["card"]["bank_limit_minor"], 2_000);
 }
 
 #[sqlx::test(migrations = "../../migrations")]
