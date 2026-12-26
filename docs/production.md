@@ -190,6 +190,7 @@ Coolify copies that volume to R2.
 | Backup private key (`rahvo-backup.key`) | **never** | the password manager, and one offline copy (paper or a USB stick) |
 | Cloudflare origin key | `/data/coolify/proxy/certs` | none needed: make a new one if lost |
 | SMTP password (`smtp-password`) | `/data/rahvo/secrets` | none needed: make a new one at the provider if lost |
+| Google client secret (`google-client-secret`) | `/data/rahvo/secrets` | none needed: make a new one in Google Cloud if lost |
 | R2 token, Coolify API token | in Coolify, in GitHub | none needed: make new ones if lost |
 
 Keep them away from the backups of the database and away from R2: a backup
@@ -272,3 +273,42 @@ until it types it the API answers `email_unconfirmed` to everything else.
   (*Show original*) say `spf=pass`, `dkim=pass` and `dmarc=pass`.
 - Sign-up stays closed (`RAHVO_SIGN_UP=closed`): email makes opening it possible,
   it doesn't open it.
+
+### 11. Sign in with Google
+
+Only Google is on; GitHub and OpenID Connect stay off (their variables unset).
+How providers work: [README](../README.md#sign-in-with-a-provider).
+
+- ☐ **The client**, in [Google Cloud](https://console.cloud.google.com) ›
+  *APIs & Services*: the *OAuth consent screen* (type *External*, app name
+  Rahvo, the scopes `openid`, `email` and `profile`, privacy and terms pages
+  `https://<domínio>/privacy` and `https://<domínio>/terms`), published *In
+  production*; then *Credentials* › *Create credentials* › *OAuth client ID*,
+  type *Web application*, with the authorised redirect URI
+
+  ```
+  https://<domínio>/api/oauth/google/callback
+  ```
+
+- ☐ **The secret** goes beside the keys of step 4, over SSH on `<servidor>`:
+
+  ```sh
+  sudo sh -c 'umask 022; cat > /data/rahvo/secrets/google-client-secret'   # paste, then Ctrl-D
+  sudo chown 10001:10001 /data/rahvo/secrets/google-client-secret
+  ```
+
+- ☐ In Coolify, `rahvo-production` › *Environment Variables*, add, then
+  *Redeploy*:
+
+  | Variable | Value |
+  |---|---|
+  | `RAHVO_GOOGLE_CLIENT_ID` | the client id (`….apps.googleusercontent.com`) |
+  | `RAHVO_GOOGLE_CLIENT_SECRET_FILE` | `/run/secrets/google-client-secret` |
+
+  `RAHVO_PUBLIC_URL` must be `https://<domínio>` (step "What runs"): the
+  redirect address is made from it and must match Google's exactly.
+- ☐ **Check.** `curl -s https://<domínio>/api/setup` lists `google` in
+  `providers`. Signed out, `https://<domínio>/sign-in` shows *Continue with
+  Google*; with the Google account whose email is the admin's, it opens Rahvo.
+  A Google account with an email no Rahvo account has is sent back to sign-in
+  with an error, and no account is created.
