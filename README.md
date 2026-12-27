@@ -1,11 +1,38 @@
 # Rahvo
 
 Self-hosted personal finance built around **traceability**: for every euro,
-where it came from, where it went, when, and what for. See
-[VISION](docs/VISION.md) and the [ROADMAP](docs/ROADMAP.md).
+where it came from, where it went, when, and what for.
 
-Early days: the API skeleton (M0) is here; bank sync, the month and the app come
-next.
+It runs at **<https://rahvo.app>**, where creating an account is closed for now.
+To use Rahvo yourself, [run your own](#run-it).
+
+![The month: what is free to spend now, and the cascade from the income down to it](docs/screenshots/month.png)
+
+![Analytics: what was spent by category, compared with the usual, and month by month](docs/screenshots/analytics.png)
+
+The data in the screenshots is invented.
+
+## What works today
+
+- **Banks**: connect accounts through Enable Banking; transactions and balances
+  arrive on their own several times a day. You can also write them by hand.
+- **Transfers**: money moved between your own accounts is matched, and doesn't
+  count as spent or earned. When Rahvo isn't sure, it asks, and can make a rule
+  from your answer.
+- **The month**: it starts when your salary arrives. Income, minus what is fixed,
+  saved and expected, shows what is free now; the result carries into the next
+  month.
+- **Categories**: your own, set by hand, by rules or from suggestions.
+- **Analytics**: where the money went, what is changing, and where the month will
+  land.
+- **Credit cards**: statements and their payment, what you still owe, and
+  purchases in instalments.
+- **Investments**: what your Trading 212 account holds, what it is worth, and its
+  dividends.
+- **Accounts**: sign in with email and password, Google, GitHub or your own
+  OpenID Connect provider.
+- **The app**: in the browser, on a phone or a computer, in English and
+  Portuguese (Brazil).
 
 ## Run it
 
@@ -299,6 +326,12 @@ Every error has the same shape:
 ```json
 { "error": { "code": "not_found", "message": "No route for GET /nope" } }
 ```
+
+## Where it is going
+
+[VISION](docs/VISION.md) says what Rahvo is for and the principles behind it;
+the [ROADMAP](docs/ROADMAP.md) has the milestones. M0 to M6 are done. Net worth
+is not built yet.
 
 ## Develop
 
