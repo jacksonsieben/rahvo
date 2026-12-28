@@ -361,9 +361,24 @@ pub(crate) async fn answer_in(
             transaction_id,
             account_id,
             rule,
+            not_pairs,
         } => {
+            if !not_pairs.is_empty() {
+                let about = |pair: &api::TransferPair| {
+                    transaction_id == pair.debit_transaction_id
+                        || transaction_id == pair.credit_transaction_id
+                };
+                if !not_pairs.iter().all(about) {
+                    return Err(ApiError::bad_request(
+                        "Every pair said not to be has the transaction on one side",
+                    ));
+                }
+                open_pairs(db, user_id, &not_pairs).await?;
+            }
             let said = transfers::say(db, user_id, transaction_id, account_id).await?;
             answered.transfer_ids.push(said);
+            answered.rejection_ids =
+                reject_others(db, user_id, transaction_id, account_id, &not_pairs).await?;
             answered.rule_id = keep_rule(db, user_id, rule).await?;
         }
     }
@@ -474,6 +489,40 @@ async fn insert_pairs(
         .bind(credits)
         .fetch_all(db)
         .await
+}
+
+/// "Not these": the pairs of a transaction said to be money to or from
+/// `account`, except one whose other side is there, where it may still be.
+async fn reject_others(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    transaction: Uuid,
+    account: Uuid,
+    pairs: &[api::TransferPair],
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    if pairs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let debits: Vec<Uuid> = pairs.iter().map(|p| p.debit_transaction_id).collect();
+    let credits: Vec<Uuid> = pairs.iter().map(|p| p.credit_transaction_id).collect();
+    sqlx::query_scalar(
+        "INSERT INTO transfer_rejections (user_id, debit_tx_id, credit_tx_id)
+         SELECT $1, p.debit, p.credit
+         FROM unnest($2::uuid[], $3::uuid[]) AS p(debit, credit)
+         JOIN transactions other
+           ON other.user_id = $1
+          AND other.id = CASE WHEN p.debit = $4 THEN p.credit ELSE p.debit END
+         WHERE other.account_id <> $5
+         ON CONFLICT DO NOTHING
+         RETURNING id",
+    )
+    .bind(user_id)
+    .bind(debits)
+    .bind(credits)
+    .bind(transaction)
+    .bind(account)
+    .fetch_all(db)
+    .await
 }
 
 async fn keep_rule(

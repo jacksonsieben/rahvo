@@ -119,6 +119,7 @@ import type { ReviewAnswer } from './generated/ReviewAnswer';
 import type { ReviewQuestion } from './generated/ReviewQuestion';
 import type { ReviewTransaction } from './generated/ReviewTransaction';
 import type { Rule } from './generated/Rule';
+import type { TransferPair } from './generated/TransferPair';
 import type { TransferSignal } from './generated/TransferSignal';
 import type { TransferUndone } from './generated/TransferUndone';
 import type { CommittedNext } from './generated/CommittedNext';
@@ -201,6 +202,7 @@ export type {
   ReviewQuestion,
   ReviewTransaction,
   Rule,
+  TransferPair,
   TransferSignal,
   TransferWhy,
 };
@@ -603,6 +605,11 @@ export class Api {
    */
   transactionsIn(category: string): Promise<Transaction[]> {
     return this.json('GET', `/api/transactions?${new URLSearchParams({ category })}`);
+  }
+
+  /** The ones booked on one day. */
+  transactionsOn(day: string): Promise<Transaction[]> {
+    return this.json('GET', `/api/transactions?${new URLSearchParams({ from: day, to: day })}`);
   }
 
   addTransaction(body: NewTransaction): Promise<Transaction> {

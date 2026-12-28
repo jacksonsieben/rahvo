@@ -25,7 +25,7 @@
 
   let { api, desk, onRetry }: { api: Api; desk: Desk; onRetry: () => void } = $props();
 
-  const MODES: Mode[] = ['new-rule', 'edit-rule', 'category-group'];
+  const MODES: Mode[] = ['new-rule', 'edit-rule', 'category-group', 'between-tx'];
 
   const questions = $derived(desk.questions ?? []);
   const error = $derived(desk.reviewError ?? desk.error);
