@@ -1088,10 +1088,10 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     assert_eq!(calendar["signals"]["suggestion"]["payer"], "Northwind Ltd");
     assert_eq!(calendar["gaps"][0]["account"], "Savings account");
 
-    // Nobody asked: the server does it on its own.
+    // Nobody asked: the server does it on its own, for each of the 17 users.
     assert_eq!(
         rahvo_api::transfers::recompute_stale(&pool).await.unwrap(),
-        16
+        17
     );
 
     // Uma signed up and hasn't confirmed her email: Rahvo waits for the code.
