@@ -550,6 +550,7 @@ describe('signals', () => {
     const suggestion = {
       transaction_id: 'salary',
       payer: 'Acme Ltd',
+      account: null,
       amount_minor: 300000,
       arrived_on: ['2026-11-27', '2026-10-27', '2026-09-28', '2026-08-27'],
     };
@@ -565,6 +566,42 @@ describe('signals', () => {
       'PUT /api/main-income',
       'POST /api/main-income/declined',
     ]);
+  });
+});
+
+describe('a salary the bank names no payer for', () => {
+  const described = { payer: 'PAGAMENTO DE VENCIMENTO', account: 'Current account' };
+
+  it('is offered by its description on its account', async () => {
+    const suggestion = {
+      ...described,
+      transaction_id: 'salary',
+      amount_minor: 300000,
+      arrived_on: ['2026-11-27', '2026-10-27', '2026-09-28'],
+    };
+    const signals = { heavier: null, missing: [], suggestion, cards: [] };
+    await show({ open: december({ main_income: null, signals }) });
+    expect(
+      screen.getByText(/Credits “PAGAMENTO DE VENCIMENTO” on Current account brought/),
+    ).toBeInTheDocument();
+  });
+
+  it('says what it recognises once it is the main income', async () => {
+    const month = december();
+    const main_income = {
+      from_minor: 225000,
+      to_minor: 300000,
+      day: 27,
+      arrived_on: ['2026-11-27'],
+      ...described,
+    };
+    await show({ open: { ...month, main_income } });
+    await fireEvent.click(row('Income received'));
+    expect(
+      screen.getByText(
+        /Main income: credits “PAGAMENTO DE VENCIMENTO” on Current account · €2,250.00 – €3,000.00 · around the 27th/,
+      ),
+    ).toBeInTheDocument();
   });
 });
 

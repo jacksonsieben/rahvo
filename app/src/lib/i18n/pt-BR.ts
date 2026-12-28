@@ -115,7 +115,8 @@ export const ptBR: Messages = {
   'error.date_in_future': 'Escolha um dia que já chegou.',
   'error.period_open': 'Este mês ainda está aberto.',
   'error.not_income': 'Só dinheiro que entrou pode ser o seu salário.',
-  'error.no_payer': 'Este crédito não diz quem pagou, então o próximo não pode ser reconhecido.',
+  'error.no_payer':
+    'Este crédito não diz quem pagou nem o que é, então o próximo não pode ser reconhecido.',
   'error.not_found': 'Isto não existe mais.',
   'error.password_wrong': 'A senha atual está errada.',
   'error.unauthorized': 'Sua sessão terminou. Recarregue o Rahvo e entre de novo.',
@@ -276,6 +277,8 @@ export const ptBR: Messages = {
   'month.suggest_title': 'Este é o seu salário?',
   'month.suggest_text':
     '{payer} pagou {amount} em {days}. Se for, seu mês começa no dia do pagamento em vez do dia 1º.',
+  'month.suggest_text_described':
+    'Créditos “{description}” em {account} trouxeram {amount} em {days}. Se forem o seu salário, seu mês começa no dia do pagamento em vez do dia 1º.',
   'month.suggest_yes': 'Sim, é o meu salário',
   'month.suggest_no': 'Não',
   'month.why_income': 'Toda entrada deste período que não é transferência entre as suas contas.',
@@ -303,6 +306,12 @@ export const ptBR: Messages = {
   'month.main_income': 'Renda principal',
   'month.maybe_salary': 'Salário?',
   'month.main_income_is': 'Renda principal: {payer} · {from} – {to} · por volta do dia {day}.',
+  'month.main_income_is_described':
+    'Renda principal: créditos “{description}” em {account} · {from} – {to} · por volta do dia {day}.',
+  'month.recognises':
+    'O Rahvo reconhece os pagamentos de {payer} por volta do dia {day}, entre {from} e {to}.',
+  'month.recognises_described':
+    'O Rahvo reconhece os créditos “{description}” em {account} por volta do dia {day}, entre {from} e {to}.',
   'month.no_main_income':
     'Nenhuma renda principal confirmada ainda, então este mês vai do dia 1º ao último dia.',
   'month.start_set': 'Você definiu que este mês começa em {day}.',

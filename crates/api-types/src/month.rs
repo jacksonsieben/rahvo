@@ -363,7 +363,11 @@ pub struct Heavier {
 pub struct IncomeSuggestion {
     /// The newest arrival: what `PUT /api/main-income` takes to confirm it.
     pub transaction_id: Uuid,
+    /// The payer's name, or the description of its credits when `account` is set.
     pub payer: String,
+    /// Set when the bank names no payer: the credits are known by `payer`, their
+    /// description, on this account (its name).
+    pub account: Option<String>,
     #[ts(type = "number")]
     pub amount_minor: i64,
     /// Newest first.
@@ -375,7 +379,11 @@ pub struct IncomeSuggestion {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct MainIncome {
+    /// The payer's name, or the description of its credits when `account` is set.
     pub payer: String,
+    /// Set when the bank names no payer: the credits are known by `payer`, their
+    /// description, on this account (its name).
+    pub account: Option<String>,
     #[ts(type = "number")]
     pub from_minor: i64,
     #[ts(type = "number")]

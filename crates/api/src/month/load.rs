@@ -176,6 +176,8 @@ impl TxRow {
 struct IncomeRow {
     payer_name: Option<String>,
     payer_iban: Option<String>,
+    payer_description: Option<String>,
+    payer_account_id: Option<Uuid>,
     currency: String,
     expected_minor: i64,
     tolerance_pct: i32,
@@ -234,7 +236,8 @@ pub(crate) async fn load(
     currency: Option<String>,
 ) -> Result<Loaded, ApiError> {
     let income: Option<IncomeRow> = sqlx::query_as(
-        "SELECT payer_name, payer_iban, currency, expected_minor, tolerance_pct, expected_day,
+        "SELECT payer_name, payer_iban, payer_description, payer_account_id, currency,
+                expected_minor, tolerance_pct, expected_day,
                 window_days, confirmed_on
          FROM income_sources WHERE user_id = $1 AND is_main",
     )
@@ -317,7 +320,8 @@ pub(crate) async fn load(
     let mut other_currencies = Vec::new();
     for seen in seen {
         let Seen { row, flow, .. } = seen;
-        let name = row.counterparty_name.clone().unwrap_or(row.description);
+        let description = row.description;
+        let name = row.counterparty_name.clone().unwrap_or(description.clone());
         // Money taken out of savings counts where it arrived, and lowers what is
         // kept where it left.
         let (account_id, kept_in) = match &seen.other_side {
@@ -354,6 +358,8 @@ pub(crate) async fn load(
             payer: Payer {
                 name: row.counterparty_name,
                 iban: row.counterparty_iban,
+                description: Some(description),
+                account: Some(row.account_id),
             },
         };
         if row.currency == currency {
@@ -592,6 +598,8 @@ fn main_income(row: IncomeRow) -> Result<MainIncome, ApiError> {
         payer: Payer {
             name: row.payer_name,
             iban: row.payer_iban,
+            description: row.payer_description,
+            account: row.payer_account_id,
         },
     })
 }

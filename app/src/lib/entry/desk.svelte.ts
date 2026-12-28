@@ -53,7 +53,7 @@ import { locale, t, tn } from '../i18n/index.svelte';
 import { isSplit, toCome } from '../instalments';
 import { parseMoney } from '../money';
 import type { MonthData } from '../month/data.svelte';
-import { amount } from '../month/text';
+import { amount, recognises } from '../month/text';
 import {
   accountBody,
   bodyOf,
@@ -911,7 +911,12 @@ export class Desk {
     let undo: ((api: Api) => Promise<unknown>) | null = null;
     if (none) undo = (api) => api.forgetMainIncome();
     else if (was) undo = (api) => api.confirmMainIncome(was.id);
-    this.#say(t('entry.salary_set'), undo, false);
+    // What the next one has to look like, now that the month knows it.
+    const income = this.open?.main_income;
+    const said = income
+      ? `${t('entry.salary_set')} ${recognises(income, this.currency)}`
+      : t('entry.salary_set');
+    this.#say(said, undo, false);
     this.focus = { on: 'panel' };
   }
 

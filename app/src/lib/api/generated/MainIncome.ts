@@ -3,7 +3,16 @@
 /**
  * The confirmed salary and what an arrival of it looks like.
  */
-export type MainIncome = { payer: string, from_minor: number, to_minor: number, 
+export type MainIncome = { 
+/**
+ * The payer's name, or the description of its credits when `account` is set.
+ */
+payer: string, 
+/**
+ * Set when the bank names no payer: the credits are known by `payer`, their
+ * description, on this account (its name).
+ */
+account: string | null, from_minor: number, to_minor: number, 
 /**
  * Around this day of the month, 1 to 31.
  */
