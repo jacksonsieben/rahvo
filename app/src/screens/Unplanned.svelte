@@ -4,11 +4,10 @@
 -->
 <script lang="ts">
   import type { Category } from '../lib/api/client';
-  import { markOf } from '../lib/categories';
+  import { markOf, noneMark } from '../lib/categories';
   import type { Desk } from '../lib/entry/desk.svelte';
   import { t, tn } from '../lib/i18n/index.svelte';
   import { money } from '../lib/money';
-  import { mark } from '../lib/month/cascade';
   import { amount, subtitle } from '../lib/month/text';
   import Amount from '../lib/ui/Amount.svelte';
   import Svg from '../lib/ui/Svg.svelte';
@@ -79,7 +78,7 @@
                   onclick={() => onSee(category?.id ?? 'none')}
                 >
                   <span class="lrow__lead">
-                    <Svg svg={category ? markOf(category) : mark('ring', 'var(--ink-3)')} />
+                    <Svg svg={category ? markOf(category) : noneMark()} />
                   </span>
                   <span class="lrow__body">
                     <span class="lrow__title d-block">{category?.name ?? t('category.none')}</span>
