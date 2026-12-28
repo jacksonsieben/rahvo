@@ -12,6 +12,7 @@
   import { navigate } from '../lib/router.svelte';
   import { prefs, setHideAmounts, setTheme, type Theme } from '../lib/prefs.svelte';
   import { mark } from '../lib/month/cascade';
+  import AccessTokens from '../lib/ui/AccessTokens.svelte';
   import ChangePassword from '../lib/ui/ChangePassword.svelte';
   import Icon from '../lib/ui/Icon.svelte';
   import ProfileCard from '../lib/ui/ProfileCard.svelte';
@@ -39,6 +40,7 @@
 
   let choosingLanguage = $state(false);
   let changingPassword = $state(false);
+  let showingTokens = $state(false);
   let showingLater = $state(false);
   let showingOpenBanking = $state(false);
   let later = $state<Later>('settings.currency');
@@ -229,6 +231,21 @@
           class="lrow"
           type="button"
           aria-haspopup="dialog"
+          onclick={() => (showingTokens = true)}
+        >
+          <span class="lrow__lead"><Icon name="server" /></span>
+          <span class="lrow__body">
+            <span class="lrow__title d-block">{t('tokens.title')}</span>
+            <span class="lrow__meta d-block">{t('settings.tokens_text')}</span>
+          </span>
+          <Icon name="chevron" class="lrow__chev" />
+        </button>
+      </li>
+      <li>
+        <button
+          class="lrow"
+          type="button"
+          aria-haspopup="dialog"
           onclick={() => openLater('settings.devices')}
         >
           <span class="lrow__lead"><Icon name="lock" /></span>
@@ -307,6 +324,7 @@
 </button>
 
 <ChangePassword bind:open={changingPassword} {api} {me} />
+<AccessTokens bind:open={showingTokens} {api} />
 
 <Sheet bind:open={choosingLanguage} id="language" title={t('settings.language')}>
   <div class="card card--flush">

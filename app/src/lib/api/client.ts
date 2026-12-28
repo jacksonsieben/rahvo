@@ -105,6 +105,11 @@ import type { OpenBankingStatus } from './generated/OpenBankingStatus';
 import type { PeriodStartRequest } from './generated/PeriodStartRequest';
 import type { PlanItemLinkRequest } from './generated/PlanItemLinkRequest';
 import type { PasswordChange } from './generated/PasswordChange';
+import type { AccessToken } from './generated/AccessToken';
+import type { AccessTokenCreated } from './generated/AccessTokenCreated';
+import type { AccessTokenStatus } from './generated/AccessTokenStatus';
+import type { AccessTokenUse } from './generated/AccessTokenUse';
+import type { NewAccessToken } from './generated/NewAccessToken';
 import type { ProfileUpdate } from './generated/ProfileUpdate';
 import type { SetupRequest } from './generated/SetupRequest';
 import type { SetupStatus } from './generated/SetupStatus';
@@ -149,6 +154,7 @@ export type {
   SpendingView,
   TrendsView,
 };
+export type { AccessToken, AccessTokenCreated, AccessTokenStatus, AccessTokenUse, NewAccessToken };
 export type {
   ConnectionProvider,
   FirstSync,
@@ -982,6 +988,21 @@ export class Api {
   /** Changes the password; signs out the person's other devices, not this one. */
   async changePassword(body: PasswordChange): Promise<void> {
     await this.send('PUT', '/api/me/password', body);
+  }
+
+  /** The person's access tokens, which only read: newest first, with their last use. */
+  accessTokens(): Promise<AccessToken[]> {
+    return this.json('GET', '/api/me/tokens');
+  }
+
+  /** Makes a token that only reads; its secret comes back this once. */
+  createAccessToken(body: NewAccessToken): Promise<AccessTokenCreated> {
+    return this.json('POST', '/api/me/tokens', body);
+  }
+
+  /** Revokes a token: it opens nothing from now on. */
+  async revokeAccessToken(id: string): Promise<void> {
+    await this.send('DELETE', `/api/me/tokens/${encodeURIComponent(id)}`);
   }
 }
 
