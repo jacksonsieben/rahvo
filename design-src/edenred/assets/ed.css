@@ -1,0 +1,20 @@
+/* Rahvo mockups, issue #116: the Edenred meal card connector. On top of the
+   shell (direction B), the month, the entry and the investments designs.
+   Not app code. */
+
+/* The 3 setup steps */
+.ed-steps { list-style: none; padding: 0; margin: 0 0 var(--s-2); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); }
+.ed-step { display: flex; align-items: center; gap: 6px; padding-top: 6px; border-top: 2px solid var(--line); font: 500 11px/1.3 var(--font-mono); color: var(--ink-3); }
+.ed-step > svg { flex: none; }
+.ed-step--now { border-top-color: var(--ink); color: var(--ink); font-weight: 700; }
+.ed-step--done { border-top-color: var(--ink-2); color: var(--ink-2); }
+
+/* What Rahvo signs in as, and what it keeps */
+.ed-note { display: grid; gap: var(--s-2); padding: var(--s-3); border: 1px dashed var(--line-strong, var(--line)); font-size: var(--t-sm); color: var(--ink-2); }
+.ed-note p { margin: 0; }
+.ed-note b { color: var(--ink); }
+
+/* The manual import */
+.ed-paste { min-height: 9.5em; font: 500 12px/1.5 var(--font-mono); white-space: pre; overflow-x: auto; resize: vertical; }
+.ed-dim .lrow__title { color: var(--ink-3); }
+.lrow__lead input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }

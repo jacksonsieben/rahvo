@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en" data-dir="b" data-force-dir="b">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rahvo · Meal card: Edenred</title>
+<link rel="stylesheet" href="../shell/assets/base.css">
+<link rel="stylesheet" href="../shell/assets/b-piste.css">
+<link rel="stylesheet" href="../month/assets/month.css">
+<link rel="stylesheet" href="../entry/assets/entry.css">
+<link rel="stylesheet" href="../investments/assets/inv.css">
+<link rel="stylesheet" href="assets/ed.css">
+<script src="../shell/assets/dotmatrix.js"></script>
+<script src="../shell/assets/mockup.js"></script>
+</head>
+<body>
+<div class="doc">
+  <header>
+    <span data-logo="lg"></span>
+    <h1 style="margin-top: 24px">Meal card: Edenred</h1>
+    <p class="lead">Mockups for issue #116, following spec 10: connecting an Edenred Refeição card in 3 steps (e-mail and password, the code Edenred e-mails, the PIN), the card as an account with its sync state, signing in again when Edenred asks, and importing movements by hand when it can’t sync. On phone and desktop, in English and Brazilian Portuguese. No app code.</p>
+    <p class="small muted" style="margin-top: 12px">The person, the card, the merchants and every figure are invented. The card was topped up with €176.00 on 27 Nov and has €87.05 left on 18 Dec. Open a page on a wide window for the desktop layout. The pill on each page switches the theme, the notes and the language.</p>
+  </header>
+
+  <section>
+    <h2>Connecting, in 3 steps</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>Accounts, with the meal card</b><p>The card gets a group of its own, with its balance and when it last synced.</p><nav><a href="accounts.html?lang=en">English</a><a href="accounts.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Add an account</b><p>A bank, Trading 212, the Edenred meal card, or one kept by hand.</p><nav><a href="add.html?lang=en">English</a><a href="add.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Step 1: e-mail and password</b><p>What Rahvo signs in as, and what it keeps: a token and the PIN, never the e-mail or password.</p><nav><a href="connect.html?lang=en">English</a><a href="connect.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Step 1: login refused</b><p>Edenred refused the e-mail and password: both fields are marked, and a word on Edenred’s lock-out.</p><nav><a href="connect-wrong.html?lang=en">English</a><a href="connect-wrong.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Step 1: Edenred in maintenance</b><p>Edenred answers 502 between about 01:00 and 07:00: try later, nothing kept.</p><nav><a href="connect-down.html?lang=en">English</a><a href="connect-down.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Step 2: the code from the e-mail</b><p>Sent to a masked address; a new one can be asked.</p><nav><a href="code.html?lang=en">English</a><a href="code.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Step 2: wrong code</b><p>The field says so; you can try again.</p><nav><a href="code-wrong.html?lang=en">English</a><a href="code-wrong.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Step 2: sign-in expired</b><p>The 10-minute setup session ended, or the server restarted: start again.</p><nav><a href="code-lost.html?lang=en">English</a><a href="code-lost.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Step 3: the PIN</b><p>The app’s PIN, kept encrypted so Rahvo can sign in on its own.</p><nav><a href="pin.html?lang=en">English</a><a href="pin.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Step 3: PIN refused</b><p>Rahvo never tries a refused PIN on its own.</p><nav><a href="pin-wrong.html?lang=en">English</a><a href="pin-wrong.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Connected, first sync running</b><p>The Refeição card becomes an account; other cards are listed as not supported.</p><nav><a href="connected.html?lang=en">English</a><a href="connected.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>The account and its sync</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>Up to date</b><p>Balance as of the last sync, the top-up and what was spent since, every movement with the balance after it.</p><nav><a href="account.html?lang=en">English</a><a href="account.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Nightly maintenance</b><p>No colour, no alert: Edenred’s 01:00–07:00 window, the next sync at 07:15.</p><nav><a href="maintenance.html?lang=en">English</a><a href="maintenance.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Long maintenance</b><p>Edenred shows its maintenance page for hours: Rahvo keeps trying, nothing lost.</p><nav><a href="maintenance-long.html?lang=en">English</a><a href="maintenance-long.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Failing for 24 hours</b><p>Edenred answers something unknown: red, with Try now and the import.</p><nav><a href="failed.html?lang=en">English</a><a href="failed.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Edenred asks to sign in again</b><p>The PIN sign-in got a code challenge: syncing stops until you sign in.</p><nav><a href="reauth-needed.html?lang=en">English</a><a href="reauth-needed.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Re-authenticate Edenred</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>Step 1, again</b><p>Why it is asked, and that the e-mail isn’t kept, so it’s asked again.</p><nav><a href="reauth.html?lang=en">English</a><a href="reauth.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Step 2, again</b><p>The same code step.</p><nav><a href="reauth-code.html?lang=en">English</a><a href="reauth-code.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>Another login</b><p>A login with none of this account’s cards is refused, and says how to add it instead.</p><nav><a href="reauth-other.html?lang=en">English</a><a href="reauth-other.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Importing by hand (Plan B)</h2>
+    <div class="mo-states">
+      <div class="en-state"><b>Paste or choose a file</b><p>For when Edenred can’t sync, or for the months before the history starts.</p><nav><a href="import.html?lang=en">English</a><a href="import.html?lang=pt">Português</a></nav></div>
+      <div class="en-state"><b>What Rahvo read</b><p>New, already there, can’t read; the balances link up; nothing saved before Import.</p><nav><a href="import-preview.html?lang=en">English</a><a href="import-preview.html?lang=pt">Português</a></nav></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>What is decided here</h2>
+    <ul class="mo-q">
+      <li><b>The meal card lives in Accounts</b>, in a group of its own, and Edenred is one more thing “Add” offers. It replaces the “Meal card” kept by hand of the earlier mockups.</li>
+      <li><b>Three steps, one sitting.</b> Edenred ties the code to the session where the password was given, so the three steps run in one session the server keeps in memory for 10 minutes. The stepper shows where you are.</li>
+      <li><b>Rahvo says what it is.</b> Edenred has no official API; step 1 says so before anything is typed, with what is kept (a sign-in token and the PIN, encrypted) and what is not (e-mail and password).</li>
+      <li><b>Maintenance is not an error.</b> The nightly window and Edenred’s maintenance page show without colour and never alert. Only 24 hours of failed syncs turn red.</li>
+      <li><b>Signing in again keeps everything.</b> The account, its movements and its rules stay; the same three steps, and another Edenred login is refused.</li>
+      <li><b>The balance after each movement is shown and checked.</b> It is what Rahvo uses to see a gap or a cut history.</li>
+      <li><b>The top-up is income, never a transfer.</b> Purchases are expenses, categorised from their MCC.</li>
+      <li><b>The import shows before it saves.</b> Each line is new, already there (same date, amount and balance after) or can’t be read; imported lines are manual transactions.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Open questions</h2>
+    <p class="small muted" style="margin-bottom: 12px">The nine open decisions of spec 10 are in the README. These are about the design.</p>
+    <ul class="mo-q">
+      <li><b>Balance under each amount?</b> The account shows the balance after each movement in small type. It is what the chain check uses; is it useful to see, or noise?</li>
+      <li><b>Where the card counts in the month.</b> Free now includes the meal card’s balance here (decision 1). A pocket of its own would show it apart.</li>
+      <li><b>Paste or file?</b> The import takes pasted text first and a file second, because Edenred’s site has no export we know of. If it has one, the file comes first.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Other screens</h2>
+    <ul class="linklist">
+      <li><a href="../investments/index.html">Investments: Trading 212 <span>design, issue #49</span></a></li>
+      <li><a href="../month/index.html">The month: the cascade <span>approved design, issue #5</span></a></li>
+      <li><a href="../entry/index.html">By hand: transactions and the plan <span>approved design, issue #26</span></a></li>
+      <li><a href="../shell/index.html">Identity, navigation and sign-in <span>approved design, issue #3</span></a></li>
+    </ul>
+  </section>
+</div>
+</body>
+</html>
