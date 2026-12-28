@@ -542,8 +542,8 @@ pub struct Transaction {
     pub plan_item_id: Option<Uuid>,
     /// The user said it is in no plan item, though one covers its category.
     pub outside_plan: bool,
-    /// The plan item it counts against because of its category, when neither of
-    /// the two above says otherwise.
+    /// The plan item it counts against because of its category or, a saving,
+    /// the account it went into, when neither of the two above says otherwise.
     pub category_item_id: Option<Uuid>,
     /// The category it counts in.
     pub category: Option<String>,
@@ -736,6 +736,10 @@ pub struct PlanItemVersion {
     /// its children too.
     #[serde(default)]
     pub categories: Vec<String>,
+    /// Of a saving item: the savings or investment account the money goes into.
+    /// What is saved into it counts against the item.
+    #[serde(default)]
+    pub account_id: Option<Uuid>,
 }
 
 /// Body of `PUT /api/plan-items/{id}/versions`: all of them, at least one.
@@ -760,6 +764,9 @@ pub struct NewPlanItem {
     /// As in a [`PlanItemVersion`].
     #[serde(default)]
     pub categories: Vec<String>,
+    /// As in a [`PlanItemVersion`].
+    #[serde(default)]
+    pub account_id: Option<Uuid>,
 }
 
 /// Body of `POST /api/month/preview`: a change that is tried, never saved.

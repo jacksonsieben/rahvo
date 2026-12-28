@@ -42,7 +42,8 @@ pub(crate) struct Loaded {
     pub declined: Vec<String>,
     /// What tracked investment accounts were paid and kept, in this currency.
     pub kept: Vec<Kept>,
-    /// The plan item of each transaction that has one because of its category.
+    /// The plan item of each transaction that has one because of its category or,
+    /// a saving, the account it went into.
     pub category_items: HashMap<Uuid, Uuid>,
     /// The instalments of card purchases, by their id in the ledger.
     pub instalments: HashMap<Uuid, MonthInstalment>,
@@ -106,6 +107,7 @@ struct TxRow {
     transfer_into: Option<String>,
     transfer_into_tracked: Option<bool>,
     transfer_to: Option<String>,
+    transfer_into_id: Option<Uuid>,
     saves: bool,
     other_account_id: Option<Uuid>,
     other_account: Option<String>,
@@ -248,6 +250,7 @@ pub(crate) async fn load(
         "SELECT t.id, d.counts_on, t.amount_minor, t.currency, t.description,
                 t.counterparty_name, t.counterparty_iban, t.account_id, a.name AS account,
                 a.kind, f.flow, l.plan_item_id, x.kind AS transfer_into, x.name AS transfer_to,
+                x.id AS transfer_into_id,
                 x.tracked AS transfer_into_tracked, o.id AS other_account_id,
                 o.name AS other_account, o.kind AS other_kind, o.tracked AS other_tracked,
                 o.currency AS other_currency, s.other_booked_on,
@@ -355,6 +358,7 @@ pub(crate) async fn load(
             category,
             on_savings_account: seen.holds_savings,
             taken_from_savings: seen.taken,
+            saved_into: row.transfer_into_id,
             payer: Payer {
                 name: row.counterparty_name,
                 iban: row.counterparty_iban,
@@ -395,6 +399,7 @@ pub(crate) async fn load(
     .await?;
 
     let mut category_items = ledger.items_by_category();
+    category_items.extend(ledger.items_by_account());
     category_items.retain(|tx, _| !outside_plan.contains(tx));
     for tx in &mut ledger.txs {
         tx.plan_item = tx.plan_item.or(category_items.get(&tx.id).copied());

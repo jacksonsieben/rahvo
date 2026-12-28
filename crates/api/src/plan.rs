@@ -35,7 +35,10 @@ use crate::{
     auth::CurrentUser,
     categories,
     json::{JsonBody, PathParam, QueryParams},
-    month::{self, Today, load::unexpected},
+    month::{
+        self, Today,
+        load::{place, unexpected},
+    },
     transfers,
 };
 
@@ -59,12 +62,14 @@ struct Row {
     amount_minor: i64,
     due_day: Option<i32>,
     active: bool,
+    account_id: Option<Uuid>,
 }
 
 /// The user's plan, in the order it was written.
 pub(crate) async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<PlanItem>, ApiError> {
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT i.id, i.type, v.applies_from, v.name, v.amount_minor, v.due_day, v.active
+        "SELECT i.id, i.type, v.applies_from, v.name, v.amount_minor, v.due_day, v.active,
+                v.account_id
          FROM plan_items i
          JOIN plan_item_versions v ON v.plan_item_id = i.id AND v.user_id = i.user_id
          WHERE i.user_id = $1
@@ -100,6 +105,7 @@ pub(crate) async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Pla
             categories: covers
                 .remove(&(row.id, row.applies_from))
                 .unwrap_or_default(),
+            account: row.account_id,
         };
         match plan.last_mut() {
             Some(item) if item.id == row.id => item.versions.push(version),
@@ -151,6 +157,7 @@ fn to_api(plan: &[PlanItem], item: &PlanItem, categories: &Categories) -> api::P
                     .iter()
                     .map(CategoryId::to_string)
                     .collect(),
+                account_id: version.account,
             })
             .collect(),
     }
@@ -204,8 +211,10 @@ pub(crate) async fn write(
         due_day: new.due_day,
         active: true,
         categories: new.categories,
+        account_id: new.account_id,
     };
-    let version = checked(version, kind, &categories)?;
+    let accounts = savings_accounts(db, user_id).await?;
+    let version = checked(version, kind, &categories, &accounts)?;
     let id: Uuid =
         sqlx::query_scalar("INSERT INTO plan_items (user_id, type) VALUES ($1, $2) RETURNING id")
             .bind(user_id)
@@ -269,13 +278,14 @@ pub(crate) async fn set_versions(
     }
     transfers::lock(db, user_id).await?;
     let (kind, categories, twice) = covering(db, user_id, id).await?;
+    let accounts = savings_accounts(db, user_id).await?;
     sqlx::query("DELETE FROM plan_item_versions WHERE plan_item_id = $1 AND user_id = $2")
         .bind(id)
         .bind(user_id)
         .execute(&mut *db)
         .await?;
     for version in versions {
-        let version = checked(version, kind, &categories)?;
+        let version = checked(version, kind, &categories, &accounts)?;
         save_version(db, user_id, id, &version).await?;
     }
     covered_once(db, user_id, id, &categories, &twice).await
@@ -331,18 +341,53 @@ async fn add_version(
     let mut db = state.pool.begin().await?;
     transfers::lock(&mut db, user.id).await?;
     let (kind, categories, twice) = covering(&mut db, user.id, id).await?;
-    let version = checked(body, kind, &categories)?;
+    let accounts = savings_accounts(&mut db, user.id).await?;
+    let version = checked(body, kind, &categories, &accounts)?;
     save_version(&mut db, user.id, id, &version).await?;
     covered_once(&mut db, user.id, id, &categories, &twice).await?;
     db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The user's accounts, and whether money moved into each is saving.
+async fn savings_accounts(
+    db: &mut PgConnection,
+    user_id: Uuid,
+) -> Result<HashMap<Uuid, bool>, ApiError> {
+    let rows: Vec<(Uuid, String, bool)> =
+        sqlx::query_as("SELECT id, kind, tracked FROM accounts WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_all(db)
+            .await?;
+    rows.into_iter()
+        .map(|(id, kind, tracked)| Ok((id, place(&kind, tracked)?.takes_savings())))
+        .collect()
+}
+
 fn checked(
     version: api::PlanItemVersion,
     kind: PlanItemType,
     known: &Categories,
+    accounts: &HashMap<Uuid, bool>,
 ) -> Result<PlanVersion, ApiError> {
+    if let Some(account) = version.account_id {
+        if kind != PlanItemType::Saving {
+            return Err(ApiError::bad_request(
+                "Only a saving item goes into an account",
+            ));
+        }
+        match accounts.get(&account) {
+            None => return Err(ApiError::not_found("No such account")),
+            Some(false) => {
+                return Err(ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    "account_not_savings",
+                    "A saving goes into a savings account, or an investment account the month follows",
+                ));
+            }
+            Some(true) => {}
+        }
+    }
     let mut covers = Vec::new();
     for category in &version.categories {
         let id = categories::known(known, category)?;
@@ -364,6 +409,7 @@ fn checked(
         due_day: record::due_day(version.due_day)?,
         active: version.active,
         categories: covers,
+        account: version.account_id,
     })
 }
 
@@ -375,11 +421,13 @@ async fn save_version(
 ) -> Result<(), ApiError> {
     sqlx::query(
         "INSERT INTO plan_item_versions
-             (plan_item_id, user_id, applies_from, name, amount_minor, due_day, active)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+             (plan_item_id, user_id, applies_from, name, amount_minor, due_day, active,
+              account_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (plan_item_id, applies_from) DO UPDATE
          SET name = excluded.name, amount_minor = excluded.amount_minor,
-             due_day = excluded.due_day, active = excluded.active",
+             due_day = excluded.due_day, active = excluded.active,
+             account_id = excluded.account_id",
     )
     .bind(item)
     .bind(user_id)
@@ -388,6 +436,7 @@ async fn save_version(
     .bind(version.amount_minor)
     .bind(version.due_day.and_then(|day| i32::try_from(day).ok()))
     .bind(version.active)
+    .bind(version.account)
     .execute(&mut *connection)
     .await?;
     sqlx::query(

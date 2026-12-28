@@ -21,4 +21,9 @@ active: boolean,
  * The categories whose transactions count against it. A parent stands for
  * its children too.
  */
-categories: Array<string>, };
+categories: Array<string>, 
+/**
+ * Of a saving item: the savings or investment account the money goes into.
+ * What is saved into it counts against the item.
+ */
+account_id: string | null, };
