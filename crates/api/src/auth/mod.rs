@@ -13,6 +13,7 @@
 //! | `PUT /api/me/password` | signed in | changes their password and signs out their other devices |
 //! | `POST /api/users` | the admin | adds a person |
 //! | `POST /api/me/email/code`, `…/confirm`, `PUT /api/me/email` | signed in | confirms their email ([`confirm`]) |
+//! | `GET`, `POST /api/me/tokens`, `DELETE /api/me/tokens/{id}` | signed in | their access tokens, which only read ([`tokens`]) |
 //!
 //! An account that must confirm its email ([`rahvo_domain::email::must_confirm`])
 //! only signs out, reads `GET /api/me` and confirms: every other private route
@@ -31,6 +32,7 @@ mod password;
 pub mod session;
 pub mod setup;
 pub mod throttle;
+pub mod tokens;
 
 use api_types::{
     Me, NewUser, PasswordChange, ProfileUpdate, SetupRequest, SetupStatus, SignInRequest,
@@ -72,6 +74,7 @@ pub(crate) fn private(state: AppState) -> Router<AppState> {
         .route("/api/me", axum::routing::patch(update_profile))
         .route("/api/me/password", put(change_password))
         .route("/api/users", post(add_user))
+        .merge(tokens::routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             session::require_session,

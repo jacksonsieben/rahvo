@@ -13,6 +13,11 @@
 //! email confirmed, when it must be ([`rahvo_domain::email::must_confirm`]):
 //! only signing out, `GET /api/me` and confirming the email do without, behind
 //! [`require_any_session`].
+//!
+//! A personal access token ([`super::tokens`]) opens the same routes, as
+//! `Authorization: Bearer rahvo_pat_…`, but only to read: [`with_session`]
+//! answers any other method 403 `read_only_token` before the handler runs, and
+//! records every request made with it.
 
 use axum::{
     extract::{FromRequestParts, Request, State},
@@ -21,7 +26,10 @@ use axum::{
     response::Response,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use rahvo_domain::email::must_confirm;
+use rahvo_domain::{
+    access_token::{is_access_token, only_reads},
+    email::must_confirm,
+};
 use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -49,11 +57,36 @@ pub const CLIENT_HEADER: &str = "rahvo-client";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CurrentUser {
     pub id: Uuid,
+    /// Never with an access token: it reads the person's own data only.
     pub is_admin: bool,
-    /// The session this request came with, so signing out ends only it.
-    pub session_id: Uuid,
+    /// What the request came with.
+    pub credential: Credential,
     /// The account must confirm its email before anything else.
     pub must_confirm_email: bool,
+}
+
+/// What signed a request in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Credential {
+    /// A signed-in device, so signing out ends only it.
+    Session(Uuid),
+    /// A personal access token, which only reads ([`super::tokens`]).
+    AccessToken(Uuid),
+}
+
+impl CurrentUser {
+    /// The session this request came with; `None` for an access token.
+    pub fn session_id(&self) -> Option<Uuid> {
+        match self.credential {
+            Credential::Session(id) => Some(id),
+            Credential::AccessToken(_) => None,
+        }
+    }
+
+    /// Whether the request came with an access token, which only reads.
+    pub fn read_only(&self) -> bool {
+        matches!(self.credential, Credential::AccessToken(_))
+    }
 }
 
 /// Reads the user [`require_session`] found. On a route without it, refuses:
@@ -97,10 +130,27 @@ async fn with_session(
     next: Next,
     confirmed: bool,
 ) -> Result<Response, ApiError> {
-    let token = token_in(request.headers()).ok_or_else(ApiError::unauthorized)?;
-    let user = find(state, token)
-        .await?
-        .ok_or_else(ApiError::unauthorized)?;
+    let user = match bearer_in(request.headers()) {
+        Some(token) if is_access_token(token) => {
+            let user = super::tokens::find(state, token)
+                .await?
+                .ok_or_else(ApiError::unauthorized)?;
+            // Recorded before anything else, refused or not.
+            let reads = only_reads(request.method().as_str());
+            super::tokens::record_use(&state.pool, user, request.method(), request.uri(), !reads)
+                .await?;
+            if !reads {
+                return Err(super::tokens::read_only());
+            }
+            user
+        }
+        _ => {
+            let token = token_in(request.headers()).ok_or_else(ApiError::unauthorized)?;
+            find(state, token)
+                .await?
+                .ok_or_else(ApiError::unauthorized)?
+        }
+    };
     if confirmed && user.must_confirm_email {
         return Err(email_unconfirmed());
     }
@@ -142,7 +192,7 @@ async fn find(state: &AppState, token: &str) -> Result<Option<CurrentUser>, sqlx
         |(session_id, id, is_admin, has_email, confirmed, given)| CurrentUser {
             id,
             is_admin,
-            session_id,
+            credential: Credential::Session(session_id),
             must_confirm_email: must_confirm(has_email, confirmed, given, state.mail.is_some()),
         },
     ))
@@ -156,9 +206,7 @@ pub(crate) async fn start(
     user_id: Uuid,
     signed_in_with: Option<&str>,
 ) -> Result<String, ApiError> {
-    let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
-    let token = URL_SAFE_NO_PAD.encode(bytes);
+    let token = random_token();
 
     sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND expires_at <= now()")
         .bind(user_id)
@@ -177,43 +225,58 @@ pub(crate) async fn start(
     Ok(token)
 }
 
-/// The provider this session was opened with, or `None` for a password.
+/// The provider this session was opened with, or `None` for a password and
+/// for an access token.
 pub(crate) async fn signed_in_with(
     pool: &PgPool,
     user: CurrentUser,
 ) -> Result<Option<String>, sqlx::Error> {
+    let Some(session_id) = user.session_id() else {
+        return Ok(None);
+    };
     sqlx::query_scalar("SELECT signed_in_with FROM sessions WHERE id = $1 AND user_id = $2")
-        .bind(user.session_id)
+        .bind(session_id)
         .bind(user.id)
         .fetch_one(pool)
         .await
 }
 
-/// Ends one session of the signed-in user.
+/// Ends one session of the signed-in user. An access token has none: revoking
+/// it is how it ends.
 pub(crate) async fn end(pool: &PgPool, user: CurrentUser) -> Result<(), sqlx::Error> {
+    let Some(session_id) = user.session_id() else {
+        return Ok(());
+    };
     sqlx::query("DELETE FROM sessions WHERE id = $1 AND user_id = $2")
-        .bind(user.session_id)
+        .bind(session_id)
         .bind(user.id)
         .execute(pool)
         .await?;
     Ok(())
 }
 
-/// Ends every session of the signed-in user but this one, in the caller's
-/// transaction.
+/// Ends every session of the signed-in user but this one (all of them, for
+/// an access token), in the caller's transaction.
 pub(crate) async fn end_others(
     tx: &mut Transaction<'_, Postgres>,
     user: CurrentUser,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2")
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND id IS DISTINCT FROM $2")
         .bind(user.id)
-        .bind(user.session_id)
+        .bind(user.session_id())
         .execute(&mut **tx)
         .await?;
     Ok(())
 }
 
-fn token_hash(token: &str) -> Vec<u8> {
+/// 32 random bytes, URL-safe: a new session's or access token's secret.
+pub(super) fn random_token() -> String {
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+pub(super) fn token_hash(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 

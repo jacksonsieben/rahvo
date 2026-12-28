@@ -115,6 +115,13 @@ impl From<rahvo_domain::auth::Invalid> for ApiError {
     }
 }
 
+/// A new access token the domain refused: 400 with its code.
+impl From<rahvo_domain::access_token::Invalid> for ApiError {
+    fn from(invalid: rahvo_domain::access_token::Invalid) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, invalid.code(), invalid.message())
+    }
+}
+
 /// Something written by hand that the domain refused: 400 with its code.
 impl From<rahvo_domain::record::Invalid> for ApiError {
     fn from(invalid: rahvo_domain::record::Invalid) -> Self {
