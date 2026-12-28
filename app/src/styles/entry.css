@@ -89,6 +89,21 @@
   width: 13px;
   height: 13px;
 }
+/* The type of an account kept by hand, in its row. */
+.en-kind {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+}
+.en-kind .input {
+  width: auto;
+  min-height: 36px;
+  padding: 0 var(--s-3);
+  font-size: var(--t-sm);
+}
 .en-void .lrow__title,
 .en-void .amount {
   text-decoration: line-through;

@@ -20,14 +20,14 @@ impl Place {
     }
 }
 
-/// Whether a transfer takes money out of savings: out of an investment account
-/// and into one you spend from, both in the month. Into other savings it stays
-/// saved (spec 08, decision 2).
+/// Whether a transfer takes money out of savings: out of an account that money
+/// put into is saving ([`Place::takes_savings`]) and into a tracked one you
+/// spend from. The mirror of a saving, so what comes back from a savings
+/// account offsets what went in, and what was in it before Rahvo's history
+/// raises the month it pays for. Into other savings it stays saved (spec 08,
+/// decision 2).
 pub fn takes_from_savings(from: Place, into: Place) -> bool {
-    from.kind == AccountKind::Investment
-        && from.tracked
-        && into.tracked
-        && !into.kind.holds_savings()
+    from.takes_savings() && into.tracked && !into.kind.holds_savings()
 }
 
 /// One per transaction.
@@ -213,10 +213,24 @@ mod tests {
         // Still saved.
         assert!(!taken(tracked(Investment), tracked(Savings)));
         assert!(!taken(tracked(Investment), tracked(Investment)));
-        // The month sees only one of the two accounts, or this is no investment.
+        // Out of an untracked investment it only moved, as it did going in.
         assert!(!taken(untracked(Investment), tracked(Checking)));
         assert!(!taken(tracked(Investment), untracked(Checking)));
-        assert!(!taken(tracked(Savings), tracked(Checking)));
+        assert!(!taken(tracked(Checking), tracked(Checking)));
+    }
+
+    #[test]
+    fn money_back_from_a_savings_account_is_taken_from_savings() {
+        let taken = |from, into| takes_from_savings(from, into);
+        assert!(taken(tracked(Savings), tracked(Checking)));
+        assert!(taken(tracked(Savings), tracked(CreditCard)));
+        // Going in it was a saving, tracked or not (an account kept by hand).
+        assert!(taken(untracked(Savings), tracked(Checking)));
+        // Still saved.
+        assert!(!taken(tracked(Savings), tracked(Savings)));
+        assert!(!taken(untracked(Savings), tracked(Investment)));
+        // Into an account the month doesn't see.
+        assert!(!taken(tracked(Savings), untracked(Checking)));
     }
 
     #[test]

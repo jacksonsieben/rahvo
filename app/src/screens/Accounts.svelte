@@ -4,13 +4,15 @@
   bank's return opens the new connection's accounts, or says why it failed.
   Trading 212 accounts have a group of their own, with what they are worth, and
   credit cards another, with what is owed. On a server without open banking
-  credentials, the button says that this is why it does nothing.
+  credentials, the button says that this is why it does nothing. An account
+  kept by hand is given its type here, as a connected one is in its sheet.
 -->
 <script lang="ts">
   import { cardQuery } from '../lib/address';
   import { onMount } from 'svelte';
   import type {
     Account,
+    AccountKind,
     Api,
     CardSummary,
     Connection,
@@ -34,6 +36,7 @@
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
   import { errorText } from '../lib/errors';
   import { locale, t, tn, type MessageKey } from '../lib/i18n/index.svelte';
+  import { KINDS } from '../lib/kinds';
   import { money } from '../lib/money';
   import { mark } from '../lib/month/cascade';
   import { amount } from '../lib/month/text';
@@ -86,6 +89,24 @@
       .filter(Boolean)
       .join(' · ');
 
+  /** The account kept by hand whose type is being changed, and why that failed. */
+  let retyping = $state<string | null>(null);
+  let retypeError = $state('');
+
+  async function retype(account: Account, select: HTMLSelectElement) {
+    retyping = account.id;
+    retypeError = '';
+    try {
+      await api.updateAccount(account.id, { kind: select.value as AccountKind });
+      await desk.load();
+    } catch (e) {
+      select.value = account.kind;
+      retypeError = errorText(e);
+    } finally {
+      retyping = null;
+    }
+  }
+
   /** Whether the server can connect banks, and where; unknown until it answers. */
   let status = $state<OpenBankingStatus>();
   const configured = $derived(status?.configured);
@@ -109,6 +130,8 @@
 
   const isCard = (account: Account) => account.kind === 'credit_card';
   const cards = $derived(desk.accounts.filter(isCard));
+  /** Kept by hand, cards aside. */
+  const kept = $derived(desk.handAccounts.filter((one) => !isCard(one)));
   /** Each card's statement to look at and what is owed, by its account. */
   let summaries = $state.raw<Record<string, CardSummary>>({});
   // Asked again after anything is written: the desk loads its accounts anew.
@@ -305,6 +328,23 @@
       <span class="lrow__title d-block">{account.name}</span>
       <span class="lrow__meta d-block">{about(account)}</span>
       {@render missing(account)}
+      {#if account.by_hand}
+        <label class="en-kind">
+          <span aria-hidden="true">{t('accounts.type')}</span>
+          <select
+            class="input"
+            value={account.kind}
+            aria-label={t('accounts.type_of', { name: account.name })}
+            aria-describedby="kind-hint"
+            disabled={retyping !== null}
+            onchange={(e) => retype(account, e.currentTarget)}
+          >
+            {#each KINDS as kind (kind.value)}
+              <option value={kind.value}>{t(kind.label)}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
     </span>
     <span class="lrow__trail">
       {#if account.balance_minor !== null}
@@ -607,9 +647,10 @@
 
       <section>
         <div class="section-title"><h2>{t('accounts.by_hand_section')}</h2></div>
-        <div class="card card--flush">
+        {#if retypeError}<ErrorBanner message={retypeError} />{/if}
+        <div class="card card--flush" aria-busy={retyping ? 'true' : undefined}>
           <ul class="list">
-            {#each desk.handAccounts.filter((one) => !isCard(one)) as account (account.id)}
+            {#each kept as account (account.id)}
               {@render row(account)}
             {:else}
               <li class="lrow">
@@ -618,6 +659,9 @@
             {/each}
           </ul>
         </div>
+        {#if kept.length > 0}
+          <p class="field__hint" id="kind-hint">{t('accounts.type_hint')}</p>
+        {/if}
       </section>
 
       {#if desk.accounts.length === 0}

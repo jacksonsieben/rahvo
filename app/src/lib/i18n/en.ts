@@ -650,6 +650,9 @@ export const en = {
   'accounts.type_checking': 'Everyday',
   'accounts.type_savings': 'Savings',
   'accounts.type_investment': 'Invested',
+  'accounts.type_of': 'Type of {name}',
+  'accounts.type_hint':
+    'Savings: what you put in counts as saved, and what comes back out of it as taken from savings. Everyday: money to and from it only moves.',
   'accounts.currency': 'Currency',
   'accounts.currency_hint': 'It can’t change later.',
   'accounts.balance': 'How much is in it today?',
