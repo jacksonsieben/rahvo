@@ -418,7 +418,10 @@ $$;
 
 -- Money put aside in PoupeUp and taken back from it, known only by what the
 -- current account says (issue #105). Nothing is a transfer until it is said: by
--- hand, or by a rule each way ("TRF P PoupeUp*", "TRF DE PoupeUp*").
+-- hand, or by a rule each way ("TRF P PoupeUp*", "TRF DE PoupeUp*"). PoupeUp is
+-- a savings account, and the month before this one gave back more than it took
+-- (issue #123): €1,500.00 of what it held before paid for the flights. Said with
+-- the rules, that is taken from savings, and last month still ends even.
 CREATE OR REPLACE FUNCTION pg_temp.fake_savings(who uuid) RETURNS void LANGUAGE sql AS $$
     WITH connection AS (
         INSERT INTO connections (user_id, provider, institution, country, consent_expires_at,
@@ -435,7 +438,7 @@ CREATE OR REPLACE FUNCTION pg_temp.fake_savings(who uuid) RETURNS void LANGUAGE 
     -- Given 30 days ago: what moved since is worked out.
     WITH savings AS (
         INSERT INTO accounts (user_id, name, kind, currency, created_at)
-        VALUES (who, 'PoupeUp', 'checking', 'EUR', now() + interval '1 second')
+        VALUES (who, 'PoupeUp', 'savings', 'EUR', now() + interval '1 second')
         RETURNING id
     )
     INSERT INTO balance_snapshots
@@ -447,6 +450,12 @@ CREATE OR REPLACE FUNCTION pg_temp.fake_savings(who uuid) RETURNS void LANGUAGE 
     SELECT who, a.id, 'EUR', 'import', 'preview-savings-' || t.place, current_date - t.ago,
            t.amount, t.text, t.party
     FROM (VALUES
+        (11, 51, 245000, 'Salary', 'Northwind Ltd'),
+        (12, 50, -120000, 'Rent', 'Example Homes'),
+        (13, 48, -45000, 'Groceries', 'Corner Market'),
+        (14, 46, -80000, 'TRF P PoupeUp Ferias', NULL),
+        (15, 40, 150000, 'TRF DE PoupeUp Ferias', NULL),
+        (16, 39, -150000, 'Holiday flights', 'Example Air'),
         (1, 21, 245000, 'Salary', 'Northwind Ltd'),
         (2, 19, -30000, 'TRF P PoupeUp Ferias', NULL),
         (3, 15, -6240, 'Groceries', 'Corner Market'),

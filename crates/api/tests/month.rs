@@ -1219,6 +1219,38 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     let poupeup = view("poupeup").await;
     assert_eq!(poupeup["cascade"]["income_minor"], 252_500);
     assert_eq!(poupeup["cascade"]["unplanned_minor"], 48_740);
+    assert_eq!(poupeup["cascade"]["carried_minor"], 0);
+    // Said with a rule each way, what PoupeUp gave back beyond what it took is
+    // taken from savings: last month still ends even (issue #123).
+    let paula = sign_in(&app, "poupeup@example.com", "rahvo preview only").await;
+    let accounts = paula.get("/api/accounts").await;
+    let id = |name: &str| {
+        let mut all = accounts.as_array().unwrap().iter();
+        all.find(|one| one["name"] == name).unwrap()["id"].clone()
+    };
+    for (way, text) in [("out", "TRF P PoupeUp*"), ("in", "TRF DE PoupeUp*")] {
+        let rule = json!({
+            "account_id": id("Current"), "way": way, "counterparty_iban": null,
+            "description": text, "to_account_id": id("PoupeUp"),
+        });
+        let (status, body) = paula.try_to(Method::POST, "/api/rules", Some(rule)).await;
+        assert!(status.is_success(), "{body}");
+    }
+    let said = view("poupeup").await;
+    assert_eq!(said["cascade"]["carried_minor"], 0);
+    assert_eq!(said["cascade"]["saving_minor"], 32_500);
+    assert_eq!(said["cascade"]["taken_from_savings_minor"], 7_500);
+    let before: String = sqlx::query_scalar("SELECT (current_date - 39)::text")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let last = paula.get(&format!("/api/month?today={before}")).await;
+    assert_eq!(
+        last["month"]["cascade"]["taken_from_savings_minor"],
+        150_000
+    );
+    assert_eq!(last["month"]["cascade"]["saving_minor"], -70_000);
+    assert_eq!(last["month"]["cascade"]["free_now_minor"], 0);
     let tess = sign_in(&app, "transfers@example.com", "rahvo preview only").await;
     let mut matched: Vec<(String, String, u64)> = tess
         .get("/api/transactions")

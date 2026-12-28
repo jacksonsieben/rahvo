@@ -1153,6 +1153,66 @@ async fn a_rule_each_way_sorts_the_whole_history(pool: PgPool) {
     assert_eq!(alex.flow(of.taken_back).await, "income");
 }
 
+/// Savings kept by hand that gave back more than they took in the months Rahvo
+/// has (issue #123): what was in them before is spent, and it is money taken
+/// from savings, not a deficit carried month after month.
+#[sqlx::test(migrations = "../../migrations")]
+async fn money_back_from_savings_kept_by_hand_is_taken_from_savings(pool: PgPool) {
+    let app = server(&pool);
+    let (alex, _) = two_users(&app, &pool).await;
+    let current = alex.synced("Current", "checking", "EUR", Some(MAIN)).await;
+    let made = alex
+        .does(
+            Method::POST,
+            &format!("/api/accounts?today={}", day(0)),
+            Some(json!({
+                "name": "PoupeUp", "kind": "checking", "currency": "EUR",
+                "balance_minor": 100_000, "iban": null,
+            })),
+        )
+        .await;
+    let poupeup = id_of(&made);
+    // All of it months before this one: €200.00 earned and put aside, €500.00
+    // taken back and spent.
+    alex.says(current, 80, 20_000, "Salary").await;
+    alex.says(current, 80, -20_000, "TRF P PoupeUp Ferias")
+        .await;
+    let back = alex
+        .says(current, 80, 50_000, "TRF DE PoupeUp Ferias")
+        .await;
+    alex.says(current, 80, -50_000, "New sofa").await;
+    alex.matched().await;
+    let carried = async || alex.cascade().await["carried_minor"].clone();
+    // As money spent and received, last month ends even.
+    assert_eq!(carried().await, 0);
+
+    for (way, text) in [("out", "TRF P PoupeUp*"), ("in", "TRF DE PoupeUp*")] {
+        let body = rule_of(current, way, text, poupeup);
+        alex.does(Method::POST, "/api/rules", Some(body)).await;
+    }
+    // A checking account of one's own: it only moved, both ways, and the sofa
+    // was paid with nothing that came in.
+    assert_eq!(alex.flow(back).await, "transfer");
+    assert_eq!(carried().await, -30_000);
+
+    // Said to be savings, what went in is saved and what came back is taken
+    // from savings: nothing is carried that wasn't spent beyond what came in.
+    let path = format!("/api/accounts/{poupeup}");
+    alex.does(Method::PATCH, &path, Some(json!({ "kind": "savings" })))
+        .await;
+    assert_eq!(carried().await, 0);
+    let then = alex.get(&format!("/api/month?today={}", day(80))).await;
+    let cascade = &then["month"]["cascade"];
+    assert_eq!(cascade["income_minor"], 20_000);
+    assert_eq!(cascade["taken_from_savings_minor"], 50_000);
+    assert_eq!(cascade["saving_minor"], -30_000);
+    assert_eq!(cascade["free_now_minor"], 0);
+    assert_eq!(
+        then["month"]["taken_from_savings"][0]["id"],
+        back.to_string()
+    );
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn said_with_a_rule_and_undone_it_is_no_transfer(pool: PgPool) {
     let app = server(&pool);
