@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PairChoice, ReviewTransaction } from './api/client';
-import { betweenOf, namedAccount } from './review';
+import { betweenOf, namedAccount, namedChoices } from './review';
 
 const ACCOUNTS = [
   { id: 'main', name: 'Everyday', by_hand: false },
@@ -94,5 +94,52 @@ describe('another of my accounts, of a pair question', () => {
     const question = { choices: [choice(aside, deposit)], none: [own, twin] };
     expect(betweenOf(question, ACCOUNTS)?.not).toEqual([own]);
     expect(betweenOf({ choices: [], none: [] }, ACCOUNTS)).toBeNull();
+  });
+});
+
+describe('the choices that name an account of their own', () => {
+  const hand = [
+    { id: 'jar', name: 'Mealheiro', by_hand: true },
+    { id: 'emergency', name: 'Fundo de Emergência', by_hand: true },
+  ];
+  const deposit = side('deposit', 'broker', 50000, 'Deposit');
+  const jar = side('to-jar', 'main', -50000, 'TRF P PoupeUp - Mealheiro');
+  const fund = side('to-fund', 'main', -50000, 'TRF P PoupeUp - Fundo de Emergencia');
+  const question = { choices: [choice(jar, deposit), choice(fund, deposit)], none: [] };
+
+  it('are the sides that differ, each with its account and its own pairs', () => {
+    expect(namedChoices(question, hand)).toEqual([
+      {
+        tx: jar,
+        account: 'jar',
+        not: [{ debit_transaction_id: 'to-jar', credit_transaction_id: 'deposit' }],
+      },
+      {
+        tx: fund,
+        account: 'emergency',
+        not: [{ debit_transaction_id: 'to-fund', credit_transaction_id: 'deposit' }],
+      },
+    ]);
+    // "Another of my accounts…" stays for the deposit both share.
+    expect(betweenOf(question, hand)?.tx).toBe(deposit);
+  });
+
+  it('are money in when the debit is shared', () => {
+    const out = side('out', 'main', -50000, 'Transfer');
+    const back = side('back', 'wallet', 50000, 'TRF DE Mealheiro');
+    const other = side('other', 'wallet', 50000, 'Refund');
+    const named = namedChoices(
+      { choices: [choice(out, back), choice(out, other)], none: [] },
+      hand,
+    );
+    expect(named.map((one) => one && [one.tx.id, one.account])).toEqual([['back', 'jar'], null]);
+  });
+
+  it('are none with one choice, or when nothing differs by side', () => {
+    expect(namedChoices({ choices: [choice(jar, deposit)], none: [] }, hand)).toEqual([null]);
+    const other = side('other', 'wallet', 50000, 'Deposit');
+    const apart = { choices: [choice(jar, deposit), choice(fund, other)], none: [] };
+    expect(namedChoices(apart, hand)).toEqual([null, null]);
+    expect(namedChoices({ choices: [], none: [] }, hand)).toEqual([]);
   });
 });

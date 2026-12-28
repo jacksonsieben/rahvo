@@ -679,6 +679,56 @@ describe('said by hand (issue #105)', () => {
       await asked('Is this a transfer from Everyday to Wallet?');
     });
 
+    it('one deposit, two transfers out: each goes to the account it names', async () => {
+      // Two accounts kept by hand; the bank writes one name without its accent.
+      const hand = (id: string, name: string): Account => ({ ...POUPEUP, id, name });
+      const out = (id: string, description: string) => side(id, 'main', -50000, description);
+      const deposit = { ...side('deposit', 'wallet', 50000, 'Deposit'), booked_on: '2026-12-18' };
+      const to = (id: string, description: string): PairChoice => ({
+        ...choice(id, 'deposit', null),
+        debit: out(id, description),
+        credit: deposit,
+      });
+      const BROKER = pair(
+        [to('jar', 'TRF P PoupeUp - Mealheiro'), to('fund', 'TRF P PoupeUp - Fundo de Emergencia')],
+        true,
+      );
+      const { writes } = await show({
+        questions: [BROKER],
+        accounts: [hand('mealheiro', 'Mealheiro'), hand('emergency', 'Fundo de Emergência')],
+        older: [told('fund', -50000, 'TRF P PoupeUp - Fundo de Emergencia')],
+        offer: offered('out', 'TRF P PoupeUp - Fundo de Emergencia'),
+      });
+      await asked('Which of these is the transfer?');
+      expect(screen.getByRole('button', { name: 'Went to Mealheiro…' })).toBeInTheDocument();
+      // The deposit, shared by both, still has the button of its own.
+      expect(screen.getByRole('button', { name: 'Another of my accounts…' })).toBeInTheDocument();
+      await press('Went to Fundo de Emergência…');
+      expect(await screen.findByLabelText('Which account did it go to?')).toHaveValue('emergency');
+      expect(
+        dialog().getByRole('checkbox', { name: /a transfer to Fundo de Emergência/ }),
+      ).toBeChecked();
+      await press('Save as a transfer');
+      await screen.findByText(/Saved as a transfer\./);
+      expect(writes).toEqual([
+        {
+          method: 'POST',
+          path: '/api/review/answers',
+          body: {
+            answer: 'transfer',
+            transaction_id: 'fund',
+            account_id: 'emergency',
+            rule: {
+              ...offered('out', 'TRF P PoupeUp - Fundo de Emergencia'),
+              to_account_id: 'emergency',
+            },
+            // Only its own pair: the other is about the Mealheiro transfer.
+            not_pairs: [{ debit_transaction_id: 'fund', credit_transaction_id: 'deposit' }],
+          },
+        },
+      ]);
+    });
+
     it('nothing named, the account is to be chosen, and Back says nothing', async () => {
       const { writes } = await show({
         questions: [WRONG],

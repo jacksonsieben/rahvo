@@ -1244,9 +1244,15 @@ export class Desk {
 
   /**
    * "Another of my accounts…" of a review question: the same, of the transaction
-   * whose other side the question didn't offer. It says no to what it did.
+   * whose other side the question didn't offer, or "Went to Savings" of one of
+   * its choices, with that account chosen. It says no to what it offered.
    */
-  async startBetweenOf(id: string, booked_on: string, not: TransferPair[]): Promise<void> {
+  async startBetweenOf(
+    id: string,
+    booked_on: string,
+    not: TransferPair[],
+    account?: string,
+  ): Promise<void> {
     if (this.busy) return;
     if (this.dirty) {
       this.leaving = true;
@@ -1264,7 +1270,7 @@ export class Desk {
       this.#opener = opener instanceof HTMLElement && opener !== document.body ? opener : null;
     this.#reviewed = found.tx;
     this.id = id;
-    this.#openBetween(found.tx, found.rule, not, true);
+    this.#openBetween(found.tx, found.rule, not, true, account);
   }
 
   /** What a request answers; undefined when it failed, which it says. */
@@ -1281,10 +1287,16 @@ export class Desk {
     }
   }
 
-  #openBetween(tx: Transaction, rule: NewRule | null, not: TransferPair[], review: boolean) {
+  #openBetween(
+    tx: Transaction,
+    rule: NewRule | null,
+    not: TransferPair[],
+    review: boolean,
+    chosen?: string,
+  ) {
     const others = this.accounts.filter(({ id }) => id !== tx.account_id);
     const only = others.length === 1 ? (others[0]?.id ?? '') : '';
-    const account = only || (namedAccount(tx, this.accounts) ?? '');
+    const account = chosen || only || (namedAccount(tx, this.accounts) ?? '');
     this.between = { account, rule, keep: true, words: rule?.description ?? '', not, review };
     this.toast = null;
     this.#enter('between-tx', 'panel');

@@ -222,6 +222,12 @@ IBAN). Nothing would ask about those, so the user can say it first:
   the transaction every choice shares (with one choice, the one whose description
   names an account kept by hand, else the money out), and saving it says "no" to
   the pairs offered with it, so they don't come back.
+- **Each choice its own account.** When the side that differs between the choices
+  names an account kept by hand, that choice also offers "Went to Mealheiro…"
+  ("Came from…" for money in): one deposit at a broker offered against two
+  transfers out, "TRF P PoupeUp - Mealheiro" and "TRF P PoupeUp - Fundo de
+  Emergencia", went to neither. It opens the same panel for that transfer, with
+  the account chosen, and says "no" only to its own pairs.
 - **The account named.** When the description, word for word, has the name of an
   account kept by hand, that account comes chosen; the longest such name wins, and
   none when two tie.
