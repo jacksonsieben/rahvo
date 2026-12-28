@@ -1055,6 +1055,102 @@ async fn a_plan_change_replaces_the_later_ones_and_is_taken_back(pool: PgPool) {
     );
 }
 
+/// Imported months from before the plan began can get an item too (issue #136);
+/// the ones that had a plan can't.
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_item_is_extended_to_the_months_before_the_plan(pool: PgPool) {
+    let app = server(pool);
+    let (alex, rui) = two_users(&app).await;
+    let account = alex.account("EUR").await;
+    for on in ["2026-09-10", "2026-10-10", "2026-11-10", "2026-12-10"] {
+        let mut lunch = by_hand(&account, -5_000, "Blue Cafe");
+        lunch["booked_on"] = json!(on);
+        lunch["category"] = json!("eating_out");
+        alex.add("/api/transactions", lunch).await;
+    }
+    let items = format!("/api/plan-items?{TODAY}");
+    let rent = json!({ "type": "fixed", "name": "Rent", "amount_minor": 85_000, "due_day": null,
+                       "applies_from": "2026-11-01" });
+    let rent = alex.add(&items, rent).await;
+    // By hand on the rent, whatever its category.
+    let mut by_choice = by_hand(&account, -700, "Lunch with the landlord");
+    by_choice["booked_on"] = json!("2026-09-12");
+    by_choice["category"] = json!("eating_out");
+    by_choice["plan_item_id"] = json!(rent);
+    alex.add("/api/transactions", by_choice).await;
+
+    let history = format!("/api/plan-items/history?{TODAY}");
+    let before_plan = json!({ "months": [
+        { "start": "2026-09-01", "month": "2026-09-01" },
+        { "start": "2026-10-01", "month": "2026-10-01" },
+    ] });
+    assert_eq!(alex.get(&history).await, before_plan);
+    assert_eq!(rui.get(&history).await, json!({ "months": [] }));
+
+    let meals = |from: &str| {
+        json!({ "type": "variable", "name": "Eating out", "amount_minor": 4_000, "due_day": null,
+                "applies_from": "2026-12-01", "categories": ["eating_out"],
+                "history_from": from })
+    };
+    let preview = format!("/api/month/preview?{TODAY}");
+    let change = json!({ "change": "add_plan_item", "item": meals("2026-09-01") });
+    let (status, tried) = alex.try_to(Method::POST, &preview, Some(change)).await;
+    assert_eq!(status, StatusCode::OK, "{tried}");
+    let closed = tried["closed"].as_array().unwrap();
+    assert_eq!(closed.len(), 2, "{closed:?}");
+    assert_eq!(closed[0]["month"], "2026-09-01");
+    assert_eq!(closed[0]["before"]["unplanned_minor"], 5_700);
+    assert_eq!(closed[0]["after"]["unplanned_minor"], 700);
+    assert_eq!(closed[0]["after"]["variable_minor"], 4_000);
+    assert_eq!(closed[0]["after"]["overrun_minor"], 1_000);
+    for month in closed {
+        assert_eq!(
+            month["before"]["result_minor"],
+            month["after"]["result_minor"]
+        );
+    }
+    let listed = alex.get("/api/plan-items").await;
+    assert_eq!(listed.as_array().unwrap().len(), 1, "nothing was saved");
+
+    // November had a plan, December is open, and August has no data.
+    for from in ["2026-11-10", "2026-12-01", "2026-08-01"] {
+        alex.refused(
+            Method::POST,
+            &items,
+            Some(meals(from)),
+            StatusCode::BAD_REQUEST,
+            "not_before_plan",
+        )
+        .await;
+    }
+    alex.add(&items, meals("2026-09-01")).await;
+    let unplanned = async |day: &str| {
+        let month = alex.get(&format!("/api/month?{TODAY}&period={day}")).await;
+        month["month"]["cascade"]["unplanned_minor"].clone()
+    };
+    assert_eq!(unplanned("2026-09-15").await, 700);
+    assert_eq!(unplanned("2026-10-15").await, 0);
+    assert_eq!(unplanned("2026-11-15").await, 5_000);
+    assert_eq!(unplanned("2026-12-15").await, 0);
+    // The rent can still go there, and be put back as it was.
+    assert_eq!(alex.get(&history).await, before_plan);
+
+    let versions = format!("/api/plan-items/{rent}/versions?{TODAY}");
+    let was = alex.get("/api/plan-items").await[0]["versions"].clone();
+    alex.put(
+        &versions,
+        json!({ "versions": was, "history_from": "2026-09-01" }),
+    )
+    .await;
+    assert_eq!(unplanned("2026-09-15").await, 0);
+    let now = alex.get("/api/plan-items").await[0]["versions"].clone();
+    assert_eq!(now[0]["applies_from"], "2026-09-01");
+    assert_eq!(now[0]["before_plan"], true);
+    assert_eq!(now[1], was[0]);
+    alex.put(&versions, json!({ "versions": was })).await;
+    assert_eq!(unplanned("2026-09-15").await, 700);
+}
+
 /// The preview's fake data shows every state of the design, whatever the day,
 /// and loading it again changes nothing.
 #[sqlx::test(migrations = "../../migrations")]
@@ -1131,6 +1227,13 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     assert_eq!(over["signals"]["heavier"]["so_far_minor"], 33_610);
     assert_eq!(over["signals"]["heavier"]["usual_minor"], 15_000);
 
+    // His plan began two months ago; four months were imported before it.
+    let hugo = sign_in(&app, "history@example.com", "rahvo preview only").await;
+    let history = hugo
+        .get(&format!("/api/plan-items/history?today={today}"))
+        .await;
+    assert_eq!(history["months"].as_array().unwrap().len(), 4);
+
     let late = view("late").await;
     assert_eq!(late["period"]["expected"]["late"], true);
     // Home insurance, which has no due day: its usual day comes from its payments.
@@ -1151,10 +1254,10 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     assert_eq!(calendar["signals"]["suggestion"]["payer"], "Northwind Ltd");
     assert_eq!(calendar["gaps"][0]["account"], "Savings account");
 
-    // Nobody asked: the server does it on its own, for each of the 18 users.
+    // Nobody asked: the server does it on its own, for each of the 19 users.
     assert_eq!(
         rahvo_api::transfers::recompute_stale(&pool).await.unwrap(),
-        18
+        19
     );
 
     // Uma signed up and hasn't confirmed her email: Rahvo waits for the code.

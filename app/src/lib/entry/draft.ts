@@ -50,6 +50,11 @@ export interface ItemDraft {
   amount: string;
   due: string;
   when: When;
+  /**
+   * Also from this closed month on, one from before there was a plan: the day it
+   * starts, or '' for none.
+   */
+  since: string;
   /** The categories it covers. */
   categories: string[];
   /** Of a saving: the id of the account the money goes into, or ''. */
@@ -315,6 +320,7 @@ export function itemDraft(item: PlanItem, start: string, currency: string): Item
     amount: version ? typedMoney(version.amount_minor, currency) : '',
     due: version?.due_day ? String(version.due_day) : '',
     when: state?.now ? 'now' : 'next',
+    since: '',
     categories: [...(version?.categories ?? [])],
     account: version?.account_id ?? '',
   };
@@ -340,6 +346,7 @@ export function itemBody(draft: ItemDraft, from: string, currency: string): NewP
     // A saving is found by the account it goes into, not by category.
     categories: draft.kind === 'saving' ? [] : [...draft.categories],
     account_id: draft.kind === 'saving' && draft.account ? draft.account : null,
+    ...(draft.since && { history_from: draft.since }),
   };
 }
 

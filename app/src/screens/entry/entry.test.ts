@@ -4,10 +4,12 @@ import App from '../../App.svelte';
 import {
   Api,
   type Account,
+  type ClosedMonthPreview,
   type Me,
   type Month,
   type NewPlanItem,
   type NewTransaction,
+  type PlanHistory,
   type PlanItem,
   type Transaction,
 } from '../../lib/api/client';
@@ -117,6 +119,10 @@ interface State {
   transactions: Transaction[];
   items: PlanItem[];
   month: Month | null;
+  /** The closed months from before the plan. */
+  history: PlanHistory['months'];
+  /** The closed months any change changes. */
+  closed: ClosedMonthPreview[];
   /** The next write answers with this instead. */
   refuse: { status: number; code: string } | null;
 }
@@ -136,6 +142,8 @@ function server(change: Partial<State> = {}) {
       planned('Emergency fund', 'saving', 30000),
     ],
     month: december(),
+    history: [],
+    closed: [],
     refuse: null,
     ...change,
   };
@@ -150,7 +158,8 @@ function server(change: Partial<State> = {}) {
     const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
     const view = { today: TODAY, currency: 'EUR', month: state.month };
     const [, , place, id, action] = pathname.split('/');
-    if (place === 'month' && id === 'preview') return Response.json({ before: view, after: view });
+    if (place === 'month' && id === 'preview')
+      return Response.json({ before: view, after: view, closed: state.closed });
     // What every opening of the app asks: no write of the person.
     if (pathname === '/api/trading212/values') return Response.json({ refreshed: 0 });
     if (method === 'GET') {
@@ -159,6 +168,8 @@ function server(change: Partial<State> = {}) {
       if (place === 'me') return Response.json(ALEX);
       if (place === 'month') return Response.json(view);
       if (place === 'accounts') return Response.json(state.accounts);
+      if (place === 'plan-items' && id === 'history')
+        return Response.json({ months: state.history });
       if (place === 'plan-items') return Response.json(state.items);
       if (place === 'categories' || place === 'category-rules') return Response.json([]);
       if (place === 'instalments') return Response.json({ plans: [], declined: [] });
@@ -667,6 +678,100 @@ describe('the plan', () => {
     });
     expect(screen.getByText('Saved. It applies from January.')).toBeInTheDocument();
     expect(await button(/^Phone/)).toHaveTextContent('€250.00 from January');
+  });
+
+  describe('the months before it', () => {
+    const figures = {
+      fixed_minor: 0,
+      saving_minor: 0,
+      variable_minor: 0,
+      unplanned_minor: 90000,
+      overrun_minor: 0,
+      result_minor: 5000,
+    };
+    const change = (month: string, result_minor = 5000): ClosedMonthPreview => ({
+      start: month,
+      month,
+      before: figures,
+      after: { ...figures, fixed_minor: 85000, unplanned_minor: 5000, result_minor },
+    });
+    const history = ['2026-06-01', '2026-07-01'].map((day) => ({ start: day, month: day }));
+
+    it('asks before changing closed months, saying how many, and undoes it', async () => {
+      const { writes } = await show('/plan', {
+        history,
+        closed: [change('2026-06-01'), change('2026-07-01')],
+      });
+      await press(/^Phone/);
+      await dialog().findByLabelText('Also in the months before your plan');
+      await choose('Also in the months before your plan', '2026-06-01');
+      await submit('See what changes');
+      expect(dialog().getByText('Change closed months too?')).toBeInTheDocument();
+      expect(
+        await dialog().findByText('2 closed months change, from June 2026 to July 2026'),
+      ).toBeInTheDocument();
+      expect(dialog().getByText('Fixed').parentElement).toHaveTextContent('€0.00 → €1,700.00');
+      expect(dialog().getByText('Unplanned').parentElement).toHaveTextContent(
+        '€1,800.00 → €100.00',
+      );
+      expect(dialog().getByText(/What was left in each month stays the same/)).toBeInTheDocument();
+      expect(writes).toEqual([]);
+
+      await submit('Save and change 2 months');
+      await closed();
+      expect(writes[0]).toMatchObject({
+        method: 'PUT',
+        path: '/api/plan-items/Phone/versions',
+        body: {
+          versions: [{ applies_from: '2026-08-27' }, { applies_from: '2026-11-27' }],
+          history_from: '2026-06-01',
+        },
+      });
+      expect(
+        screen.getByText(/^Saved. The months before your plan changed too./),
+      ).toBeInTheDocument();
+      await press('Undo');
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(writes[1]?.body).toEqual({ versions: planned('Phone', 'fixed', 20000).versions });
+    });
+
+    it('goes back to the form with what was typed, and names a result that changes', async () => {
+      const { writes } = await show('/plan', { history, closed: [change('2026-07-01', 6000)] });
+      await press(/^Add a fixed item/);
+      await type('Name', 'Rent');
+      await type(/^Amount a month/, '850');
+      await dialog().findByLabelText('Also in the months before your plan');
+      await choose('Also in the months before your plan', '2026-07-01');
+      await submit('See what changes');
+      expect(await dialog().findByText('1 closed month changes: July 2026')).toBeInTheDocument();
+      expect(dialog().getByText('Result of July 2026').parentElement).toHaveTextContent(
+        '€50.00 → €60.00',
+      );
+      expect(dialog().queryByText(/What was left in each month/)).toBeNull();
+      await submit('Back to the form');
+      expect(dialog().getByLabelText('Name')).toHaveValue('Rent');
+      await submit('See what changes');
+      await fireEvent.click(await dialog().findByRole('button', { name: /^Save and change 1/ }));
+      await closed();
+      expect(writes[0]?.body).toMatchObject({ name: 'Rent', history_from: '2026-07-01' });
+    });
+
+    it('are not offered when every closed month had a plan', async () => {
+      await show('/plan');
+      await press(/^Phone/);
+      expect(dialog().getByText('Closed months keep the plan they had.')).toBeInTheDocument();
+      expect(dialog().queryByLabelText('Also in the months before your plan')).toBeNull();
+    });
+
+    it('asks in Portuguese', async () => {
+      setLocale('pt-BR');
+      await show('/plan', { history, closed: [change('2026-06-01')] }, 'Plano');
+      await press(/^Phone/);
+      await dialog().findByLabelText('Também nos meses antes do seu plano');
+      await choose('Também nos meses antes do seu plano', '2026-06-01');
+      await submit('Ver o que muda');
+      expect(await dialog().findByText('1 mês fechado muda: junho de 2026')).toBeInTheDocument();
+    });
   });
 
   it('refuses a name that is taken', async () => {

@@ -325,7 +325,8 @@ how the category part works.
   plan item > the category's item. Linking a transaction to another item by
   hand overrides its category's item without changing its category.
 - Plan items are versioned by period ([01](01-domain.md)); the categories they
-  cover are part of the version, so a past month keeps the coverage it had.
+  cover are part of the version, so a past month keeps the coverage it had. An
+  item extended to months from before the plan covers its categories there too.
 - The month's **Unplanned** line ([04](04-month.md)) can be opened grouped by
   category, which is where "what should I plan for?" gets answered.
 

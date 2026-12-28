@@ -4,4 +4,10 @@ import type { PlanItemVersion } from "./PlanItemVersion";
 /**
  * Body of `PUT /api/plan-items/{id}/versions`: all of them, at least one.
  */
-export type PlanItemVersions = { versions: Array<PlanItemVersion>, };
+export type PlanItemVersions = { versions: Array<PlanItemVersion>, 
+/**
+ * Also holds, as the last version has it, in the months from before the
+ * user had a plan, from the one holding this day: one of
+ * `GET /api/plan-items/history`.
+ */
+history_from?: string | null, };

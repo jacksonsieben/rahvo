@@ -740,6 +740,10 @@ pub struct PlanItemVersion {
     /// What is saved into it counts against the item.
     #[serde(default)]
     pub account_id: Option<Uuid>,
+    /// Written by `history_from`, for months from before the user had a plan.
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    pub before_plan: bool,
 }
 
 /// Body of `PUT /api/plan-items/{id}/versions`: all of them, at least one.
@@ -747,6 +751,20 @@ pub struct PlanItemVersion {
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct PlanItemVersions {
     pub versions: Vec<PlanItemVersion>,
+    /// Also holds, as the last version has it, in the months from before the
+    /// user had a plan, from the one holding this day: one of
+    /// `GET /api/plan-items/history`.
+    #[serde(default)]
+    #[ts(optional, type = "string | null")]
+    pub history_from: Option<NaiveDate>,
+}
+
+/// Body of `GET /api/plan-items/history`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct PlanHistory {
+    /// The closed months from before the user had a plan, oldest first.
+    pub months: Vec<PeriodRef>,
 }
 
 /// Body of `POST /api/plan-items`.
@@ -767,6 +785,10 @@ pub struct NewPlanItem {
     /// As in a [`PlanItemVersion`].
     #[serde(default)]
     pub account_id: Option<Uuid>,
+    /// As in [`PlanItemVersions`].
+    #[serde(default)]
+    #[ts(optional, type = "string | null")]
+    pub history_from: Option<NaiveDate>,
 }
 
 /// Body of `POST /api/month/preview`: a change that is tried, never saved.
@@ -790,6 +812,9 @@ pub enum Change {
     SetPlanItemVersions {
         id: Uuid,
         versions: Vec<PlanItemVersion>,
+        #[serde(default)]
+        #[ts(optional, type = "string | null")]
+        history_from: Option<NaiveDate>,
     },
     /// What `PUT /api/transactions/{id}/flow` saves.
     SetFlow {
@@ -846,4 +871,38 @@ pub enum Change {
 pub struct MonthPreview {
     pub before: MonthView,
     pub after: MonthView,
+    /// The closed months it changes a figure or a plan item of, oldest first.
+    pub closed: Vec<ClosedMonthPreview>,
+}
+
+/// A closed month without a change and with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct ClosedMonthPreview {
+    #[ts(type = "string")]
+    pub start: NaiveDate,
+    /// The 1st of the calendar month it is named after.
+    #[ts(type = "string")]
+    pub month: NaiveDate,
+    pub before: ClosedFigures,
+    pub after: ClosedFigures,
+}
+
+/// The lines of a closed month, as in its [`Cascade`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct ClosedFigures {
+    #[ts(type = "number")]
+    pub fixed_minor: i64,
+    #[ts(type = "number")]
+    pub saving_minor: i64,
+    #[ts(type = "number")]
+    pub variable_minor: i64,
+    #[ts(type = "number")]
+    pub unplanned_minor: i64,
+    #[ts(type = "number")]
+    pub overrun_minor: i64,
+    /// What was left when it closed.
+    #[ts(type = "number")]
+    pub result_minor: i64,
 }

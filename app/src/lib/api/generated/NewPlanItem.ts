@@ -12,4 +12,8 @@ categories: Array<string>,
 /**
  * As in a [`PlanItemVersion`].
  */
-account_id: string | null, };
+account_id: string | null, 
+/**
+ * As in [`PlanItemVersions`].
+ */
+history_from?: string | null, };
