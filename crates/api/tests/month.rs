@@ -254,8 +254,10 @@ async fn a_salary_without_a_payer_is_known_by_its_description(pool: PgPool) {
     }
     let salary = unnamed(&alex, &account, "2026-10-28", 245_000).await;
 
-    let suggestion = alex.month().await["signals"]["suggestion"].clone();
-    assert_eq!(suggestion["payer"], "PAGAMENTO DE VENCIMENTO");
+    // Asked in November: a suggestion is only for a salary still arriving.
+    let november = alex.get("/api/month?today=2026-11-10").await;
+    let suggestion = november["month"]["signals"]["suggestion"].clone();
+    assert_eq!(suggestion["payer"], "PAGAMENTO DE VENCIMENTO", "{november}");
     assert_eq!(suggestion["account"], "Main");
     assert_eq!(suggestion["transaction_id"], salary.as_str());
 
@@ -1152,7 +1154,7 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     // Nobody asked: the server does it on its own.
     assert_eq!(
         rahvo_api::transfers::recompute_stale(&pool).await.unwrap(),
-        16
+        17
     );
 
     // Uma signed up and hasn't confirmed her email: Rahvo waits for the code.
