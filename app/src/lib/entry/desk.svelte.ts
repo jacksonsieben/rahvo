@@ -27,6 +27,7 @@ import {
   type Rule,
   type Statement,
   type Transaction,
+  type TransferPair,
 } from '../api/client';
 import { addDays, monthName, nextMonth } from '../dates';
 import { errorText } from '../errors';
@@ -91,7 +92,15 @@ import {
   type SplitDraft,
   type TransactionDraft,
 } from './draft';
-import { emptyRule, NEVER, ruleBody, ruleDraft, wordsSayEnough, type RuleDraft } from '../review';
+import {
+  emptyRule,
+  namedAccount,
+  NEVER,
+  ruleBody,
+  ruleDraft,
+  wordsSayEnough,
+  type RuleDraft,
+} from '../review';
 import { editable } from './text';
 
 export type Mode =
@@ -139,6 +148,10 @@ export interface BetweenDraft {
   keep: boolean;
   /** What the description must say, for a rule that goes by it. */
   words: string;
+  /** The pairs a review question offered it in: saying this says no to them. */
+  not: TransferPair[];
+  /** Opened from a review question, where it goes back to. */
+  review: boolean;
 }
 
 /**
@@ -191,7 +204,16 @@ export class Desk {
   /** How the open plan ends, and on which statement. */
   end = $state<InstalmentsEnd>({ month: '', why: 'paid_off' });
   rule = $state<RuleDraft>(emptyRule());
-  between = $state<BetweenDraft>({ account: '', rule: null, keep: true, words: '' });
+  between = $state<BetweenDraft>({
+    account: '',
+    rule: null,
+    keep: true,
+    words: '',
+    not: [],
+    review: false,
+  });
+  /** The transaction a review question is about, when the list doesn't have it. */
+  #reviewed = $state.raw<Transaction | null>(null);
   /** The category chosen for one or a group, and the rule that goes with it. */
   offer = $state<Offer>(emptyOffer());
   categoryRule = $state<CategoryRuleDraft>(emptyCategoryRule());
@@ -258,7 +280,12 @@ export class Desk {
   }
   get transaction(): Transaction | undefined {
     const wanted = ({ id }: Transaction) => id === this.id;
-    return this.transactions.find(wanted) ?? this.listed.find(wanted);
+    const reviewed = this.#reviewed;
+    return (
+      this.transactions.find(wanted) ??
+      this.listed.find(wanted) ??
+      (reviewed && wanted(reviewed) ? reviewed : undefined)
+    );
   }
   get planItem(): PlanItem | undefined {
     return this.items.find(({ id }) => id === this.id);
@@ -1198,32 +1225,67 @@ export class Desk {
 
   #betweenAnswer(ruled: boolean): ReviewAnswer | null {
     const { id } = this;
-    const { account, keep } = this.between;
+    const { account, keep, not } = this.between;
     if (!id || !account) return null;
     const rule = keep && ruled ? this.betweenRule : null;
-    return { answer: 'transfer', transaction_id: id, account_id: account, rule };
+    return { answer: 'transfer', transaction_id: id, account_id: account, rule, not_pairs: not };
   }
 
   /** "Between my accounts": asks which one is on the other side. */
   async startBetween(): Promise<void> {
     const { transaction: tx } = this;
     if (!tx || this.busy) return;
+    const still = () => this.id === tx.id && this.mode === 'tx';
+    const rule = await this.#ask((api) => api.transferRule(tx.id));
+    // The panel was closed, or is about something else by now.
+    if (rule === undefined || !still()) return;
+    this.#openBetween(tx, rule, [], false);
+  }
+
+  /**
+   * "Another of my accounts…" of a review question: the same, of the transaction
+   * whose other side the question didn't offer. It says no to what it did.
+   */
+  async startBetweenOf(id: string, booked_on: string, not: TransferPair[]): Promise<void> {
+    if (this.busy) return;
+    if (this.dirty) {
+      this.leaving = true;
+      return;
+    }
+    const opener = document.activeElement;
+    const found = await this.#ask(async (api) => {
+      const known = this.transactions.find((tx) => tx.id === id);
+      const tx = known ?? (await api.transactionsOn(booked_on)).find((one) => one.id === id);
+      return tx ? { tx, rule: await api.transferRule(id) } : null;
+    });
+    if (found === null) this.failed = t('error.question_gone');
+    if (!found || this.dirty) return;
+    if (this.mode === null)
+      this.#opener = opener instanceof HTMLElement && opener !== document.body ? opener : null;
+    this.#reviewed = found.tx;
+    this.id = id;
+    this.#openBetween(found.tx, found.rule, not, true);
+  }
+
+  /** What a request answers; undefined when it failed, which it says. */
+  async #ask<T>(request: (api: Api) => Promise<T>): Promise<T | undefined> {
     this.busy = true;
     this.failed = '';
-    let rule: NewRule | null;
     try {
-      rule = await this.api().transferRule(tx.id);
+      return await request(this.api());
     } catch (error) {
       this.failed = errorText(error);
-      return;
+      return undefined;
     } finally {
       this.busy = false;
     }
-    // The panel was closed, or is about something else by now.
-    if (this.id !== tx.id || this.mode !== 'tx') return;
+  }
+
+  #openBetween(tx: Transaction, rule: NewRule | null, not: TransferPair[], review: boolean) {
     const others = this.accounts.filter(({ id }) => id !== tx.account_id);
-    const account = others.length === 1 ? (others[0]?.id ?? '') : '';
-    this.between = { account, rule, keep: true, words: rule?.description ?? '' };
+    const only = others.length === 1 ? (others[0]?.id ?? '') : '';
+    const account = only || (namedAccount(tx, this.accounts) ?? '');
+    this.between = { account, rule, keep: true, words: rule?.description ?? '', not, review };
     this.toast = null;
     this.#enter('between-tx', 'panel');
   }
@@ -1240,6 +1302,7 @@ export class Desk {
     const saved = answer && (await this.#run((api) => api.answerReview(answer)));
     if (!saved) return;
     const { id, flow, plan_item_id: item, outside_plan: outside } = old;
+    const { review } = this.between;
     // A refund is what the person said it was.
     const card = this.accountOf(old.account_id)?.kind === 'credit_card';
     const refund = flow === 'expense' && old.amount_minor > 0 && !card;
@@ -1250,7 +1313,8 @@ export class Desk {
       if (item || outside) await api.linkPlanItem(id, item, outside);
       if (refund) await api.setFlow(id, 'expense');
     });
-    this.#enter('tx', 'panel');
+    if (review) this.shut();
+    else this.#enter('tx', 'panel');
   }
 
   /** "Not a transfer", of the transaction that is open. */
@@ -1272,7 +1336,13 @@ export class Desk {
     } else if (!transfer.auto) {
       const { account_id } = transfer;
       undo = (api) =>
-        api.answerReview({ answer: 'transfer', transaction_id: id, account_id, rule: null });
+        api.answerReview({
+          answer: 'transfer',
+          transaction_id: id,
+          account_id,
+          rule: null,
+          not_pairs: [],
+        });
     }
     this.#say(t('review.undone'), undo);
     this.#enter('tx', 'panel');

@@ -6,4 +6,10 @@ import type { TransferPair } from "./TransferPair";
 /**
  * Body of `POST /api/review/answers`.
  */
-export type ReviewAnswer = { "answer": "pair", pairs: Array<TransferPair>, rule: NewRule | null, } | { "answer": "not_pair", pairs: Array<TransferPair>, rule: NewRule | null, } | { "answer": "elsewhere", transaction_id: string, account_id: string, } | { "answer": "wait", transaction_id: string, } | { "answer": "own_account", account: NewAccount, } | { "answer": "not_own_account", iban: string, } | { "answer": "card_payment", transaction_ids: Array<string>, account_id: string, rule: NewRule | null, } | { "answer": "not_card_payment", transaction_ids: Array<string>, rule: NewRule | null, } | { "answer": "instalments", transaction_id: string, } | { "answer": "not_instalments", transaction_id: string, } | { "answer": "transfer", transaction_id: string, account_id: string, rule: NewRule | null, };
+export type ReviewAnswer = { "answer": "pair", pairs: Array<TransferPair>, rule: NewRule | null, } | { "answer": "not_pair", pairs: Array<TransferPair>, rule: NewRule | null, } | { "answer": "elsewhere", transaction_id: string, account_id: string, } | { "answer": "wait", transaction_id: string, } | { "answer": "own_account", account: NewAccount, } | { "answer": "not_own_account", iban: string, } | { "answer": "card_payment", transaction_ids: Array<string>, account_id: string, rule: NewRule | null, } | { "answer": "not_card_payment", transaction_ids: Array<string>, rule: NewRule | null, } | { "answer": "instalments", transaction_id: string, } | { "answer": "not_instalments", transaction_id: string, } | { "answer": "transfer", transaction_id: string, account_id: string, rule: NewRule | null, 
+/**
+ * The pairs a question offered it in, which it is not: a "no" to each,
+ * so they are not asked again. Each has the transaction on one side;
+ * one whose other side is in `account_id` is left alone.
+ */
+not_pairs: Array<TransferPair>, };

@@ -98,6 +98,10 @@ interface State {
   rules: Rule[];
   rejected: RejectedTransfer[];
   transactions: Transaction[];
+  /** Too old for the list: only asked for by their day. */
+  older: Transaction[];
+  /** Besides Everyday and Wallet. */
+  accounts: Account[];
   /** What a rule would know the open transaction by. */
   offer: NewRule | null;
   refuse: { status: number; code: string } | null;
@@ -109,6 +113,8 @@ async function show(change: Partial<State> = {}, path: '/review' | '/transaction
     rules: [],
     rejected: [],
     transactions: [],
+    older: [],
+    accounts: [],
     offer: null,
     refuse: null,
     ...change,
@@ -146,10 +152,18 @@ async function show(change: Partial<State> = {}, path: '/review' | '/transaction
           email_confirmation: null,
         },
         '/api/month': view,
-        '/api/accounts': [account('main', 'Everyday'), account('wallet', 'Wallet')],
+        '/api/accounts': [
+          account('main', 'Everyday'),
+          account('wallet', 'Wallet'),
+          ...state.accounts,
+        ],
         '/api/plan-items': [],
         '/api/categories': [],
-        '/api/transactions': deleted ? [] : state.transactions,
+        '/api/transactions': deleted
+          ? []
+          : searchParams.has('from')
+            ? [...state.transactions, ...state.older]
+            : state.transactions,
         '/api/review': state.questions,
         '/api/rules': state.rules,
         '/api/category-rules': [],
@@ -547,6 +561,7 @@ describe('said by hand (issue #105)', () => {
           transaction_id: 'aside',
           account_id: 'wallet',
           rule: { ...offered('out', 'TRF P PoupeUp*'), to_account_id: 'wallet' },
+          not_pairs: [],
         },
       },
     ]);
@@ -578,6 +593,7 @@ describe('said by hand (issue #105)', () => {
         transaction_id: 'back',
         account_id: 'wallet',
         rule: null,
+        not_pairs: [],
       }),
     );
   });
@@ -606,5 +622,78 @@ describe('said by hand (issue #105)', () => {
     await waitFor(() =>
       expect(writes.at(-1)).toEqual({ method: 'DELETE', path: '/api/rules/made' }),
     );
+  });
+
+  describe('another of my accounts (issue #122)', () => {
+    const POUPEUP: Account = {
+      ...account('poupeup', 'PoupeUp'),
+      by_hand: true,
+      connection_id: null,
+    };
+    /** Savings out of open banking, and a deposit of the same amount days later. */
+    const WRONG = pair([
+      {
+        ...choice('aside', 'deposit', null),
+        debit: side('aside', 'main', -30000, 'TRF P PoupeUp Ferias'),
+        credit: { ...side('deposit', 'wallet', 30000, 'Deposit'), booked_on: '2026-12-18' },
+      },
+    ]);
+
+    it('the question takes it to an account kept by hand, and says no to the pair', async () => {
+      const { writes, answered } = await show({
+        questions: [WRONG],
+        accounts: [POUPEUP],
+        older: [told('aside', -30000, 'TRF P PoupeUp Ferias')],
+        offer: offered('out', 'TRF P PoupeUp Ferias'),
+      });
+      await asked('Is this a transfer from Everyday to Wallet?');
+      await press('Another of my accounts…');
+      // Named in the description, it is chosen already.
+      expect(await screen.findByLabelText('Which account did it go to?')).toHaveValue('poupeup');
+      expect(dialog().getByText(/A transfer from Everyday to PoupeUp/)).toBeInTheDocument();
+      expect(
+        dialog().getByRole('checkbox', { name: /money out of Everyday.*a transfer to PoupeUp/ }),
+      ).toBeChecked();
+      await press('Save as a transfer');
+      await screen.findByText(/Saved as a transfer\./);
+      expect(writes).toEqual([
+        {
+          method: 'POST',
+          path: '/api/review/answers',
+          body: {
+            answer: 'transfer',
+            transaction_id: 'aside',
+            account_id: 'poupeup',
+            rule: { ...offered('out', 'TRF P PoupeUp Ferias'), to_account_id: 'poupeup' },
+            not_pairs: [{ debit_transaction_id: 'aside', credit_transaction_id: 'deposit' }],
+          },
+        },
+      ]);
+      // Back in the review, with nothing left to ask.
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(await screen.findByText('Nothing to review')).toBeInTheDocument();
+      await press('Undo');
+      await waitFor(() =>
+        expect(writes.at(-1)).toEqual({ method: 'POST', path: '/api/review/undo', body: answered }),
+      );
+      await asked('Is this a transfer from Everyday to Wallet?');
+    });
+
+    it('nothing named, the account is to be chosen, and Back says nothing', async () => {
+      const { writes } = await show({
+        questions: [WRONG],
+        accounts: [POUPEUP, { ...POUPEUP, id: 'cash', name: 'Cash' }],
+        transactions: [told('aside', -30000, 'Transfer')],
+      });
+      await press('Another of my accounts…');
+      const which = await screen.findByLabelText('Which account did it go to?');
+      expect(which).toHaveValue('');
+      await press('Save as a transfer');
+      expect(dialog().getByText('Choose the other account.')).toBeInTheDocument();
+      await fireEvent.click(dialog().getByRole('button', { name: 'Back' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await asked('Is this a transfer from Everyday to Wallet?');
+      expect(writes).toEqual([]);
+    });
   });
 });

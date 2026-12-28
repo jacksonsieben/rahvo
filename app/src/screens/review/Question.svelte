@@ -15,7 +15,7 @@
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { t, tn } from '../../lib/i18n/index.svelte';
   import { amount } from '../../lib/month/text';
-  import { shortIban, sideAmount, sideText, whyText } from '../../lib/review';
+  import { betweenOf, shortIban, sideAmount, sideText, whyText } from '../../lib/review';
   import Choice from '../entry/Choice.svelte';
   import Effects from '../entry/Effects.svelte';
   import Field from '../entry/Field.svelte';
@@ -135,6 +135,17 @@
     }
   });
 
+  /** "Another of my accounts…": the transaction whose other side wasn't offered. */
+  const elsewhere = $derived(
+    question.question === 'pair' ? betweenOf(question, desk.accounts) : null,
+  );
+
+  function another() {
+    if (!elsewhere) return;
+    const { tx, not } = elsewhere;
+    void desk.startBetweenOf(tx.id, tx.booked_on, not);
+  }
+
   async function send(answer: ReviewAnswer | null) {
     if (answer && (await desk.answer(answer))) onAnswered();
   }
@@ -236,6 +247,11 @@
         {#if !question.ambiguous && question.choices.length > 1}
           <button class="btn btn--secondary" type="button" onclick={() => (step = 'other')}>
             {t('review.another')}
+          </button>
+        {/if}
+        {#if elsewhere}
+          <button class="btn btn--secondary" type="button" disabled={desk.busy} onclick={another}>
+            {t('review.my_account')}
           </button>
         {/if}
       {/if}

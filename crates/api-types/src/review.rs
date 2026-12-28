@@ -183,6 +183,11 @@ pub enum ReviewAnswer {
         transaction_id: Uuid,
         account_id: Uuid,
         rule: Option<NewRule>,
+        /// The pairs a question offered it in, which it is not: a "no" to each,
+        /// so they are not asked again. Each has the transaction on one side;
+        /// one whose other side is in `account_id` is left alone.
+        #[serde(default)]
+        not_pairs: Vec<TransferPair>,
     },
 }
 

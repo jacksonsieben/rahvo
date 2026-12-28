@@ -875,6 +875,7 @@ export const ptBR: Messages = {
   'review.no': 'Não, não é o mesmo dinheiro',
   'review.none': 'Nenhuma destas',
   'review.another': 'É outra',
+  'review.my_account': 'Outra conta minha…',
   'review.no_title': 'Não é uma transferência',
   'review.no_text_rule':
     'Ficam como dinheiro gasto e recebido, e você não é perguntado de novo. Mantenha a regra só se for sempre assim.',

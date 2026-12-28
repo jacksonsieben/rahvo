@@ -216,6 +216,15 @@ IBAN). Nothing would ask about those, so the user can say it first:
   direction is not asked, since the amount says it: money out went *to* that
   account, money in came *from* it. It is kept as a `user` transfer, and offers the
   same "From now on…" rule an answer does.
+- **From a question.** A pair question also offers "Another of my accounts…", for
+  when the other side is none of the ones offered (savings kept by hand, say, and
+  an unrelated deposit of the same amount days later). It opens the same panel, of
+  the transaction every choice shares (with one choice, the one whose description
+  names an account kept by hand, else the money out), and saving it says "no" to
+  the pairs offered with it, so they don't come back.
+- **The account named.** When the description, word for word, has the name of an
+  account kept by hand, that account comes chosen; the longest such name wins, and
+  none when two tie.
 - **Of all like it.** A rule can be written from nothing: account, money in or out,
   what it is known by, and the account on the other side. Saving it recomputes the
   whole history and says how many transfers it matched.
@@ -447,7 +456,8 @@ What is said by hand (`migrations/0020_said_transfers.sql`):
 
 - **Routes:** the answer `transfer` of `POST /api/review/answers`, so it is tried
   and undone like the others, and `GET /api/transactions/{id}/rule` for the rule to
-  offer.
+  offer. Its `not_pairs`, each with the transaction on one side, are rejected with
+  it (and undone with it), except one whose other side is in the account said.
 - **The other side** is looked for before any rule, by the usual amount and dates,
   and joins when the bank brings it. While there is none, nothing is asked.
 - **It is the last word.** It goes over an earlier "not a transfer", and over what
