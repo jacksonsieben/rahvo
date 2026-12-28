@@ -5,6 +5,7 @@
 //! ([ADR 0001](../../../docs/adr/0001-stack.md)). Anything that needs I/O lives in
 //! the crate that calls these.
 
+pub mod access_token;
 pub mod annotation;
 pub mod auth;
 pub mod bank;
