@@ -22,7 +22,8 @@
   import { dayRange, shortDay } from '../../lib/dates';
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { errorText } from '../../lib/errors';
-  import { locale, t, tn, type MessageKey } from '../../lib/i18n/index.svelte';
+  import { locale, t, tn } from '../../lib/i18n/index.svelte';
+  import { KINDS } from '../../lib/kinds';
   import { amount } from '../../lib/month/text';
   import ErrorBanner from '../../lib/ui/ErrorBanner.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -49,13 +50,6 @@
     /** The connection's state changed, or it is gone. */
     onChanged?: () => Promise<void>;
   } = $props();
-
-  const KINDS: { value: AccountKind; label: MessageKey }[] = [
-    { value: 'checking', label: 'accounts.type_checking' },
-    { value: 'savings', label: 'accounts.type_savings' },
-    { value: 'investment', label: 'accounts.type_investment' },
-    { value: 'credit_card', label: 'cards.card' },
-  ];
 
   const TITLES = { connected: 'banks.connected', renewed: 'consent.renewed' } as const;
 
@@ -290,19 +284,22 @@
           /><span></span>
         </span>
       </label>
-      <label class="field">
-        <span class="field__label">{t('accounts.type')}</span>
+      <div class="field">
+        <label class="field__label" for="kind-{account.id}">{t('accounts.type')}</label>
         <select
           class="input"
+          id="kind-{account.id}"
           value={account.kind}
           disabled={busy !== null}
+          aria-describedby="kind-{account.id}-hint"
           onchange={(e) => update(account, { kind: e.currentTarget.value as AccountKind })}
         >
           {#each KINDS as kind (kind.value)}
             <option value={kind.value}>{t(kind.label)}</option>
           {/each}
         </select>
-      </label>
+        <span class="field__hint" id="kind-{account.id}-hint">{t('accounts.type_hint')}</span>
+      </div>
       {#if mergeable(account).length > 0}
         <div class="field">
           <label class="field__label" for="merge-{account.id}">{t('banks.merge')}</label>

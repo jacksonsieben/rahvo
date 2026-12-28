@@ -158,7 +158,8 @@ impl TxRow {
     }
 
     /// Whether this is the side that says money was taken out of savings: the one
-    /// that left, or the one that arrived when the month can't have the other.
+    /// that left, or the one that arrived when the month can't have the other
+    /// (kept by hand, on an untracked account, or in another currency).
     fn takes_from_savings(&self, here: Place, other: Option<&(OtherSide, Place)>) -> bool {
         let Some((side, there)) = other else {
             return false;
@@ -167,7 +168,7 @@ impl TxRow {
             takes_from_savings(here, *there)
         } else {
             takes_from_savings(*there, here)
-                && (side.booked_on.is_none() || side.currency != self.currency)
+                && (side.booked_on.is_none() || !there.tracked || side.currency != self.currency)
         }
     }
 }
