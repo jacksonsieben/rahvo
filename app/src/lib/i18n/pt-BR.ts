@@ -660,6 +660,9 @@ export const ptBR: Messages = {
   'accounts.type_checking': 'Dia a dia',
   'accounts.type_savings': 'Poupança',
   'accounts.type_investment': 'Investida',
+  'accounts.type_of': 'Tipo de {name}',
+  'accounts.type_hint':
+    'Poupança: o que você põe nela conta como guardado, e o que volta dela como tirado da poupança. Dia a dia: o dinheiro de e para ela só muda de lugar.',
   'accounts.currency': 'Moeda',
   'accounts.currency_hint': 'Não muda depois.',
   'accounts.balance': 'Quanto tem nela hoje?',

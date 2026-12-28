@@ -100,8 +100,10 @@ For every plan item in the period, Rahvo compares **planned** with **actual**
   rises by the amount. So what a savings account held before Rahvo's history
   starts, taken out and spent, is not a deficit carried month after month.
   Whether an account is for savings is its type: an account kept by hand gets
-  it when it is added, and keeps `checking` unless the user says otherwise;
-  money to and from a `checking` account of one's own only moves.
+  it when it is added (`checking` unless the user says otherwise) and changes it
+  in its row under Accounts, as a connected one does in its sheet; the month and
+  every closed one are worked out again. Money to and from a `checking` account
+  of one's own only moves.
 - **On an investment account**, income and expenses (dividends, interest, fees)
   count nowhere: they stay inside it ([08](08-investments.md#the-month)).
 - **Free now** can be negative. That is the point: it says the month is over
