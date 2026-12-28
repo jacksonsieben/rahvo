@@ -6,6 +6,7 @@ import type {
   RejectedTransfer,
   ReviewTransaction,
   Rule,
+  TransferPair,
   TransferSignal,
 } from './api/client';
 import { shortDay } from './dates';
@@ -126,5 +127,115 @@ export function rejectedText(no: RejectedTransfer, accounts: Named): string {
   return t('review.no_pair', {
     from: no.debit ? side(no.debit) : missing,
     to: no.credit ? side(no.credit) : missing,
+  });
+}
+
+/** The words of a text, without case nor accents. */
+function wordsOf(text: string): string[] {
+  return (
+    text
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) ?? []
+  );
+}
+
+/**
+ * The account kept by hand whose name is in what a transaction says, word for
+ * word; the one with the longest name when several are. None when two tie.
+ */
+export function namedAccount(
+  tx: Pick<ReviewTransaction, 'description' | 'counterparty_name' | 'account_id'>,
+  accounts: readonly { id: string; name: string; by_hand: boolean }[],
+): string | null {
+  const said = ` ${wordsOf(`${tx.description} ${tx.counterparty_name ?? ''}`).join(' ')} `;
+  let best: { id: string; size: number } | null = null;
+  let tie = false;
+  for (const account of accounts) {
+    if (!account.by_hand || account.id === tx.account_id) continue;
+    const name = wordsOf(account.name);
+    if (name.length === 0 || !said.includes(` ${name.join(' ')} `)) continue;
+    if (best && name.length === best.size) tie = true;
+    else if (!best || name.length > best.size) {
+      best = { id: account.id, size: name.length };
+      tie = false;
+    }
+  }
+  return best && !tie ? best.id : null;
+}
+
+/**
+ * "Another of my accounts…": the transaction of a pair question whose other
+ * side isn't any offered, and the pairs that then say no. The side every choice
+ * shares; with one choice, the one that names an account kept by hand, else
+ * the money out.
+ */
+export function betweenOf(
+  question: { choices: PairChoice[]; none: TransferPair[] },
+  accounts: readonly { id: string; name: string; by_hand: boolean }[],
+): { tx: ReviewTransaction; not: TransferPair[] } | null {
+  const [first] = question.choices;
+  if (!first) return null;
+  const all = (pick: (choice: PairChoice) => string, id: string) =>
+    question.choices.every((choice) => pick(choice) === id);
+  const debits = all(({ debit }) => debit.id, first.debit.id);
+  const credits = all(({ credit }) => credit.id, first.credit.id);
+  let tx = first.debit;
+  if (credits && !debits) tx = first.credit;
+  else if (credits && debits && !namedAccount(first.debit, accounts)) {
+    if (namedAccount(first.credit, accounts)) tx = first.credit;
+  }
+  return { tx, not: pairsOf(question, tx.id) };
+}
+
+/** The pairs offered with a transaction on one side, each once. */
+function pairsOf(
+  question: { choices: PairChoice[]; none: TransferPair[] },
+  id: string,
+): TransferPair[] {
+  const seen = new Set<string>();
+  return [...question.choices.flatMap(({ pairs }) => pairs), ...question.none].filter((pair) => {
+    const key = `${pair.debit_transaction_id} ${pair.credit_transaction_id}`;
+    const about = pair.debit_transaction_id === id || pair.credit_transaction_id === id;
+    if (!about || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** "Went to Savings": a choice's own transaction, said of the account it names. */
+export interface NamedChoice {
+  tx: ReviewTransaction;
+  /** The account kept by hand it names. */
+  account: string;
+  /** The pairs offered with it, which it then is not. */
+  not: TransferPair[];
+}
+
+/**
+ * For each choice of a pair question, the side that differs from the other
+ * choices when it names an account kept by hand: two transfers out to "TRF P
+ * Savings" and "TRF P Holidays" offered against one deposit went each to its
+ * own account. Null for a choice that names none, and for every choice when
+ * there is one choice or no side differs.
+ */
+export function namedChoices(
+  question: { choices: PairChoice[]; none: TransferPair[] },
+  accounts: readonly { id: string; name: string; by_hand: boolean }[],
+): (NamedChoice | null)[] {
+  const { choices } = question;
+  const [first] = choices;
+  const none = choices.map(() => null);
+  if (!first || choices.length < 2) return none;
+  const same = (pick: (choice: PairChoice) => string) =>
+    choices.every((choice) => pick(choice) === pick(first));
+  const debits = same(({ debit }) => debit.id);
+  const credits = same(({ credit }) => credit.id);
+  if (debits === credits) return none;
+  return choices.map((choice) => {
+    const tx = debits ? choice.credit : choice.debit;
+    const account = namedAccount(tx, accounts);
+    return account ? { tx, account, not: pairsOf(question, tx.id) } : null;
   });
 }

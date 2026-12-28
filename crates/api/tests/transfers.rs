@@ -1342,3 +1342,76 @@ async fn what_moved_changes_the_balance_of_an_account_kept_by_hand(pool: PgPool)
     assert_eq!(alex.flow(of.put_aside).await, "saving");
     assert_eq!(alex.balance(older).await, 125_000);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn said_to_be_another_account_it_says_no_to_what_was_offered(pool: PgPool) {
+    let app = server(&pool);
+    let (alex, rui) = two_users(&app, &pool).await;
+    let (_, wallet, debit, credit) = unsure(&alex).await;
+    let made = alex
+        .does(
+            Method::POST,
+            &format!("/api/accounts?today={}", day(0)),
+            Some(json!({
+                "name": "Savings", "kind": "savings", "currency": "EUR",
+                "balance_minor": 0, "iban": null,
+            })),
+        )
+        .await;
+    let savings = id_of(&made);
+    let asked = alex.questions().await;
+    assert_eq!(asked.len(), 1);
+    let offered = asked[0]["none"].clone();
+    let elsewhere = |to: Uuid, pairs: Value| {
+        json!({
+            "answer": "transfer", "transaction_id": debit, "account_id": to, "rule": null,
+            "not_pairs": pairs,
+        })
+    };
+
+    // Only pairs of the transaction, and of nobody else.
+    let answers = "/api/review/answers";
+    let strange = json!([{ "debit_transaction_id": Uuid::max(), "credit_transaction_id": credit }]);
+    for (user, body, status) in [
+        (&alex, elsewhere(savings, strange), StatusCode::BAD_REQUEST),
+        (
+            &rui,
+            elsewhere(savings, offered.clone()),
+            StatusCode::CONFLICT,
+        ),
+    ] {
+        let (got, answer) = user.try_to(Method::POST, answers, Some(body)).await;
+        assert_eq!(got, status, "{answer}");
+    }
+
+    let said = alex.answer(elsewhere(savings, offered.clone())).await;
+    assert_eq!(said["rejection_ids"].as_array().unwrap().len(), 1);
+    let shown = alex.transaction(debit).await;
+    assert_eq!(shown["transfer"]["account_id"], savings.to_string());
+    assert_eq!(alex.flow(credit).await, "income");
+    assert_eq!(alex.questions().await.len(), 0);
+    assert_eq!(
+        alex.get("/api/transfers/rejected")
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // "Not a transfer" later: the pair offered is still no.
+    let path = format!("/api/transactions/{debit}/transfer");
+    alex.does(Method::DELETE, &path, None).await;
+    assert_eq!(alex.flow(debit).await, "expense");
+    assert_eq!(alex.questions().await.len(), 0);
+
+    // Taken back as an answer, the question is back as it was.
+    alex.take_back(said).await;
+    assert_eq!(alex.get("/api/transfers/rejected").await, json!([]));
+    assert_eq!(alex.questions().await.len(), 1);
+
+    // To the account the credit is in, the credit may still be the other side.
+    let there = alex.answer(elsewhere(wallet, offered)).await;
+    assert_eq!(there["rejection_ids"], json!([]));
+    assert_eq!(alex.flow(debit).await, "transfer");
+}

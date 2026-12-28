@@ -54,6 +54,8 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 --             see fake_savings
 --   vencimento@ a salary her bank names no payer for: only "PAGAMENTO DE
 --             VENCIMENTO" and a reference, to confirm; see fake_unnamed_salary
+--   broker@   one deposit at a broker and two transfers out to savings kept by
+--             hand, all of the same amount: see fake_broker
 --
 -- And for each state of a bank connection (docs/spec/02-import.md, "Consent and
 -- renewal"):
@@ -147,6 +149,19 @@ ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
 INSERT INTO identities (user_id, provider, subject, secret_hash)
 SELECT '00000000-0000-4000-8000-000000000017', 'password',
        '00000000-0000-4000-8000-000000000017', secret_hash
+FROM identities
+WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
+ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
+
+-- Bruno's bank offers a deposit at his broker as the other side of two
+-- transfers to his savings (issue #122).
+INSERT INTO users (id, name, email, email_confirmed_at)
+VALUES ('00000000-0000-4000-8000-000000000018', 'Bruno Broker', 'broker@example.com',
+        '2026-01-01T00:00:00Z')
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
+INSERT INTO identities (user_id, provider, subject, secret_hash)
+SELECT '00000000-0000-4000-8000-000000000018', 'password',
+       '00000000-0000-4000-8000-000000000018', secret_hash
 FROM identities
 WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
 ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
@@ -450,6 +465,41 @@ CREATE OR REPLACE FUNCTION pg_temp.fake_savings(who uuid) RETURNS void LANGUAGE 
         (7, 3, 2500, 'TRF DE PoupeUpCarro 0051', NULL)
     ) AS t (place, ago, amount, text, party)
     JOIN accounts a ON a.user_id = who AND a.name = 'Current';
+$$;
+
+-- €500.00 in at the broker, and twice €500.00 out of Current, each to savings
+-- kept by hand that its description names (one without its accent). Review
+-- asks which of the two is the deposit's other side, and neither is.
+CREATE OR REPLACE FUNCTION pg_temp.fake_broker(who uuid) RETURNS void LANGUAGE sql AS $$
+    WITH connection AS (
+        INSERT INTO connections (user_id, provider, institution, country, consent_expires_at,
+                                 created_at)
+        VALUES (who, 'enablebanking', 'Banco Exemplo', 'PT', now() + interval '120 days',
+                now() - interval '60 days')
+        RETURNING id
+    )
+    INSERT INTO accounts (user_id, name, kind, currency, by_hand, connection_id,
+                          provider_account_id, iban, history_start, created_at, synced_at)
+    SELECT who, a.name, 'checking', 'EUR', false, connection.id, 'preview-broker-' || a.place,
+           a.iban, current_date - 60, now() + a.place * interval '1 second', now()
+    FROM connection,
+         (VALUES (1, 'Current', 'PT50000000000000000000917'), (2, 'Broker', NULL))
+             AS a (place, name, iban);
+    INSERT INTO accounts (user_id, name, kind, currency, created_at)
+    VALUES (who, 'Mealheiro', 'savings', 'EUR', now() + interval '3 seconds'),
+           (who, 'Fundo de Emergência', 'savings', 'EUR', now() + interval '4 seconds');
+    INSERT INTO transactions
+        (user_id, account_id, currency, source, provider_tx_id, booked_on, amount_minor,
+         description, counterparty_name)
+    SELECT who, a.id, 'EUR', 'import', 'preview-broker-tx-' || t.place, current_date - t.ago,
+           t.amount, t.text, t.party
+    FROM (VALUES
+        (1, 'Current', 21, 245000, 'Salary', 'Northwind Ltd'),
+        (2, 'Current', 3, -50000, 'TRF P PoupeUp - Mealheiro', NULL),
+        (3, 'Current', 3, -50000, 'TRF P PoupeUp - Fundo de Emergencia', NULL),
+        (4, 'Broker', 3, 50000, 'Deposit', NULL)
+    ) AS t (place, name, ago, amount, text, party)
+    JOIN accounts a ON a.user_id = who AND a.name = t.name;
 $$;
 
 -- The examples of docs/spec/03-transfers.md, on accounts of one person. The
@@ -1156,6 +1206,7 @@ BEGIN
 
     PERFORM pg_temp.fake_savings('00000000-0000-4000-8000-000000000015');
     PERFORM pg_temp.fake_main_income('00000000-0000-4000-8000-000000000015', current_date - 21);
+    PERFORM pg_temp.fake_broker('00000000-0000-4000-8000-000000000018');
 
     PERFORM pg_temp.fake_cards(
         '00000000-0000-4000-8000-000000000008', '00000000-0000-4000-8000-000000000009',

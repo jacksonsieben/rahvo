@@ -15,7 +15,15 @@
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { t, tn } from '../../lib/i18n/index.svelte';
   import { amount } from '../../lib/month/text';
-  import { shortIban, sideAmount, sideText, whyText } from '../../lib/review';
+  import {
+    betweenOf,
+    namedChoices,
+    shortIban,
+    sideAmount,
+    sideText,
+    whyText,
+    type NamedChoice,
+  } from '../../lib/review';
   import Choice from '../entry/Choice.svelte';
   import Effects from '../entry/Effects.svelte';
   import Field from '../entry/Field.svelte';
@@ -135,6 +143,24 @@
     }
   });
 
+  /** "Another of my accounts…": the transaction whose other side wasn't offered. */
+  const elsewhere = $derived(
+    question.question === 'pair' ? betweenOf(question, desk.accounts) : null,
+  );
+
+  function another() {
+    if (!elsewhere) return;
+    const { tx, not } = elsewhere;
+    void desk.startBetweenOf(tx.id, tx.booked_on, not);
+  }
+
+  /** "Went to Savings", by choice: its own transaction names an account kept by hand. */
+  const named = $derived(question.question === 'pair' ? namedChoices(question, desk.accounts) : []);
+
+  function wentTo({ tx, account, not }: NamedChoice) {
+    void desk.startBetweenOf(tx.id, tx.booked_on, not, account);
+  }
+
   async function send(answer: ReviewAnswer | null) {
     if (answer && (await desk.answer(answer))) onAnswered();
   }
@@ -161,6 +187,21 @@
       bind:keep
       bind:words={() => offered?.description ?? '', (text) => (changed = text)}
     />
+  {/if}
+{/snippet}
+
+{#snippet went(choice: NamedChoice | null | undefined)}
+  {#if choice}
+    <button
+      class="btn btn--secondary rv-went"
+      type="button"
+      disabled={desk.busy}
+      onclick={() => wentTo(choice)}
+    >
+      {t(choice.tx.amount_minor < 0 ? 'review.went_to' : 'review.came_from', {
+        account: nameOf(choice.account),
+      })}
+    </button>
   {/if}
 {/snippet}
 
@@ -195,26 +236,30 @@
     {#if picking}
       <div class="rv-picks" role="radiogroup" aria-labelledby="review-title">
         {#each question.choices as choice, i (choice.debit.id + choice.credit.id)}
-          <label class="rv-pick">
-            <input
-              type="radio"
-              name="review-choice"
-              checked={picked === i}
-              onchange={() => {
-                picked = i;
-                changed = null;
-              }}
-            />
-            <span>
-              <Pair debit={choice.debit} credit={choice.credit} {nameOf} />
-              <span class="small muted d-block">{whyText(choice)}</span>
-            </span>
-          </label>
+          <div class="rv-choice">
+            <label class="rv-pick">
+              <input
+                type="radio"
+                name="review-choice"
+                checked={picked === i}
+                onchange={() => {
+                  picked = i;
+                  changed = null;
+                }}
+              />
+              <span>
+                <Pair debit={choice.debit} credit={choice.credit} {nameOf} />
+                <span class="small muted d-block">{whyText(choice)}</span>
+              </span>
+            </label>
+            {@render went(named[i])}
+          </div>
         {/each}
       </div>
     {:else if chosen}
       <Pair debit={chosen.debit} credit={chosen.credit} {nameOf} />
       <p class="small muted">{whyText(chosen)}</p>
+      {@render went(named[0])}
     {/if}
     {@render words()}
     {@render effects(t('review.fx_pick'))}
@@ -236,6 +281,11 @@
         {#if !question.ambiguous && question.choices.length > 1}
           <button class="btn btn--secondary" type="button" onclick={() => (step = 'other')}>
             {t('review.another')}
+          </button>
+        {/if}
+        {#if elsewhere}
+          <button class="btn btn--secondary" type="button" disabled={desk.busy} onclick={another}>
+            {t('review.my_account')}
           </button>
         {/if}
       {/if}

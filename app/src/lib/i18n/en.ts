@@ -879,6 +879,9 @@ export const en = {
   'review.no': 'No, not the same money',
   'review.none': 'None of these',
   'review.another': 'It is another one',
+  'review.my_account': 'Another of my accounts…',
+  'review.went_to': 'Went to {account}…',
+  'review.came_from': 'Came from {account}…',
   'review.no_title': 'Not a transfer',
   'review.no_text_rule':
     'They stay as money spent and received, and you are not asked again. Keep the rule only if it is always so.',

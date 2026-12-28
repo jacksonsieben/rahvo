@@ -73,6 +73,15 @@
   display: grid;
   gap: var(--s-3);
 }
+.rv-choice {
+  display: grid;
+  gap: var(--s-2);
+  justify-items: start;
+}
+/* "Went to Savings" under its choice, lined up with its text. */
+.rv-picks .rv-went {
+  margin-left: 28px;
+}
 .rv-pick > span {
   flex: 1;
   min-width: 0;

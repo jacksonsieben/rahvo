@@ -1,7 +1,8 @@
 <!--
   "Between my accounts": said of any transaction from the bank, asked about or
   not. The person picks the account on the other side; which way the money went is
-  in its amount. With the rule for the next ones like it.
+  in its amount. With the rule for the next ones like it. Opened from a review
+  question ("Another of my accounts…"), it goes back there.
 -->
 <script lang="ts">
   import type { Api, Transaction } from '../../lib/api/client';
@@ -64,7 +65,11 @@
   <Effects {api} change={desk.change} today={desk.today()} note={t('between.fx_none')} />
   <Actions {desk}>
     <div class="en-acts__row">
-      <button class="btn btn--secondary" type="button" onclick={() => desk.show('tx', tx.id)}>
+      <button
+        class="btn btn--secondary"
+        type="button"
+        onclick={() => (desk.between.review ? desk.leave() : desk.show('tx', tx.id))}
+      >
         {t('entry.back')}
       </button>
       <button class="btn" type="submit">{t('between.save')}</button>
