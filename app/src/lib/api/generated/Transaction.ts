@@ -28,8 +28,8 @@ plan_item_id: string | null,
  */
 outside_plan: boolean, 
 /**
- * The plan item it counts against because of its category, when neither of
- * the two above says otherwise.
+ * The plan item it counts against because of its category or, a saving,
+ * the account it went into, when neither of the two above says otherwise.
  */
 category_item_id: string | null, 
 /**

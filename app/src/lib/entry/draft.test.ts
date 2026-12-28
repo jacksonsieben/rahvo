@@ -6,6 +6,8 @@ import {
   checkAccount,
   checkItem,
   checkTransaction,
+  itemBody,
+  itemDraft,
   itemState,
   transactionBody,
   transactionDraft,
@@ -20,6 +22,7 @@ const version = (applies_from: string, rest: Partial<PlanItemVersion> = {}): Pla
   due_day: null,
   active: true,
   categories: [],
+  account_id: null,
   ...rest,
 });
 const item = (id: string, type: PlanItem['type'], ...versions: PlanItemVersion[]): PlanItem => ({
@@ -154,12 +157,42 @@ describe('a plan item', () => {
   it('takes a day from 1 to 31, or none', () => {
     const check = (due: string) =>
       checkItem(
-        { kind: 'fixed', name: 'Rent', amount: '5', due, when: 'now', categories: [] },
+        { kind: 'fixed', name: 'Rent', amount: '5', due, when: 'now', categories: [], account: '' },
         'EUR',
         [],
       ).due;
     for (const due of ['', '1', '31']) expect(check(due)).toBeUndefined();
     for (const due of ['0', '32', 'first', '1.5']) expect(check(due)).toBeDefined();
+  });
+  it('a saving goes into an account, has a day, and covers no category', () => {
+    const draft = {
+      kind: 'saving' as const,
+      name: 'Holidays',
+      amount: '100',
+      due: '5',
+      when: 'now' as const,
+      categories: ['pets'],
+      account: 'jar',
+    };
+    expect(itemBody(draft, '2026-11-27', 'EUR')).toEqual({
+      type: 'saving',
+      applies_from: '2026-11-27',
+      name: 'Holidays',
+      amount_minor: 10000,
+      due_day: 5,
+      categories: [],
+      account_id: 'jar',
+    });
+    expect(checkItem(draft, 'EUR', [])).toEqual({});
+    expect(checkItem({ ...draft, account: '' }, 'EUR', []).account).toBeDefined();
+    // Another kind goes into no account, whatever the form held.
+    expect(itemBody({ ...draft, kind: 'fixed' }, '2026-11-27', 'EUR').account_id).toBeNull();
+    const saved = item('h', 'saving', version('2026-08-27', { account_id: 'jar', due_day: 5 }));
+    expect(itemDraft(saved, '2026-11-27', 'EUR')).toMatchObject({
+      kind: 'saving',
+      account: 'jar',
+      due: '5',
+    });
   });
 });
 

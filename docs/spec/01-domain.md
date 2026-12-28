@@ -164,7 +164,8 @@ Rahvo suggests them from recurring transactions ([ROADMAP](../ROADMAP.md)).
 | `type` | `fixed` (an expense you commit to) · `saving` (money you commit to put aside) · `variable` (an expected envelope, e.g. Food 200) · `expected_income` |
 | `amount_minor` | Expected amount |
 | `matches` | Category, rule or counterparty that links actual transactions to it |
-| `due_day` | Optional, for fixed items: roughly when in the month |
+| `due_day` | Optional, for fixed and saving items: roughly when in the month |
+| `account` | Saving items only, optional: the account the money goes into, one whose incoming transfers are `saving` (a `savings` account, or a tracked `investment` one). A `saving` transfer into it in the period, linked to nothing by hand, is the item's |
 
 Plan items are **versioned by period**: a change applies from a given period
 onwards, so a past month is always shown with the plan it actually had. The user

@@ -269,13 +269,21 @@ export function effects(
 export function planMeta(
   item: PlanItem,
   now: MonthItem | undefined,
-  context: { start: string; currency: string; month: string; next: string },
+  context: {
+    start: string;
+    currency: string;
+    month: string;
+    next: string;
+    /** Of a saving: the name of the account it goes into. */
+    into?: string | undefined;
+  },
 ): string {
   const state = itemState(item, context.start);
   if (!state) return '';
   if (!state.now) return t('plan.from', { month: context.next });
   const figure = (minor: number) => amount(minor, context.currency);
   const parts: string[] = [];
+  if (item.type === 'saving' && context.into) parts.push(t('plan.into', { account: context.into }));
   const planned = state.now.amount_minor;
   if (item.type === 'variable') {
     const actual = now?.actual_minor ?? 0;
@@ -286,7 +294,8 @@ export function planMeta(
         : t('plan.spent_left', { spent: figure(actual), left: figure(planned - actual) }),
     );
   } else if (now && now.payments.length > 0) {
-    parts.push(t('plan.paid', { day: shortDay(now.last_payment_on ?? context.start) }));
+    const done = item.type === 'saving' ? 'plan.saved_on' : 'plan.paid';
+    parts.push(t(done, { day: shortDay(now.last_payment_on ?? context.start) }));
     if (now.actual_minor !== planned) parts.push(figure(now.actual_minor));
   } else if (now?.status === 'skipped') {
     parts.push(t('plan.skipped'));

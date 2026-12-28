@@ -383,6 +383,105 @@ async fn into_savings_it_is_a_saving(pool: PgPool) {
     assert_eq!(shown["transfer"]["in_transit"], false);
 }
 
+/// Issue #130: "put aside each month", into an account. What goes into it is
+/// the item done, and the item keeps the account it had in each period.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_saving_item_is_done_by_what_goes_into_its_account(pool: PgPool) {
+    let app = server(&pool);
+    let (alex, rui) = two_users(&app, &pool).await;
+    let (debit, credit) = plain_case(&alex).await;
+    alex.matched().await;
+    let main = alex.transaction(debit).await["account_id"].clone();
+    let jar = alex.transaction(credit).await["account_id"].clone();
+    let path = format!("/api/accounts/{}", jar.as_str().unwrap());
+    alex.does(Method::PATCH, &path, Some(json!({ "kind": "savings" })))
+        .await;
+    let today = format!("/api/month?today={}", day(0));
+    let month = alex.get(&today).await["month"].clone();
+    assert_eq!(month["cascade"]["saving_minor"], 50_000);
+    assert_eq!(month["other_saving"][0]["id"], debit.to_string());
+
+    let item = |kind: &str, account: &Value| {
+        json!({
+            "type": kind, "name": "Holiday", "amount_minor": 60_000, "due_day": null,
+            "applies_from": day(400), "account_id": account,
+        })
+    };
+    let plan = "/api/plan-items";
+    // Only a saving goes into an account, only one that holds savings, only one's own.
+    for (user, body, status, code) in [
+        (
+            &alex,
+            item("fixed", &jar),
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+        ),
+        (
+            &alex,
+            item("saving", &main),
+            StatusCode::BAD_REQUEST,
+            "account_not_savings",
+        ),
+        (
+            &alex,
+            item("saving", &json!(Uuid::max())),
+            StatusCode::NOT_FOUND,
+            "not_found",
+        ),
+        (
+            &rui,
+            item("saving", &jar),
+            StatusCode::NOT_FOUND,
+            "not_found",
+        ),
+    ] {
+        let (got, answer) = user.try_to(Method::POST, plan, Some(body)).await;
+        assert_eq!(got, status, "{answer}");
+        assert_error(&answer, code);
+    }
+
+    // Tried first, then saved: the same figures, and nothing stored by the preview.
+    let tried = alex
+        .preview(json!({ "change": "add_plan_item", "item": item("saving", &jar) }))
+        .await;
+    let added = alex
+        .does(Method::POST, plan, Some(item("saving", &jar)))
+        .await;
+    assert_eq!(added["versions"][0]["account_id"], jar);
+    let id = added["id"].clone();
+    let month = alex.get(&today).await["month"].clone();
+    assert_eq!(tried["after"]["month"]["cascade"], month["cascade"]);
+    // €500.00 of €600.00 saved: done, and it counts what was saved.
+    let holiday = &month["items"][0];
+    assert_eq!(holiday["id"], id);
+    assert_eq!(holiday["status"], "paid");
+    assert_eq!(holiday["actual_minor"], 50_000);
+    assert_eq!(holiday["counted_minor"], 50_000);
+    assert_eq!(holiday["payments"][0]["id"], debit.to_string());
+    assert_eq!(month["cascade"]["saving_minor"], 50_000);
+    assert_eq!(month["other_saving"], json!([]));
+    let shown = alex.transaction(debit).await;
+    assert_eq!(shown["category_item_id"], id);
+    assert_eq!(shown["plan_item_id"], Value::Null);
+
+    // From this period on, into Main's place: the jar's saving is no longer it.
+    let versions = format!("/api/plan-items/{}/versions", id.as_str().unwrap());
+    let moved = json!({
+        "applies_from": month["period"]["start"], "name": "Holiday", "amount_minor": 60_000,
+        "due_day": null,
+        "active": true, "categories": [], "account_id": null,
+    });
+    alex.does(Method::POST, &versions, Some(moved)).await;
+    let month = alex.get(&today).await["month"].clone();
+    assert_eq!(month["items"][0]["status"], "due");
+    assert_eq!(month["cascade"]["saving_minor"], 110_000);
+    assert_eq!(month["other_saving"][0]["id"], debit.to_string());
+    let listed = alex.get(plan).await;
+    let versions = listed[0]["versions"].as_array().unwrap();
+    assert_eq!(versions[0]["account_id"], jar);
+    assert_eq!(versions[1]["account_id"], Value::Null);
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn money_on_its_way_counts_until_it_is_late(pool: PgPool) {
     let app = server(&pool);

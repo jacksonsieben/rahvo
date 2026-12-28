@@ -600,6 +600,96 @@ mod tests {
         assert_eq!(after.free_now_minor, before.free_now_minor - 5_000);
     }
 
+    /// "Emergency fund" goes into the account `JAR` from December on.
+    fn into_jar(ledger: &mut Ledger) {
+        let fund = ledger
+            .plan
+            .iter_mut()
+            .find(|item| item.id == item_id("Emergency fund"))
+            .unwrap();
+        let mut from_december = fund.versions[0].clone();
+        from_december.applies_from = d("2026-11-27");
+        from_december.account = Some(JAR);
+        fund.versions.push(from_december);
+    }
+
+    const JAR: Uuid = Uuid::from_u128(0x5a7e);
+
+    fn into(account: Uuid, on: &str, saved_minor: i64) -> Tx {
+        Tx {
+            saved_into: Some(account),
+            ..saving(on, saved_minor)
+        }
+    }
+
+    fn linked_by_account(ledger: &mut Ledger) {
+        let found = ledger.items_by_account();
+        for tx in &mut ledger.txs {
+            tx.plan_item = tx.plan_item.or(found.get(&tx.id).copied());
+        }
+    }
+
+    #[test]
+    fn a_saving_into_the_account_of_an_item_is_that_item_done() {
+        let mut ledger = normal();
+        into_jar(&mut ledger);
+        let before = december(&ledger).cascade;
+        ledger.txs.push(into(JAR, "2026-12-10", 10_000));
+        linked_by_account(&mut ledger);
+        let month = december(&ledger);
+        let fund = item(&month, "Emergency fund");
+        assert_eq!(fund.status, ItemStatus::Paid);
+        assert_eq!(fund.actual_minor, 10_000);
+        // Reserved before, done now: the Saving line is the same.
+        assert_eq!(month.cascade.saving_minor, before.saving_minor);
+        assert_eq!(month.cascade.other_saving_minor, 0);
+        assert_eq!(month.cascade.free_now_minor, before.free_now_minor);
+        sum_holds(&month.cascade);
+    }
+
+    #[test]
+    fn less_saved_than_planned_counts_what_was_saved_and_more_is_overrun() {
+        let mut ledger = normal();
+        into_jar(&mut ledger);
+        let before = december(&ledger).cascade;
+        ledger.txs.push(into(JAR, "2026-12-10", 4_000));
+        linked_by_account(&mut ledger);
+        let month = december(&ledger);
+        assert_eq!(item(&month, "Emergency fund").counted_minor, 4_000);
+        assert_eq!(month.cascade.saving_minor, before.saving_minor - 6_000);
+
+        ledger.txs.push(into(JAR, "2026-12-12", 8_000));
+        linked_by_account(&mut ledger);
+        let month = december(&ledger);
+        assert_eq!(item(&month, "Emergency fund").counted_minor, 10_000);
+        assert_eq!(month.cascade.saving_minor, before.saving_minor);
+        assert_eq!(month.cascade.overrun_minor, before.overrun_minor + 2_000);
+        sum_holds(&month.cascade);
+    }
+
+    #[test]
+    fn a_saving_into_another_account_or_before_the_version_is_not_the_item() {
+        let mut ledger = normal();
+        into_jar(&mut ledger);
+        ledger
+            .txs
+            .push(into(Uuid::from_u128(0xbeef), "2026-12-10", 10_000));
+        // November's plan has no account yet.
+        ledger.txs.push(into(JAR, "2026-11-10", 10_000));
+        let found = ledger.items_by_account();
+        assert!(found.is_empty());
+    }
+
+    #[test]
+    fn a_saving_linked_by_hand_keeps_its_item() {
+        let mut ledger = normal();
+        into_jar(&mut ledger);
+        let mut by_hand = into(JAR, "2026-12-10", 10_000);
+        by_hand.plan_item = Some(item_id("Wise Jar"));
+        ledger.txs.push(by_hand);
+        assert!(ledger.items_by_account().is_empty());
+    }
+
     #[test]
     fn the_receiving_side_of_a_saving_is_not_counted_again() {
         let mut ledger = normal();

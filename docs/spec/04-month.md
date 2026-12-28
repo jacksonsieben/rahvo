@@ -91,7 +91,10 @@ For every plan item in the period, Rahvo compares **planned** with **actual**
 - **Unplanned** is every `expense` not linked to a plan item.
 - **Refunds** reduce the line their transaction belongs to.
 - **Transfers** count nowhere, except `saving` flows, which fill saving items
-  (a saving transfer linked to no item still counts on the Saving line), and
+  (a saving transfer linked to no item still counts on the Saving line; one into
+  the `account` of a saving item, linked to nothing by hand, is that item's, by
+  the version of the period it falls in; with two items into one account, the
+  one written first), and
   what is **taken from savings**: a transfer out of an account money put
   into is saving (a `savings` account, tracked or kept by hand, or a tracked
   `investment` account) into a tracked account that isn't for savings comes

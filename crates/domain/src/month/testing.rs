@@ -25,6 +25,7 @@ fn tx(on: &str, amount_minor: i64, flow: Flow, payer: &str) -> Tx {
         category: None,
         on_savings_account: false,
         taken_from_savings: false,
+        saved_into: None,
         payer: Payer {
             name: Some(payer.to_owned()),
             ..Payer::default()
@@ -104,6 +105,7 @@ fn plan() -> Vec<PlanItem> {
             due_day,
             active: true,
             categories: Vec::new(),
+            account: None,
         }],
     })
     .collect()

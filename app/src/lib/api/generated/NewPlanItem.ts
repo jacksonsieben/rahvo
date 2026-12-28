@@ -8,4 +8,8 @@ export type NewPlanItem = { type: PlanItemType, applies_from: string, name: stri
 /**
  * As in a [`PlanItemVersion`].
  */
-categories: Array<string>, };
+categories: Array<string>, 
+/**
+ * As in a [`PlanItemVersion`].
+ */
+account_id: string | null, };

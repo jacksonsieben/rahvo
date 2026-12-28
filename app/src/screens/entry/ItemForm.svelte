@@ -1,4 +1,4 @@
-<!-- A new fixed item or envelope, or changing one from a month on. -->
+<!-- A new fixed item, envelope or saving, or changing one from a month on. -->
 <script lang="ts">
   import type { Api, MonthPreview } from '../../lib/api/client';
   import { capital, dayRange } from '../../lib/dates';
@@ -21,11 +21,36 @@
 
   const edit = $derived(desk.mode === 'edit-item');
   const fixed = $derived(desk.item.kind === 'fixed');
+  const saving = $derived(desk.item.kind === 'saving');
+  const KIND = {
+    fixed: {
+      item: 'plan.fixed_item',
+      text: 'plan.kind_fixed_text',
+      name: 'plan.name_fixed_example',
+    },
+    variable: {
+      item: 'plan.envelope',
+      text: 'plan.kind_variable_text',
+      name: 'plan.name_variable_example',
+    },
+    saving: {
+      item: 'plan.saving_item',
+      text: 'plan.kind_saving_text',
+      name: 'plan.name_saving_example',
+    },
+  } as const;
+  const kind = $derived(KIND[desk.item.kind]);
+  /** Where it can go, and the one it went to, should that no longer qualify. */
+  const accounts = $derived.by(() => {
+    const open = desk.savingAccounts;
+    const chosen = desk.accountOf(desk.item.account);
+    return chosen && !open.includes(chosen) ? [...open, chosen] : open;
+  });
   const minor = $derived(parseMoney(desk.item.amount, desk.currency));
   const title = $derived(
     edit && desk.planItem ? (versionOf(desk.planItem, desk.start)?.name ?? '') : t('plan.new'),
   );
-  const over = $derived(t(edit ? (fixed ? 'plan.fixed_item' : 'plan.envelope') : 'plan.the_plan'));
+  const over = $derived(t(edit ? kind.item : 'plan.the_plan'));
   const range = $derived(
     desk.open ? dayRange(desk.open.period.start, desk.open.period.end) : desk.monthName,
   );
@@ -45,6 +70,7 @@
     if (now && now.payments.length > 0 && minor) {
       const paid = amount(now.actual_minor, desk.currency);
       if (fixed) return t('plan.fx_paid', { amount: paid });
+      if (saving) return t('plan.fx_saved', { amount: paid });
       if (now.actual_minor > minor) {
         const over = amount(now.actual_minor - minor, desk.currency);
         return t('plan.fx_spent', { spent: paid, over });
@@ -89,10 +115,15 @@
       options={[
         { value: 'fixed', label: t('plan.kind_fixed') },
         { value: 'variable', label: t('plan.kind_variable') },
+        { value: 'saving', label: t('plan.kind_saving') },
       ]}
-      onChange={(kind) => (desk.item.kind = kind)}
+      onChange={(chosen) => {
+        desk.item.kind = chosen;
+        if (chosen === 'saving' && !desk.item.account)
+          desk.item.account = desk.savingAccounts[0]?.id ?? '';
+      }}
     />
-    <p class="field__hint">{t(fixed ? 'plan.kind_fixed_text' : 'plan.kind_variable_text')}</p>
+    <p class="field__hint">{t(kind.text)}</p>
   {/if}
   <Field id="entry-name" label={t('plan.name')} error={desk.errors.name}>
     {#snippet control(props)}
@@ -100,7 +131,7 @@
         {...props}
         maxlength="80"
         autocomplete="off"
-        placeholder={t(fixed ? 'plan.name_fixed_example' : 'plan.name_variable_example')}
+        placeholder={t(kind.name)}
         bind:value={desk.item.name}
       />
     {/snippet}
@@ -111,11 +142,28 @@
     error={desk.errors.amount}
     bind:value={desk.item.amount}
   />
-  {#if fixed}
+  {#if saving}
+    <Field
+      id="entry-account"
+      label={t('plan.account')}
+      hint={t(accounts.length > 0 ? 'plan.account_hint' : 'plan.account_none')}
+      error={desk.errors.account}
+    >
+      {#snippet control(props)}
+        <select {...props} bind:value={desk.item.account}>
+          <option value="" disabled>{t('plan.account_choose')}</option>
+          {#each accounts as account (account.id)}
+            <option value={account.id}>{account.name}</option>
+          {/each}
+        </select>
+      {/snippet}
+    </Field>
+  {/if}
+  {#if fixed || saving}
     <Field
       id="entry-due"
       label={t('plan.due_day')}
-      hint={t('plan.due_hint')}
+      hint={t(saving ? 'plan.due_saving_hint' : 'plan.due_hint')}
       error={desk.errors.due}
     >
       {#snippet control(props)}
@@ -130,49 +178,51 @@
       {/snippet}
     </Field>
   {/if}
-  <div class="field">
-    <label class="field__label" for="entry-covers">{t('plan.covers')}</label>
-    {#if covered.length > 0}
-      <ul class="ca-covers">
-        {#each covered as id (id)}
-          {@const category = desk.categoryOf(id)}
-          <li class="ca-cover">
-            <Chip {category} />
-            <button
-              class="icon-btn"
-              type="button"
-              aria-label={t('plan.uncover', { name: category?.name ?? '' })}
-              onclick={() => (desk.item.categories = covered.filter((one) => one !== id))}
-            >
-              ✕
-            </button>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-    <select
-      id="entry-covers"
-      class={refused ? 'input input--error' : 'input'}
-      aria-invalid={refused ? 'true' : undefined}
-      aria-describedby="entry-covers-hint"
-      value={refused?.id ?? ''}
-      onchange={(e) => {
-        cover(e.currentTarget.value);
-        // What was added is a chip now; the select offers the next.
-        e.currentTarget.value = refused?.id ?? '';
-      }}
-    >
-      <option value="">{t('plan.cover_add')}</option>
-      <Options categories={desk.categories} kind="expense" without={has} />
-    </select>
-    <span
-      class={refused ? 'field__error' : 'field__hint'}
-      id="entry-covers-hint"
-      role={refused ? 'alert' : undefined}
-    >
-      {refused?.why ?? t('plan.covers_hint')}
-    </span>
-  </div>
+  {#if !saving}
+    <div class="field">
+      <label class="field__label" for="entry-covers">{t('plan.covers')}</label>
+      {#if covered.length > 0}
+        <ul class="ca-covers">
+          {#each covered as id (id)}
+            {@const category = desk.categoryOf(id)}
+            <li class="ca-cover">
+              <Chip {category} />
+              <button
+                class="icon-btn"
+                type="button"
+                aria-label={t('plan.uncover', { name: category?.name ?? '' })}
+                onclick={() => (desk.item.categories = covered.filter((one) => one !== id))}
+              >
+                ✕
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <select
+        id="entry-covers"
+        class={refused ? 'input input--error' : 'input'}
+        aria-invalid={refused ? 'true' : undefined}
+        aria-describedby="entry-covers-hint"
+        value={refused?.id ?? ''}
+        onchange={(e) => {
+          cover(e.currentTarget.value);
+          // What was added is a chip now; the select offers the next.
+          e.currentTarget.value = refused?.id ?? '';
+        }}
+      >
+        <option value="">{t('plan.cover_add')}</option>
+        <Options categories={desk.categories} kind="expense" without={has} />
+      </select>
+      <span
+        class={refused ? 'field__error' : 'field__hint'}
+        id="entry-covers-hint"
+        role={refused ? 'alert' : undefined}
+      >
+        {refused?.why ?? t('plan.covers_hint')}
+      </span>
+    </div>
+  {/if}
   <Months
     {desk}
     legend={t('plan.applies_from')}

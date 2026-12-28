@@ -19,6 +19,7 @@ fn item(name: &str, kind: PlanItemType, amount_minor: i64) -> PlanItem {
             due_day: None,
             active: true,
             categories: Vec::new(),
+            account: None,
         }],
     }
 }
