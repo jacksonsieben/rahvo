@@ -92,10 +92,16 @@ For every plan item in the period, Rahvo compares **planned** with **actual**
 - **Refunds** reduce the line their transaction belongs to.
 - **Transfers** count nowhere, except `saving` flows, which fill saving items
   (a saving transfer linked to no item still counts on the Saving line), and
-  what is **taken from savings**: a transfer out of a tracked `investment`
-  account into a tracked account that isn't for savings comes off the Saving
-  line, once, on the date it left. The line can go below zero; Free now
-  rises by the amount.
+  what is **taken from savings**: a transfer out of an account money put
+  into is saving (a `savings` account, tracked or kept by hand, or a tracked
+  `investment` account) into a tracked account that isn't for savings comes
+  off the Saving line, once, on the date it left (the date it arrived, when
+  the month can't see it leave). The line can go below zero; Free now
+  rises by the amount. So what a savings account held before Rahvo's history
+  starts, taken out and spent, is not a deficit carried month after month.
+  Whether an account is for savings is its type: an account kept by hand gets
+  it when it is added, and keeps `checking` unless the user says otherwise;
+  money to and from a `checking` account of one's own only moves.
 - **On an investment account**, income and expenses (dividends, interest, fees)
   count nowhere: they stay inside it ([08](08-investments.md#the-month)).
 - **Free now** can be negative. That is the point: it says the month is over
