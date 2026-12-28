@@ -3,7 +3,8 @@
  * of. Amounts come out as •••• while "Hide amounts" is on.
  */
 import type { Carry, ClosedPeriod, Month, MonthItem, MonthTransaction } from '../api/client';
-import { capital, dayRange, listOf, monthName, shortDay } from '../dates';
+import type { MainIncome } from '../api/generated/MainIncome';
+import { capital, dayRange, listOf, monthName, ordinal, shortDay } from '../dates';
 import { t, tn } from '../i18n/index.svelte';
 import { money, type MoneyOptions } from '../money';
 import { prefs } from '../prefs.svelte';
@@ -25,6 +26,46 @@ export function isClosed(month: InPeriod): boolean {
 /** "December", for a title or the start of a sentence. */
 export function title(month: Month): string {
   return capital(monthName(month.period.month));
+}
+
+/**
+ * What the main income is known by: its payer, or, when the bank names none,
+ * the description of its credits, in quotes.
+ */
+export function incomeName(income: Pick<MainIncome, 'payer' | 'account'>): string {
+  return income.account ? `“${income.payer}”` : income.payer;
+}
+
+/** "Main income: Northwind Ltd · €1,837.50 – €3,062.50 · around the 27th." */
+export function mainIncomeLine(income: MainIncome, currency: string): string {
+  const values = {
+    from: amount(income.from_minor, currency),
+    to: amount(income.to_minor, currency),
+    day: ordinal(income.day),
+  };
+  return income.account
+    ? t('month.main_income_is_described', {
+        ...values,
+        description: income.payer,
+        account: income.account,
+      })
+    : t('month.main_income_is', { ...values, payer: income.payer });
+}
+
+/** What Rahvo takes for the next arrival of the main income. */
+export function recognises(income: MainIncome, currency: string): string {
+  const values = {
+    from: amount(income.from_minor, currency),
+    to: amount(income.to_minor, currency),
+    day: ordinal(income.day),
+  };
+  return income.account
+    ? t('month.recognises_described', {
+        ...values,
+        description: income.payer,
+        account: income.account,
+      })
+    : t('month.recognises', { ...values, payer: income.payer });
 }
 
 /** "26–28 Dec", when the salary is expected. */

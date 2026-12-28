@@ -21,11 +21,30 @@ pub const HALF_MONTH: u64 = 15;
 /// Arrivals it takes to suggest a main income.
 pub const SUGGEST_ARRIVALS: usize = 3;
 
-/// Who a transaction came from.
+/// Who a transaction came from. When the bank names nobody (a salary booked as
+/// "PAGAMENTO DE VENCIMENTO", every month the same), what it says of the credit
+/// and the account it arrived on stand for the payer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Payer {
     pub name: Option<String>,
     pub iban: Option<String>,
+    /// What the bank wrote on the transaction.
+    pub description: Option<String>,
+    /// The account the transaction is on.
+    pub account: Option<Uuid>,
+}
+
+/// A description without what changes from one month to the next: in capitals,
+/// one space between words, and no word with a digit in it (a reference, a
+/// date, a number). `None` when nothing is left.
+pub fn description_key(description: &str) -> Option<String> {
+    let key = description
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty() && !word.chars().any(|c| c.is_numeric()))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_uppercase();
+    (!key.is_empty()).then_some(key)
 }
 
 impl Payer {
@@ -52,16 +71,57 @@ impl Payer {
         (!key.is_empty()).then_some(key)
     }
 
-    /// What identifies this payer: the name, whatever its case and punctuation,
-    /// or the IBAN when there is no name. `None` when nothing says who paid.
-    pub fn key(&self) -> Option<String> {
-        self.name_key().or_else(|| self.iban_key())
+    /// Whether a name or an IBAN says who paid.
+    pub fn is_named(&self) -> bool {
+        self.name_key().is_some() || self.iban_key().is_some()
     }
 
-    /// Whether both are the same payer, by name or by IBAN.
+    /// The description that stands for a payer nobody named, with the account
+    /// it is on: `None` when the payer is named, or when there is neither.
+    pub fn described(&self) -> Option<(String, Uuid)> {
+        if self.is_named() {
+            return None;
+        }
+        let description = description_key(self.description.as_deref()?)?;
+        Some((description, self.account?))
+    }
+
+    /// What identifies this payer: the name, whatever its case and punctuation,
+    /// or the IBAN when there is no name, or else the description on its
+    /// account ([`Payer::described`]). `None` when nothing says who paid.
+    pub fn key(&self) -> Option<String> {
+        self.name_key().or_else(|| self.iban_key()).or_else(|| {
+            let (description, account) = self.described()?;
+            Some(format!("{account} {description}"))
+        })
+    }
+
+    /// Whether both are the same payer, by name or by IBAN; or, when neither
+    /// is named, by the description on the same account.
     pub fn is(&self, other: &Self) -> bool {
-        let same = |a: Option<String>, b: Option<String>| a.is_some() && a == b;
-        same(self.iban_key(), other.iban_key()) || same(self.name_key(), other.name_key())
+        fn same<T: PartialEq>(a: Option<T>, b: Option<T>) -> bool {
+            a.is_some() && a == b
+        }
+        same(self.iban_key(), other.iban_key())
+            || same(self.name_key(), other.name_key())
+            || same(self.described(), other.described())
+    }
+
+    /// What a source keeps of it: the name and the IBAN, or the description
+    /// that stands for them, as [`description_key`] has it.
+    pub fn kept(&self) -> Self {
+        match self.described() {
+            Some((description, account)) => Self {
+                description: Some(description),
+                account: Some(account),
+                ..Self::default()
+            },
+            None => Self {
+                name: self.name.clone(),
+                iban: self.iban.clone(),
+                ..Self::default()
+            },
+        }
     }
 }
 
@@ -85,13 +145,14 @@ pub struct MainIncome {
 pub enum NotASalary {
     /// Money out, or a transfer between the user's own accounts.
     NotIncome,
-    /// Neither a name nor an IBAN says who paid.
+    /// Neither a name, an IBAN nor a description says who paid.
     NoPayer,
 }
 
 impl MainIncome {
-    /// The main income the user confirms by pointing at one arrival: its payer,
-    /// with the amount and the day taken from that payer's monthly credits.
+    /// The main income the user confirms by pointing at one arrival: its payer
+    /// (or, when the bank names none, its description on that account), with the
+    /// amount and the day taken from that payer's monthly credits.
     pub fn confirm(tx: &Tx, all: &[Tx]) -> Result<Self, NotASalary> {
         if !is_credit(tx) {
             return Err(NotASalary::NotIncome);
@@ -104,7 +165,7 @@ impl MainIncome {
         let dates: Vec<NaiveDate> = chain.iter().rev().map(|t| t.booked_on).collect();
         let rhythm = Rhythm::of(&dates).expect("the chain holds at least `tx`");
         Ok(Self {
-            payer: tx.payer.clone(),
+            payer: tx.payer.kept(),
             expected_minor: median(&amounts).unwrap_or(tx.amount_minor),
             tolerance_pct: TOLERANCE_PCT,
             expected_day: rhythm.day,
@@ -362,7 +423,7 @@ pub fn suggest(all: &[Tx], today: NaiveDate, declined: &[String]) -> Option<Sugg
             let monthly = chain.len() >= SUGGEST_ARRIVALS && similar <= chain.len() + 1;
             let current = latest.booked_on + Days::new(45) >= today;
             (monthly && current).then(|| Suggestion {
-                payer: latest.payer.clone(),
+                payer: latest.payer.kept(),
                 amount_minor: latest.amount_minor,
                 arrivals: chain
                     .iter()
@@ -409,7 +470,7 @@ fn within(amount: i64, expected: i64, tolerance_pct: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::month::testing::{credit, d};
+    use crate::month::testing::{CURRENT_ACCOUNT, credit, d, unnamed};
 
     const SALARY: i64 = 245_000;
 
@@ -498,6 +559,96 @@ mod tests {
         assert_eq!(MainIncome::confirm(&tx, &[]), Err(NotASalary::NoPayer));
     }
 
+    // A salary the bank names no payer for.
+
+    const WAGES: &str = "PAGAMENTO DE VENCIMENTO";
+
+    fn wages(on: &str, amount_minor: i64) -> Tx {
+        // The reference changes every month.
+        let reference = on.replace('-', "");
+        unnamed(
+            &format!("Pagamento de  vencimento {reference}"),
+            on,
+            amount_minor,
+        )
+    }
+
+    #[test]
+    fn a_description_is_kept_without_what_changes_every_month() {
+        assert_eq!(
+            description_key("Pagamento de vencimento 20261128/0042 #3").as_deref(),
+            Some(WAGES)
+        );
+        assert_eq!(
+            description_key("  PAGAMENTO   DE VENCIMENTO  ").as_deref(),
+            Some(WAGES)
+        );
+        assert_eq!(description_key("20261128 / 0042"), None);
+        assert_eq!(description_key(""), None);
+    }
+
+    #[test]
+    fn a_credit_without_a_payer_is_confirmed_by_its_description() {
+        let all = [
+            wages("2026-09-28", SALARY),
+            wages("2026-10-28", SALARY),
+            wages("2026-11-27", SALARY),
+        ];
+        let source = confirmed(&all);
+        assert_eq!(
+            source.payer.described(),
+            Some((WAGES.to_owned(), CURRENT_ACCOUNT))
+        );
+        assert_eq!(
+            (source.payer.name.as_ref(), source.payer.iban.as_ref()),
+            (None, None)
+        );
+        assert_eq!(source.expected_minor, SALARY);
+        assert_eq!(source.expected_day, 28);
+        assert_eq!(source.arrivals(&all).len(), 3);
+    }
+
+    #[test]
+    fn the_next_month_is_recognised_by_the_description_on_the_same_account() {
+        let mut all = vec![wages("2026-10-28", SALARY), wages("2026-11-27", SALARY)];
+        let source = confirmed(&all);
+        all.push(wages("2026-12-28", SALARY + 3_000));
+        // Far from the salary: a bonus, a correction.
+        all.push(wages("2026-12-15", SALARY / 5));
+        // The same words on another account, and a payer who is named.
+        let mut elsewhere = wages("2026-12-29", SALARY);
+        elsewhere.payer.account = Some(Uuid::from_u128(0xb0b));
+        all.push(elsewhere);
+        let mut named = wages("2026-12-30", SALARY);
+        named.payer.name = Some("Northwind Ltd".to_owned());
+        all.push(named);
+        assert_eq!(
+            dates(&source.starts(&all)),
+            [d("2026-10-28"), d("2026-11-27"), d("2026-12-28")]
+        );
+        assert_eq!(source.arrivals(&all).len(), 3);
+    }
+
+    #[test]
+    fn a_monthly_credit_without_a_payer_is_suggested() {
+        let all = [
+            wages("2026-10-28", SALARY),
+            wages("2026-11-27", SALARY),
+            wages("2026-12-28", SALARY),
+        ];
+        let today = d("2026-12-29");
+        let found = suggest(&all, today, &[]).unwrap();
+        assert_eq!(
+            found.payer.described(),
+            Some((WAGES.to_owned(), CURRENT_ACCOUNT))
+        );
+        assert_eq!(found.arrivals.len(), 3);
+        // Declined, it is not suggested again.
+        let declined = [found.payer.key().unwrap()];
+        assert_eq!(all[0].payer.key(), found.payer.key());
+        assert_eq!(suggest(&all, today, &declined), None);
+    }
+
     // "Detecting each arrival".
 
     #[test]
@@ -505,6 +656,7 @@ mod tests {
         let by = |name: &str, iban: &str| Payer {
             name: (!name.is_empty()).then(|| name.to_owned()),
             iban: (!iban.is_empty()).then(|| iban.to_owned()),
+            ..Payer::default()
         };
         let source = by("Northwind Ltd", "XX00 1111");
         assert!(source.is(&by("NORTHWIND  LTD.", "")));

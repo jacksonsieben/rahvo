@@ -109,7 +109,8 @@ export const en = {
   'error.date_in_future': 'Pick a day that has come already.',
   'error.period_open': 'This month is still open.',
   'error.not_income': 'Only money that came in can be your salary.',
-  'error.no_payer': 'This credit doesn’t say who paid, so the next one can’t be recognised.',
+  'error.no_payer':
+    'This credit doesn’t say who paid nor what it is, so the next one can’t be recognised.',
   'error.not_found': 'It isn’t there anymore.',
   'error.password_wrong': 'The current password is wrong.',
   'error.unauthorized': 'You were signed out. Reload Rahvo and sign in again.',
@@ -269,6 +270,8 @@ export const en = {
   'month.suggest_title': 'Is this your salary?',
   'month.suggest_text':
     '{payer} paid {amount} on {days}. If it is, your month starts on payday instead of on the 1st.',
+  'month.suggest_text_described':
+    'Credits “{description}” on {account} brought {amount} on {days}. If they are your salary, your month starts on payday instead of on the 1st.',
   'month.suggest_yes': 'Yes, it is my salary',
   'month.suggest_no': 'No',
   'month.why_income':
@@ -297,6 +300,12 @@ export const en = {
   'month.main_income': 'Main income',
   'month.maybe_salary': 'Salary?',
   'month.main_income_is': 'Main income: {payer} · {from} – {to} · around the {day}.',
+  'month.main_income_is_described':
+    'Main income: credits “{description}” on {account} · {from} – {to} · around the {day}.',
+  'month.recognises':
+    'Rahvo recognises payments from {payer} around the {day}, between {from} and {to}.',
+  'month.recognises_described':
+    'Rahvo recognises credits “{description}” on {account} around the {day}, between {from} and {to}.',
   'month.no_main_income':
     'No main income confirmed yet, so this month runs from the 1st to the last day.',
   'month.start_set': 'You set this month to start on {day}.',

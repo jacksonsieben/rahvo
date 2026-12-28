@@ -8,7 +8,7 @@
   import { dayOfMonth, monthName, nextMonth, ordinal, shortDay } from '../../lib/dates';
   import { t, tn } from '../../lib/i18n/index.svelte';
   import type { LineKey } from '../../lib/month/cascade';
-  import { amount, dayList, ending, expectedRange } from '../../lib/month/text';
+  import { amount, dayList, ending, expectedRange, incomeName } from '../../lib/month/text';
   import { navigate } from '../../lib/router.svelte';
   import Signal from './Signal.svelte';
 
@@ -108,7 +108,7 @@
       <Signal
         title={t('month.late_title')}
         text={t('month.late_text', {
-          payer: month.main_income?.payer ?? t('month.main_income'),
+          payer: month.main_income ? incomeName(month.main_income) : t('month.main_income'),
           range: expectedRange(month),
           month: monthName(month.period.month),
         })}
@@ -158,11 +158,18 @@
       <Signal
         warn={false}
         title={t('month.suggest_title')}
-        text={t('month.suggest_text', {
-          payer: suggestion.payer,
-          amount: amount(suggestion.amount_minor, currency),
-          days: dayList(suggestion.arrived_on.slice(0, 3)),
-        })}
+        text={suggestion.account
+          ? t('month.suggest_text_described', {
+              description: suggestion.payer,
+              account: suggestion.account,
+              amount: amount(suggestion.amount_minor, currency),
+              days: dayList(suggestion.arrived_on.slice(0, 3)),
+            })
+          : t('month.suggest_text', {
+              payer: suggestion.payer,
+              amount: amount(suggestion.amount_minor, currency),
+              days: dayList(suggestion.arrived_on.slice(0, 3)),
+            })}
       >
         {#snippet actions()}
           <button

@@ -128,6 +128,7 @@ export function december(change: Partial<Month> = {}): Month {
     signals: { heavier: null, missing: [], suggestion: null, cards: [] },
     main_income: {
       payer: 'Acme Ltd',
+      account: null,
       from_minor: 300000,
       to_minor: 300000,
       day: 27,

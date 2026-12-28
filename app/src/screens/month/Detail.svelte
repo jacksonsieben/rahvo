@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
   import type { Month, MonthItem, MonthTransaction } from '../../lib/api/client';
-  import { dayOfMonth, daysBetween, listOf, monthName, ordinal, shortDay } from '../../lib/dates';
+  import { dayOfMonth, daysBetween, listOf, monthName, shortDay } from '../../lib/dates';
   import { TINT } from '../../lib/dm';
   import { t, tn } from '../../lib/i18n/index.svelte';
   import { keyOf, planCells } from '../../lib/instalments';
@@ -22,6 +22,7 @@
     itemsOf,
     lineLabel,
     lineTitle,
+    mainIncomeLine,
     overItems,
     sidesOf,
     title,
@@ -167,12 +168,7 @@
     {/if}
     <p class="mo-detail__foot">
       {#if month.main_income}
-        {t('month.main_income_is', {
-          payer: month.main_income.payer,
-          from: amount(month.main_income.from_minor, currency),
-          to: amount(month.main_income.to_minor, currency),
-          day: ordinal(month.main_income.day),
-        })}
+        {mainIncomeLine(month.main_income, currency)}
       {:else}
         {t('month.no_main_income')}
       {/if}

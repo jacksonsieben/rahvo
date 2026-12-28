@@ -4,7 +4,16 @@ export type IncomeSuggestion = {
 /**
  * The newest arrival: what `PUT /api/main-income` takes to confirm it.
  */
-transaction_id: string, payer: string, amount_minor: number, 
+transaction_id: string, 
+/**
+ * The payer's name, or the description of its credits when `account` is set.
+ */
+payer: string, 
+/**
+ * Set when the bank names no payer: the credits are known by `payer`, their
+ * description, on this account (its name).
+ */
+account: string | null, amount_minor: number, 
 /**
  * Newest first.
  */

@@ -203,6 +203,7 @@ async fn confirming_the_salary_moves_the_month_to_payday(pool: PgPool) {
     assert_eq!(after["cascade"]["unplanned_minor"], 1_890);
     assert_eq!(after["signals"]["suggestion"], Value::Null);
     assert_eq!(after["main_income"]["payer"], "Northwind Ltd");
+    assert_eq!(after["main_income"]["account"], Value::Null);
     assert_eq!(after["income"][0]["main_income"], true);
 
     alex.delete("/api/main-income").await;
@@ -224,6 +225,68 @@ async fn a_declined_payer_is_not_suggested_again(pool: PgPool) {
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(alex.month().await["signals"]["suggestion"], Value::Null);
+}
+
+/// A credit whose bank names no payer: only the description says what it is.
+async fn unnamed(user: &User<'_>, account: &str, on: &str, amount_minor: i64) -> String {
+    let reference = on.replace('-', "");
+    user.add(
+        "/api/transactions",
+        json!({
+            "account_id": account,
+            "booked_on": on,
+            "amount_minor": amount_minor,
+            "description": format!("PAGAMENTO DE VENCIMENTO {reference}"),
+            "counterparty_name": null,
+            "plan_item_id": null,
+        }),
+    )
+    .await
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_salary_without_a_payer_is_known_by_its_description(pool: PgPool) {
+    let app = server(pool);
+    let (alex, _) = two_users(&app).await;
+    let account = alex.account("EUR").await;
+    for on in ["2026-08-28", "2026-09-28"] {
+        unnamed(&alex, &account, on, 245_000).await;
+    }
+    let salary = unnamed(&alex, &account, "2026-10-28", 245_000).await;
+
+    // Asked in November: a suggestion is only for a salary still arriving.
+    let november = alex.get("/api/month?today=2026-11-10").await;
+    let suggestion = november["month"]["signals"]["suggestion"].clone();
+    assert_eq!(suggestion["payer"], "PAGAMENTO DE VENCIMENTO", "{november}");
+    assert_eq!(suggestion["account"], "Main");
+    assert_eq!(suggestion["transaction_id"], salary.as_str());
+
+    alex.put(
+        &format!("/api/main-income?{TODAY}"),
+        json!({ "transaction_id": salary }),
+    )
+    .await;
+    // The next month's, with another reference, is recognised; one with the
+    // same words and a very different amount is not.
+    let next = unnamed(&alex, &account, "2026-11-27", 250_000).await;
+    let other = unnamed(&alex, &account, "2026-11-30", 30_000).await;
+    let month = alex.month().await;
+    assert_eq!(month["period"]["ending"], "salary");
+    assert_eq!(month["period"]["start"], "2026-11-27");
+    let main = &month["main_income"];
+    assert_eq!(main["payer"], "PAGAMENTO DE VENCIMENTO");
+    assert_eq!(main["account"], "Main");
+    assert_eq!(main["day"], 28);
+    let is_main = |id: &str| {
+        month["income"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tx| tx["id"] == id)
+            .map(|tx| tx["main_income"].clone())
+    };
+    assert_eq!(is_main(&next), Some(json!(true)));
+    assert_eq!(is_main(&other), Some(json!(false)));
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -1088,10 +1151,10 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     assert_eq!(calendar["signals"]["suggestion"]["payer"], "Northwind Ltd");
     assert_eq!(calendar["gaps"][0]["account"], "Savings account");
 
-    // Nobody asked: the server does it on its own, for each of the 17 users.
+    // Nobody asked: the server does it on its own, for each of the 18 users.
     assert_eq!(
         rahvo_api::transfers::recompute_stale(&pool).await.unwrap(),
-        17
+        18
     );
 
     // Uma signed up and hasn't confirmed her email: Rahvo waits for the code.
@@ -1451,4 +1514,10 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
         view("nocard").await["cascade"]["unplanned_minor"].as_i64(),
         Some(21_000)
     );
+
+    // A salary her bank names no payer for is suggested by its description.
+    let vera = view("vencimento").await;
+    let suggestion = &vera["signals"]["suggestion"];
+    assert_eq!(suggestion["payer"], "PAGAMENTO DE VENCIMENTO", "{vera}");
+    assert_eq!(suggestion["account"], "Current account");
 }

@@ -21,6 +21,14 @@ room. Only two periods inside one calendar month share its name.
 - The user confirms it once ("this is my salary"). That creates the main income
   source: payer (counterparty name or IBAN), expected amount range, expected
   day window.
+- **No payer named.** Some banks book the salary with no name nor IBAN, only a
+  description that is the same every month ("PAGAMENTO DE VENCIMENTO"). Then the
+  payer is that description on that account: in capitals, one space between
+  words, without the words that hold a digit (references, dates). It is
+  suggested, confirmed and detected like a named payer, with the same amount
+  range and day; the app says what it recognises ("credits «PAGAMENTO DE
+  VENCIMENTO» on Current account, around the 28th, between X and Y"). A credit
+  with neither a payer nor such a description can't be confirmed.
 - Until one is confirmed, periods are calendar months.
 
 ### Detecting each arrival
