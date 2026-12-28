@@ -45,13 +45,15 @@ export interface TransactionDraft {
 export type When = 'now' | 'next';
 
 export interface ItemDraft {
-  kind: 'fixed' | 'variable';
+  kind: 'fixed' | 'variable' | 'saving';
   name: string;
   amount: string;
   due: string;
   when: When;
   /** The categories it covers. */
   categories: string[];
+  /** Of a saving: the id of the account the money goes into, or ''. */
+  account: string;
 }
 
 export interface AccountDraft {
@@ -308,18 +310,24 @@ export function itemDraft(item: PlanItem, start: string, currency: string): Item
   const state = itemState(item, start);
   const version = versionOf(item, start);
   return {
-    kind: item.type === 'fixed' ? 'fixed' : 'variable',
+    kind: item.type === 'fixed' || item.type === 'saving' ? item.type : 'variable',
     name: version?.name ?? '',
     amount: version ? typedMoney(version.amount_minor, currency) : '',
     due: version?.due_day ? String(version.due_day) : '',
     when: state?.now ? 'now' : 'next',
     categories: [...(version?.categories ?? [])],
+    account: version?.account_id ?? '',
   };
+}
+
+/** A fixed item or a saving comes around a day; an envelope doesn't. */
+export function hasDay(draft: ItemDraft): boolean {
+  return draft.kind !== 'variable';
 }
 
 export function dueDay(draft: ItemDraft): number | null {
   const day = Number(draft.due.trim());
-  return draft.kind === 'fixed' && Number.isInteger(day) && day >= 1 && day <= 31 ? day : null;
+  return hasDay(draft) && Number.isInteger(day) && day >= 1 && day <= 31 ? day : null;
 }
 
 export function itemBody(draft: ItemDraft, from: string, currency: string): NewPlanItem {
@@ -329,7 +337,9 @@ export function itemBody(draft: ItemDraft, from: string, currency: string): NewP
     name: draft.name.trim(),
     amount_minor: parseMoney(draft.amount, currency) ?? 0,
     due_day: dueDay(draft),
-    categories: [...draft.categories],
+    // A saving is found by the account it goes into, not by category.
+    categories: draft.kind === 'saving' ? [] : [...draft.categories],
+    account_id: draft.kind === 'saving' && draft.account ? draft.account : null,
   };
 }
 
@@ -346,8 +356,8 @@ export function checkItem(draft: ItemDraft, currency: string, taken: readonly st
   if (!name) errors.name = t('plan.name_missing');
   else if (taken.some((other) => other.toLowerCase() === name.toLowerCase()))
     errors.name = t('plan.name_taken');
-  if (draft.kind === 'fixed' && draft.due.trim() && dueDay(draft) === null)
-    errors.due = t('plan.due_wrong');
+  if (hasDay(draft) && draft.due.trim() && dueDay(draft) === null) errors.due = t('plan.due_wrong');
+  if (draft.kind === 'saving' && !draft.account) errors.account = t('plan.account_missing');
   return errors;
 }
 

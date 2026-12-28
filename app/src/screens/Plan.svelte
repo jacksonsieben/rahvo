@@ -1,5 +1,5 @@
 <!--
-  The plan: the fixed items and envelopes, with where each stands this month,
+  The plan: the fixed items, savings and envelopes, with where each stands this month,
   and what they leave to spend.
 -->
 <script lang="ts">
@@ -33,8 +33,8 @@
   const month = $derived(desk.open);
 
   const sections = $derived(
-    (['fixed', 'variable'] as const).map((kind) => {
-      const items = desk.planItems.filter((item) => item.type === kind);
+    (['fixed', 'saving', 'variable'] as const).map((kind) => {
+      const items = desk.planned.filter((item) => item.type === kind);
       const total = items.reduce(
         (sum, item) => sum + (itemState(item, desk.start)?.now?.amount_minor ?? 0),
         0,
@@ -45,6 +45,7 @@
 
   const TEXTS = {
     fixed: { title: 'month.line_fixed', add: 'plan.add_fixed', why: 'plan.add_fixed_text' },
+    saving: { title: 'month.line_saving', add: 'plan.add_saving', why: 'plan.add_saving_text' },
     variable: {
       title: 'month.line_variable',
       add: 'plan.add_variable',
@@ -53,7 +54,7 @@
   } as const;
 
   function shape(item: PlanItem, kind: ItemDraft['kind']): string {
-    const base = kind === 'fixed' ? 'square' : 'triangle';
+    const base = kind === 'fixed' ? 'square' : kind === 'saving' ? 'vbar' : 'triangle';
     const now = desk.itemInMonth(item.id);
     if (!itemState(item, desk.start)?.now) return mark('ring', TINT[base]);
     if (kind === 'variable') {
@@ -99,7 +100,7 @@
     </p>
 
     <div class="stack-lg">
-      {#if desk.planItems.length === 0}
+      {#if desk.planned.length === 0}
         <section class="card lattice">
           <EmptyState
             art="plan"
@@ -140,6 +141,9 @@
                           currency: desk.currency,
                           month: desk.monthName,
                           next: desk.nextName,
+                          into: version?.account_id
+                            ? desk.accountOf(version.account_id)?.name
+                            : undefined,
                         })}
                       </span>
                       {#if version && version.categories.length > 0}

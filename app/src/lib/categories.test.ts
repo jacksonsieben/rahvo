@@ -84,7 +84,15 @@ describe('covered by another plan item', () => {
     id,
     type: 'variable',
     versions: [
-      { applies_from, name: id, amount_minor: 100, due_day: null, active: true, categories },
+      {
+        applies_from,
+        name: id,
+        amount_minor: 100,
+        due_day: null,
+        active: true,
+        categories,
+        account_id: null,
+      },
     ],
   });
   const by = (id: string, items: PlanItem[], except: string | null = null) =>

@@ -253,6 +253,21 @@ export class Desk {
   get planItems(): PlanItem[] {
     return this.items.filter((item) => editable(item) && itemState(item, this.start));
   }
+  /** What the Plan screen shows: those and the savings. */
+  get planned(): PlanItem[] {
+    return this.items.filter(
+      (item) => (item.type === 'saving' || editable(item)) && itemState(item, this.start),
+    );
+  }
+  /**
+   * Where a saving can go: a savings account, or an investment account the
+   * month follows (what moves into it counts as Saving).
+   */
+  get savingAccounts(): Account[] {
+    return this.accounts.filter(
+      ({ kind, tracked }) => kind === 'savings' || (kind === 'investment' && tracked),
+    );
+  }
   accountOf(id: string): Account | undefined {
     return this.accounts.find((account) => account.id === id);
   }
@@ -490,7 +505,8 @@ export class Desk {
     } else if (mode === 'edit-tx' && this.transaction) {
       this.tx = transactionDraft(this.transaction);
     } else if (mode === 'new-item') {
-      this.item = { ...emptyItem(), kind };
+      const account = kind === 'saving' ? (this.savingAccounts[0]?.id ?? '') : '';
+      this.item = { ...emptyItem(), kind, account };
     } else if (mode === 'edit-item' && this.planItem) {
       this.item = itemDraft(this.planItem, this.start, this.currency);
     } else if (mode === 'delete-item' && this.planItem) {
@@ -729,6 +745,7 @@ export class Desk {
       due_day: last?.due_day ?? null,
       active: false,
       categories: [],
+      account_id: last?.account_id ?? null,
     });
   }
 
@@ -1316,7 +1333,7 @@ export class Desk {
 
   async saveItem(): Promise<void> {
     const old = this.mode === 'edit-item' ? this.planItem : undefined;
-    const taken = this.planItems
+    const taken = this.planned
       .filter(({ id }) => id !== old?.id)
       .map((item) => versionOf(item, this.start)?.name ?? '');
     if (!this.#valid(checkItem(this.item, this.currency, taken))) return;
@@ -1495,7 +1512,15 @@ function emptyTransaction(date: string, account: string): TransactionDraft {
 }
 
 function emptyItem(): ItemDraft {
-  return { kind: 'fixed', name: '', amount: '', due: '', when: 'now', categories: [] };
+  return {
+    kind: 'fixed',
+    name: '',
+    amount: '',
+    due: '',
+    when: 'now',
+    categories: [],
+    account: '',
+  };
 }
 
 /** Refused because what is on screen changed meanwhile. */
@@ -1510,6 +1535,6 @@ function emptyAccount(currency = 'EUR'): AccountDraft {
 }
 
 function versionFrom(body: ReturnType<typeof itemBody>): PlanItemVersion {
-  const { applies_from, name, amount_minor, due_day, categories } = body;
-  return { applies_from, name, amount_minor, due_day, active: true, categories };
+  const { applies_from, name, amount_minor, due_day, categories, account_id } = body;
+  return { applies_from, name, amount_minor, due_day, active: true, categories, account_id };
 }

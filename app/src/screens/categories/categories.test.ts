@@ -115,6 +115,7 @@ const planned = (id: string, type: PlanItemType, categories: string[]): PlanItem
       due_day: null,
       active: true,
       categories,
+      account_id: null,
     },
   ],
 });

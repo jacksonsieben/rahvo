@@ -54,6 +54,9 @@ const BANK: Account = {
   connection_id: 'connection',
 };
 
+/** A savings account the bank fills in: where a saving can go. */
+const JAR: Account = { ...BANK, id: 'jar', name: 'Jar', kind: 'savings', balance_minor: 90000 };
+
 const WHY = {
   confidence_pct: 100,
   reasons: [
@@ -96,7 +99,15 @@ function planned(id: string, type: PlanItem['type'], amount_minor: number): Plan
     id,
     type,
     versions: [
-      { applies_from: '2026-08-27', name: id, amount_minor, due_day, active: true, categories: [] },
+      {
+        applies_from: '2026-08-27',
+        name: id,
+        amount_minor,
+        due_day,
+        active: true,
+        categories: [],
+        account_id: null,
+      },
     ],
   };
 }
@@ -540,11 +551,75 @@ describe('transactions by hand', () => {
 });
 
 describe('the plan', () => {
-  it('shows fixed items and envelopes, not the savings', async () => {
+  it('shows fixed items, savings and envelopes', async () => {
     await show('/plan');
     expect(await button(/^Phone/)).toHaveTextContent('€200.00');
     expect(await button(/^Groceries/)).toHaveTextContent('Spent €410.00 · €190.00 left');
-    expect(screen.queryByRole('button', { name: /Emergency fund/ })).not.toBeInTheDocument();
+    expect(await button(/^Emergency fund/)).toHaveTextContent('Saved 28 Nov');
+    const titles = screen.getAllByRole('heading', { level: 2 }).map((one) => one.textContent);
+    expect(titles).toEqual(expect.arrayContaining(['Fixed', 'Saving', 'Variable']));
+  });
+
+  it('puts aside an amount each month into a savings account', async () => {
+    const saving = planned('Emergency fund', 'saving', 30000);
+    const into = {
+      ...saving,
+      versions: saving.versions.map((one) => ({ ...one, account_id: 'jar' })),
+    };
+    const { writes } = await show('/plan', {
+      accounts: [CASH, BANK, JAR],
+      items: [planned('Phone', 'fixed', 20000), into],
+    });
+    expect(await button(/^Emergency fund/)).toHaveTextContent('Into Jar · Saved 28 Nov');
+    await press(/^Put aside each month/);
+    // Only an account that holds savings, the first already chosen.
+    const select = dialog().getByLabelText('Goes into');
+    expect(select).toHaveValue('jar');
+    const offered = within(select)
+      .getAllByRole('option')
+      .map((one) => one.textContent);
+    expect(offered).toEqual(['Choose an account…', 'Jar']);
+    // Found by its account, not by category.
+    expect(dialog().queryByLabelText('Categories it covers')).toBeNull();
+    await type('Name', 'Holidays');
+    await type(/^Amount a month/, '100');
+    await type(/^Usual day/, '5');
+    await submit('Add to the plan');
+    await closed();
+    expect(writes[0]).toEqual({
+      method: 'POST',
+      path: '/api/plan-items',
+      body: {
+        type: 'saving',
+        applies_from: '2026-11-27',
+        name: 'Holidays',
+        amount_minor: 10000,
+        due_day: 5,
+        categories: [],
+        account_id: 'jar',
+      },
+    });
+    expect(await button(/^Holidays/)).toHaveTextContent('Into Jar · Due day 5 · to come');
+  });
+
+  it('a saving needs an account to go into', async () => {
+    const { writes } = await show('/plan');
+    await press(/^Add a fixed item/);
+    await fireEvent.click(dialog().getByRole('radio', { name: 'Put aside each month' }));
+    expect(dialog().getByText(/You have no savings account yet/)).toBeInTheDocument();
+    await type('Name', 'Holidays');
+    await type(/^Amount a month/, '100');
+    await submit('Add to the plan');
+    expect(dialog().getByText('Choose the account the money goes into.')).toBeInTheDocument();
+    expect(writes).toEqual([]);
+  });
+
+  it('speaks Portuguese about savings', async () => {
+    setLocale('pt-BR');
+    await show('/plan', { accounts: [CASH, BANK, JAR] }, 'Plano');
+    expect(await button(/^Emergency fund/)).toHaveTextContent(/^Emergency fund.*Guardado/);
+    await press(/^Guardar um valor por mês/);
+    expect(dialog().getByLabelText('Vai para')).toHaveValue('jar');
   });
 
   it('adds an envelope from this month, and undo takes it out', async () => {
@@ -564,6 +639,7 @@ describe('the plan', () => {
         amount_minor: 4000,
         due_day: null,
         categories: [],
+        account_id: null,
       },
     });
     expect(await button(/^Pets/)).toBeInTheDocument();
