@@ -189,7 +189,9 @@ phone shows ("At this pace: −40.00 at close").
   the projected spending, and the month's *free now* already sets it aside.
 - **Plan still to come** uses the plan version of the period and the rules of
   [04](04-month.md) (an item paid counts its actual, a skipped item nothing),
-  so the projection never counts a plan item twice.
+  so the projection never counts a plan item twice. An item that doesn't come
+  every month counts the occurrences still to come in the period, at their
+  amount, whatever was put aside for them: a part put aside is not spent.
 - **Usual unplanned** uses the same day index as [Trends](#trends), so a period
   whose unplanned spending usually piles up at its end is projected that way.
 - With **fewer than 3 closed periods**, the usual unplanned falls back to the
@@ -223,7 +225,7 @@ far: Came in, Spent, Kept, Left, and Spent by category.
 | Line | Projected as |
 |---|---|
 | Came in | Main income: the median of its last 3 arrivals (the amount range of [04](04-month.md)). Plus `expected_income` plan items |
-| Spent | Planned `fixed` and `variable` items, plus the usual unplanned per period |
+| Spent | Planned `fixed` and `variable` items, each occurrence of an item that doesn't come every month in the period it falls in, plus the usual unplanned per period |
 | Kept | Planned `saving` items |
 
 using the plan as it stands, including any version already set to begin in a
@@ -245,8 +247,11 @@ next, inside the same money.
 
 What the year projection does not see: expenses that are neither in the plan
 nor in the usual. A yearly bill (insurance, a tax) paid in one period is in no
-median of 6, so it is not projected unless it is a plan item. Plan items are
-per period today; see decision 13.
+median of 6, so it is not projected unless it is a plan item; as one that
+repeats every year ([01](01-domain.md#items-that-dont-come-every-month)), it is
+projected in the period it falls in. Under the year, **Coming up** lists the
+occurrences of the next few periods, each with its date and what is already
+put aside. See decision 13.
 
 ## Net worth: spec 09
 
@@ -469,7 +474,9 @@ All decided on the PR. The numbers are those of the discussion.
 12. **The partial first period.** Shown, marked partial, left out of every
     usual.
 13. **Yearly and irregular expenses.** Not projected unless they are a plan
-    item; the year projection says so.
+    item; the year projection says so. A plan item that doesn't come every
+    month is projected in the period each occurrence falls in, not as a share
+    of every period (proposed in #132, decision 5 of its design PR).
 14. **Where it went on the Month screen.** 3 plus *the rest*, as a shortcut into
     Analytics.
 15. **The phone's bottom bar.** Month, Transactions, Analytics, Accounts; Review

@@ -155,8 +155,9 @@ rule removes its annotations and re-runs it; nothing it did survives it.
 
 ### Plan item
 
-What you expect each month. Plan items are **entered by hand** first; later,
-Rahvo suggests them from recurring transactions ([ROADMAP](../ROADMAP.md)).
+What you expect each month, or at another pace: every year, every few weeks,
+or just once. Plan items are **entered by hand** first; later, Rahvo suggests
+them from recurring transactions ([ROADMAP](../ROADMAP.md)).
 
 | Field | Notes |
 |---|---|
@@ -164,7 +165,10 @@ Rahvo suggests them from recurring transactions ([ROADMAP](../ROADMAP.md)).
 | `type` | `fixed` (an expense you commit to) · `saving` (money you commit to put aside) · `variable` (an expected envelope, e.g. Food 200) · `expected_income` |
 | `amount_minor` | Expected amount |
 | `matches` | Category, rule or counterparty that links actual transactions to it |
-| `due_day` | Optional, for fixed and saving items: roughly when in the month |
+| `due_day` | Optional, for fixed and saving items that come every month: roughly when in the month |
+| `repeat` | How often it comes: `monthly` (the default) · `every_months` *n* (12 is every year) · `every_weeks` *n* · `about_weeks` *n*–*m* (about every *n* to *m* weeks) · `once`. See [below](#items-that-dont-come-every-month) |
+| `on` | For every `repeat` but `monthly`: the date of its next occurrence (for `about_weeks`, of the last payment; for `once`, its only date) |
+| `spread` | For fixed and variable items that don't come every month: whether a part is put aside every month (`true`) or it all counts in the month it falls in |
 | `account` | Saving items only, optional: the account the money goes into, one whose incoming transfers are `saving` (a `savings` account, or a tracked `investment` one). A `saving` transfer into it in the period, linked to nothing by hand, is the item's |
 
 Plan items are **versioned by period**: a change applies from a given period
@@ -174,6 +178,39 @@ version that would begin later. Deleting an item is a version that ends it, so i
 stays in the months it had. Only an item that no transaction was ever linked to
 can be removed altogether, which is how adding one is undone. `type` never
 changes.
+
+#### Items that don't come every month
+
+Proposed in issue #132; its open decisions are listed on the design PR
+([`docs/design/recurring/`](../design/recurring/)). This section describes the
+recommended option of each.
+
+An item with a `repeat` other than `monthly` has **occurrences**: dates it is
+expected on, each with the item's amount. They are worked out from `repeat`,
+`on` and the transactions linked to the item, never stored.
+
+- **`every_months`** follows the calendar: `on`, then the same day every *n*
+  months (the last day of the month when that day doesn't exist).
+- **`every_weeks`** and **`about_weeks`** follow the payments: the next
+  occurrence is *n* weeks after the last transaction linked to the item, or
+  after `on` before there is one. For `about_weeks` it is a window, *n* to *m*
+  weeks after it.
+- **`once`** has one occurrence, on `on`. Once it is paid, skipped or ended,
+  the item has nothing more to expect and leaves the plan screen; it stays in
+  the months it had, like a deleted item.
+- A transaction linked to the item fills the **occurrence nearest to it**, up to
+  half the interval away (for `once`, the only one), so a payment a little early
+  or late is still that occurrence's and the next stays on its date.
+- An occurrence not paid by its date (by the end of its window for
+  `about_weeks`) stays **expected** until it is paid, skipped ("not this time")
+  or its date is moved by hand. Moving the date of a calendar item moves the
+  occurrences after it.
+- An occurrence falls in the **period its date is in**; a window, in the period
+  it starts in. A `once` item added after its date falls in the current period.
+
+What an occurrence does to the month is in
+[04](04-month.md#items-that-dont-come-every-month). `repeat`, `on` and `spread`
+are versioned with the rest of the item.
 
 ### Income source
 
