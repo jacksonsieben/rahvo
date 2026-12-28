@@ -5,7 +5,7 @@
 //! |---|---|
 //! | `GET /api/month?period=` | the open month, or the one holding that day |
 //! | `POST /api/month/preview` | the open month without a change and with it; nothing is saved |
-//! | `PUT /api/main-income` | "yes, it is my salary": months follow that payer |
+//! | `PUT /api/main-income` | "yes, it is my salary": months follow that payer, or that description on that account when the bank names none |
 //! | `DELETE /api/main-income` | back to calendar months |
 //! | `POST /api/main-income/declined` | "no": that payer is not suggested again |
 //! | `PUT /api/period-starts/{day}` | a month starts on that day |
@@ -151,7 +151,8 @@ fn not_a_salary(reason: NotASalary) -> ApiError {
         NotASalary::NotIncome => ("not_income", "Only money that came in can be a salary"),
         NotASalary::NoPayer => (
             "no_payer",
-            "This transaction doesn't say who paid, so the next one can't be recognised",
+            "This transaction doesn't say who paid nor what it is, so the next one can't be \
+             recognised",
         ),
     };
     ApiError::new(StatusCode::BAD_REQUEST, code, message)
@@ -174,13 +175,15 @@ async fn confirm_income(
         .await?;
     sqlx::query(
         "INSERT INTO income_sources
-             (user_id, is_main, payer_name, payer_iban, currency, expected_minor, tolerance_pct,
-              expected_day, window_days, confirmed_on)
-         VALUES ($1, true, $2, $3, $4, $5, $6, $7, $8, $9)",
+             (user_id, is_main, payer_name, payer_iban, payer_description, payer_account_id,
+              currency, expected_minor, tolerance_pct, expected_day, window_days, confirmed_on)
+         VALUES ($1, true, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(user.id)
     .bind(&source.payer.name)
     .bind(&source.payer.iban)
+    .bind(&source.payer.description)
+    .bind(source.payer.account)
     .bind(&loaded.currency)
     .bind(source.expected_minor)
     .bind(small(source.tolerance_pct)?)

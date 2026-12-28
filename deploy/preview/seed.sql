@@ -52,6 +52,8 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 --   interest@ purchases in fixed payments with interest: see fake_interest
 --   poupeup@  savings her bank tells nothing about, on an account kept by hand:
 --             see fake_savings
+--   vencimento@ a salary her bank names no payer for: only "PAGAMENTO DE
+--             VENCIMENTO" and a reference, to confirm; see fake_unnamed_salary
 --
 -- And for each state of a bank connection (docs/spec/02-import.md, "Consent and
 -- renewal"):
@@ -133,6 +135,18 @@ ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
 INSERT INTO identities (user_id, provider, subject, secret_hash)
 SELECT '00000000-0000-4000-8000-000000000016', 'password',
        '00000000-0000-4000-8000-000000000016', secret_hash
+FROM identities
+WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
+ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
+
+-- Vera's bank names nobody on her salary.
+INSERT INTO users (id, name, email, email_confirmed_at)
+VALUES ('00000000-0000-4000-8000-000000000017', 'Vera Vencimento', 'vencimento@example.com',
+        '2026-01-01T00:00:00Z')
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
+INSERT INTO identities (user_id, provider, subject, secret_hash)
+SELECT '00000000-0000-4000-8000-000000000017', 'password',
+       '00000000-0000-4000-8000-000000000017', secret_hash
 FROM identities
 WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
 ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
@@ -283,6 +297,38 @@ BEGIN
             END IF;
         END IF;
     END LOOP;
+END;
+$$;
+
+-- A salary the bank names no payer for (issue #125): on the 28th of the last
+-- four months, as "PAGAMENTO DE VENCIMENTO" with a reference that changes every
+-- month, and no name nor IBAN. A credit with the same words and a far smaller
+-- amount is not the salary. Some spending, on a "Current account" kept by hand.
+-- No salary is confirmed: the month suggests it.
+CREATE OR REPLACE FUNCTION pg_temp.fake_unnamed_salary(who uuid)
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    account uuid;
+    payday date;
+BEGIN
+    INSERT INTO accounts (user_id, name, kind, currency, by_hand)
+    VALUES (who, 'Current account', 'checking', 'EUR', true)
+    RETURNING id INTO account;
+    FOR ago IN 0..4 LOOP
+        payday := (date_trunc('month', current_date) - ago * interval '1 month')::date + 27;
+        CONTINUE WHEN payday > current_date;
+        INSERT INTO transactions
+            (user_id, account_id, currency, source, booked_on, amount_minor, description)
+        VALUES
+            (who, account, 'EUR', 'manual', payday, 182000 + ago * 500,
+             'PAGAMENTO DE VENCIMENTO ' || to_char(payday, 'YYYYMM') || '/00'
+                 || (ago + 41)::text),
+            (who, account, 'EUR', 'manual', payday - 5, -4200, 'Corner Market');
+    END LOOP;
+    INSERT INTO transactions
+        (user_id, account_id, currency, source, booked_on, amount_minor, description)
+    VALUES (who, account, 'EUR', 'manual', current_date - 40, 15000,
+            'PAGAMENTO DE VENCIMENTO 0007');
 END;
 $$;
 
@@ -1108,6 +1154,7 @@ BEGIN
     PERFORM pg_temp.fake_instalments(
         '00000000-0000-4000-8000-000000000012', '00000000-0000-4000-8000-000000000013');
     PERFORM pg_temp.fake_interest('00000000-0000-4000-8000-000000000016');
+    PERFORM pg_temp.fake_unnamed_salary('00000000-0000-4000-8000-000000000017');
     PERFORM pg_temp.fake_investments(ivy);
     PERFORM pg_temp.fake_main_income(ivy, current_date - 21);
 

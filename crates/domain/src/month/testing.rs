@@ -27,8 +27,23 @@ fn tx(on: &str, amount_minor: i64, flow: Flow, payer: &str) -> Tx {
         taken_from_savings: false,
         payer: Payer {
             name: Some(payer.to_owned()),
-            iban: None,
+            ..Payer::default()
         },
+    }
+}
+
+/// The account [`unnamed`] credits are on.
+pub const CURRENT_ACCOUNT: Uuid = Uuid::from_u128(0xacc0);
+
+/// A credit whose bank names no payer: only its description says what it is.
+pub fn unnamed(description: &str, on: &str, amount_minor: i64) -> Tx {
+    Tx {
+        payer: Payer {
+            description: Some(description.to_owned()),
+            account: Some(CURRENT_ACCOUNT),
+            ..Payer::default()
+        },
+        ..credit("", on, amount_minor)
     }
 }
 

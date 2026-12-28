@@ -315,6 +315,7 @@ fn suggestion(loaded: &Loaded) -> Option<api::IncomeSuggestion> {
     Some(api::IncomeSuggestion {
         transaction_id: found.arrivals.first()?.0,
         payer: payer_name(&found.payer),
+        account: described_on(loaded, &found.payer),
         amount_minor: found.amount_minor,
         arrived_on: found.arrivals.iter().map(|(_, on)| *on).collect(),
     })
@@ -325,6 +326,7 @@ fn main_income(loaded: &Loaded) -> Option<api::MainIncome> {
     let source = loaded.ledger.main_income.as_ref()?;
     Some(api::MainIncome {
         payer: payer_name(&source.payer),
+        account: described_on(loaded, &source.payer),
         from_minor: habit.from_minor,
         to_minor: habit.to_minor,
         day: habit.day,
@@ -333,11 +335,26 @@ fn main_income(loaded: &Loaded) -> Option<api::MainIncome> {
 }
 
 fn payer_name(payer: &Payer) -> String {
-    payer
-        .name
-        .clone()
-        .or_else(|| payer.iban.clone())
-        .unwrap_or_default()
+    match payer.described() {
+        Some((description, _)) => description,
+        None => payer
+            .name
+            .clone()
+            .or_else(|| payer.iban.clone())
+            .unwrap_or_default(),
+    }
+}
+
+/// The name of the account a payer nobody named is known on.
+fn described_on(loaded: &Loaded, payer: &Payer) -> Option<String> {
+    let (_, account) = payer.described()?;
+    loaded
+        .ledger
+        .txs
+        .iter()
+        .filter(|tx| tx.payer.account == Some(account))
+        .find_map(|tx| loaded.labels.get(&tx.id))
+        .map(|label| label.account.clone())
 }
 
 pub(crate) fn count(value: usize) -> u32 {
