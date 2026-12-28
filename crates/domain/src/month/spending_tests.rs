@@ -96,6 +96,7 @@ fn it_adds_up_to_the_lines_of_the_month() {
         ledger.txs.push(Tx {
             flow: Flow::Transfer,
             taken_from_savings: true,
+            saved_into: None,
             ..expense("2026-12-12", -amount)
         });
     }

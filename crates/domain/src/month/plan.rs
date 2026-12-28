@@ -68,6 +68,9 @@ pub struct PlanVersion {
     pub active: bool,
     /// The categories whose transactions count against it (spec 05).
     pub categories: Vec<CategoryId>,
+    /// Of a saving item: the account the money goes into. What is saved into it
+    /// counts against the item.
+    pub account: Option<Uuid>,
 }
 
 /// "Skip it this month": the item is not expected in the period holding `day`.
@@ -149,6 +152,7 @@ mod tests {
             due_day: Some(31),
             active,
             categories: Vec::new(),
+            account: None,
         }
     }
 

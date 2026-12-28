@@ -49,6 +49,8 @@ pub struct Tx {
     /// The side of a transfer that says money was taken out of savings
     /// ([`crate::flow::takes_from_savings`]): only one side of it does.
     pub taken_from_savings: bool,
+    /// Of a saving that left this account: the account it went into.
+    pub saved_into: Option<Uuid>,
     pub payer: Payer,
 }
 
@@ -139,6 +141,40 @@ impl Ledger {
                     .and_then(|category| coverage.item(&self.categories, category))
                 {
                     found.insert(tx.id, item);
+                }
+            }
+        }
+        found
+    }
+
+    /// The saving item each saving linked to none counts against, because in that
+    /// month the item puts money aside into the account it went into (spec 04,
+    /// "Saving is committed, not spent"). Two items into one account: the first.
+    pub fn items_by_account(&self) -> HashMap<Uuid, Uuid> {
+        let mut found = HashMap::new();
+        for period in self.periods() {
+            let into: Vec<(Uuid, Uuid)> = self
+                .plan
+                .iter()
+                .filter(|item| item.kind == plan::PlanItemType::Saving)
+                .filter_map(|item| Some((item.in_period(&period)?.account?, item.id)))
+                .collect();
+            if into.is_empty() {
+                continue;
+            }
+            for tx in &self.txs {
+                if tx.plan_item.is_some()
+                    || tx.flow != Flow::Saving
+                    || tx.amount_minor >= 0
+                    || !period.contains(tx.booked_on)
+                {
+                    continue;
+                }
+                let item = tx
+                    .saved_into
+                    .and_then(|account| into.iter().find(|(to, _)| *to == account));
+                if let Some((_, item)) = item {
+                    found.insert(tx.id, *item);
                 }
             }
         }
