@@ -38,8 +38,11 @@
 }
 .ca-chip--none {
   border-style: dashed;
-  color: var(--ink-3);
-  padding-left: 8px;
+  border-color: var(--neg);
+  color: var(--neg);
+}
+.ca-chip .ca-none-mark {
+  flex: none;
 }
 .ca-chip--ask {
   border-style: dashed;

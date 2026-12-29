@@ -32,6 +32,15 @@ export function markOf({ mark }: Pick<Category, 'mark'>, size = 16, fill: string
   return `<svg class="dm" viewBox="0 0 1 1" style="height:${size}px;width:${size}px" aria-hidden="true">${cell(mark, 0, 0, fill)}</svg>`;
 }
 
+/**
+ * The mark of a transaction without a category: a red ring with "!". Not one of
+ * MARKS, so no category can take it, and drawn in --neg, the alert red no
+ * category colour uses.
+ */
+export function noneMark(size = 16) {
+  return `<svg class="ca-none-mark" viewBox="0 0 16 16" style="height:${size}px;width:${size}px" aria-hidden="true" fill="none" stroke="var(--neg)" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="8" r="7"/><path d="M8 4.5v4.5"/><path d="M8 11.8v.01" stroke-width="2.4"/></svg>`;
+}
+
 /** Whether the pickers have it: not archived, merged away or hidden. */
 export function isOffered(category: Category): boolean {
   return !category.hidden && category.archived_at === null && category.merged_into === null;
