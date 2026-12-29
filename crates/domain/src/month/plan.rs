@@ -71,6 +71,9 @@ pub struct PlanVersion {
     /// Of a saving item: the account the money goes into. What is saved into it
     /// counts against the item.
     pub account: Option<Uuid>,
+    /// Written for months from before the user had a plan
+    /// ([`PlanItem::extend_back`]): it doesn't make them planned ones.
+    pub before_plan: bool,
 }
 
 /// "Skip it this month": the item is not expected in the period holding `day`.
@@ -94,6 +97,46 @@ impl PlanItem {
             .filter(|version| version.applies_from <= until)
             .max_by_key(|version| version.applies_from)
             .filter(|version| version.active)
+    }
+
+    /// Makes the item, as its last version has it, hold also in the months of
+    /// `history` ([`super::Ledger::before_plan`]) from the one holding `from`.
+    /// What it was in those months is replaced; what it is from the first planned
+    /// month on stays, even when that is nothing. `false`, and no change, when
+    /// `from` is in none of them or the item has ended.
+    pub fn extend_back(&mut self, history: &[Period], from: NaiveDate) -> bool {
+        let last = self.versions.iter().max_by_key(|one| one.applies_from);
+        let (Some(version), Some(first), Some(end)) = (
+            last.filter(|version| version.active).cloned(),
+            history.iter().find(|period| period.contains(from)),
+            history.last(),
+        ) else {
+            return false;
+        };
+        let within = |start: NaiveDate| start + Days::new(SAME_PERIOD_DAYS);
+        self.versions
+            .retain(|one| !one.before_plan && one.applies_from > within(end.start));
+        let planned = end.end + Days::new(1);
+        if !self
+            .versions
+            .iter()
+            .any(|one| one.applies_from <= within(planned))
+        {
+            self.versions.push(PlanVersion {
+                applies_from: planned,
+                active: false,
+                categories: Vec::new(),
+                before_plan: true,
+                ..version.clone()
+            });
+        }
+        self.versions.push(PlanVersion {
+            applies_from: first.start,
+            before_plan: true,
+            ..version
+        });
+        self.versions.sort_by_key(|one| one.applies_from);
+        true
     }
 }
 
@@ -153,6 +196,7 @@ mod tests {
             active,
             categories: Vec::new(),
             account: None,
+            before_plan: false,
         }
     }
 

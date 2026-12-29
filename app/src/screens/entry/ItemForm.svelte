@@ -1,7 +1,7 @@
 <!-- A new fixed item, envelope or saving, or changing one from a month on. -->
 <script lang="ts">
-  import type { Api, MonthPreview } from '../../lib/api/client';
-  import { capital, dayRange } from '../../lib/dates';
+  import type { Api, MonthPreview, PlanHistory } from '../../lib/api/client';
+  import { capital, dayRange, monthYear } from '../../lib/dates';
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { versionOf } from '../../lib/entry/draft';
   import { t } from '../../lib/i18n/index.svelte';
@@ -13,6 +13,7 @@
   import Effects from './Effects.svelte';
   import Field from './Field.svelte';
   import Head from './Head.svelte';
+  import ItemHistory from './ItemHistory.svelte';
   import Chip from '../categories/Chip.svelte';
   import Options from '../categories/Options.svelte';
   import Months from './Months.svelte';
@@ -99,179 +100,238 @@
     desk.item.categories = [...kept, id];
   }
 
+  /** The closed months from before the plan, the newest first. */
+  let history = $state.raw<PlanHistory['months']>([]);
+  $effect(() => {
+    // Without them the form works all the same: it only can't offer them.
+    api
+      .planHistory(desk.today())
+      .then(({ months }) => (history = [...months].reverse()))
+      .catch(() => {});
+  });
+  /** The month named after the period that starts on `start`. */
+  const monthOf = (start: string) => history.find((one) => one.start === start)?.month ?? start;
+  const extended = $derived(
+    edit ? desk.planItem?.versions.find((one) => one.before_plan && one.active) : undefined,
+  );
+
+  /** The form as it was when it asked about the closed months; another asks again. */
+  let asked = $state('');
+  const typed = $derived(JSON.stringify([desk.mode, desk.id, desk.item]));
+
+  function back() {
+    asked = '';
+    desk.focus = { on: 'field' };
+  }
+
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    void desk.saveItem();
+    if (!desk.item.since) void desk.saveItem();
+    else if (desk.itemValid()) {
+      asked = typed;
+      desk.focus = { on: 'panel' };
+    }
   }
 </script>
 
-<form class="en-form" novalidate onsubmit={submit}>
-  <Head {desk} {over} {title} />
-  {#if !edit}
-    <Choice
-      name="entry-kind"
-      label={t('plan.kind')}
-      value={desk.item.kind}
-      options={[
-        { value: 'fixed', label: t('plan.kind_fixed') },
-        { value: 'variable', label: t('plan.kind_variable') },
-        { value: 'saving', label: t('plan.kind_saving') },
-      ]}
-      onChange={(chosen) => {
-        desk.item.kind = chosen;
-        if (chosen === 'saving' && !desk.item.account)
-          desk.item.account = desk.savingAccounts[0]?.id ?? '';
-      }}
-    />
-    <p class="field__hint">{t(kind.text)}</p>
-  {/if}
-  <Field id="entry-name" label={t('plan.name')} error={desk.errors.name}>
-    {#snippet control(props)}
-      <input
-        {...props}
-        maxlength="80"
-        autocomplete="off"
-        placeholder={t(kind.name)}
-        bind:value={desk.item.name}
+{#if asked === typed}
+  <ItemHistory {api} {desk} onBack={back} />
+{:else}
+  <form class="en-form" novalidate onsubmit={submit}>
+    <Head {desk} {over} {title} />
+    {#if !edit}
+      <Choice
+        name="entry-kind"
+        label={t('plan.kind')}
+        value={desk.item.kind}
+        options={[
+          { value: 'fixed', label: t('plan.kind_fixed') },
+          { value: 'variable', label: t('plan.kind_variable') },
+          { value: 'saving', label: t('plan.kind_saving') },
+        ]}
+        onChange={(chosen) => {
+          desk.item.kind = chosen;
+          if (chosen === 'saving' && !desk.item.account)
+            desk.item.account = desk.savingAccounts[0]?.id ?? '';
+        }}
       />
-    {/snippet}
-  </Field>
-  <AmountField
-    label={t('plan.amount')}
-    currency={desk.currency}
-    error={desk.errors.amount}
-    bind:value={desk.item.amount}
-  />
-  {#if saving}
-    <Field
-      id="entry-account"
-      label={t('plan.account')}
-      hint={t(accounts.length > 0 ? 'plan.account_hint' : 'plan.account_none')}
-      error={desk.errors.account}
-    >
-      {#snippet control(props)}
-        <select {...props} bind:value={desk.item.account}>
-          <option value="" disabled>{t('plan.account_choose')}</option>
-          {#each accounts as account (account.id)}
-            <option value={account.id}>{account.name}</option>
-          {/each}
-        </select>
-      {/snippet}
-    </Field>
-  {/if}
-  {#if fixed || saving}
-    <Field
-      id="entry-due"
-      label={t('plan.due_day')}
-      hint={t(saving ? 'plan.due_saving_hint' : 'plan.due_hint')}
-      error={desk.errors.due}
-    >
+      <p class="field__hint">{t(kind.text)}</p>
+    {/if}
+    <Field id="entry-name" label={t('plan.name')} error={desk.errors.name}>
       {#snippet control(props)}
         <input
           {...props}
-          inputmode="numeric"
-          maxlength="2"
+          maxlength="80"
           autocomplete="off"
-          placeholder="1–31"
-          bind:value={desk.item.due}
+          placeholder={t(kind.name)}
+          bind:value={desk.item.name}
         />
       {/snippet}
     </Field>
-  {/if}
-  {#if !saving}
-    <div class="field">
-      <label class="field__label" for="entry-covers">{t('plan.covers')}</label>
-      {#if covered.length > 0}
-        <ul class="ca-covers">
-          {#each covered as id (id)}
-            {@const category = desk.categoryOf(id)}
-            <li class="ca-cover">
-              <Chip {category} />
-              <button
-                class="icon-btn"
-                type="button"
-                aria-label={t('plan.uncover', { name: category?.name ?? '' })}
-                onclick={() => (desk.item.categories = covered.filter((one) => one !== id))}
-              >
-                ✕
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-      <select
-        id="entry-covers"
-        class={refused ? 'input input--error' : 'input'}
-        aria-invalid={refused ? 'true' : undefined}
-        aria-describedby="entry-covers-hint"
-        value={refused?.id ?? ''}
-        onchange={(e) => {
-          cover(e.currentTarget.value);
-          // What was added is a chip now; the select offers the next.
-          e.currentTarget.value = refused?.id ?? '';
-        }}
+    <AmountField
+      label={t('plan.amount')}
+      currency={desk.currency}
+      error={desk.errors.amount}
+      bind:value={desk.item.amount}
+    />
+    {#if saving}
+      <Field
+        id="entry-account"
+        label={t('plan.account')}
+        hint={t(accounts.length > 0 ? 'plan.account_hint' : 'plan.account_none')}
+        error={desk.errors.account}
       >
-        <option value="">{t('plan.cover_add')}</option>
-        <Options categories={desk.categories} kind="expense" without={has} />
-      </select>
-      <span
-        class={refused ? 'field__error' : 'field__hint'}
-        id="entry-covers-hint"
-        role={refused ? 'alert' : undefined}
+        {#snippet control(props)}
+          <select {...props} bind:value={desk.item.account}>
+            <option value="" disabled>{t('plan.account_choose')}</option>
+            {#each accounts as account (account.id)}
+              <option value={account.id}>{account.name}</option>
+            {/each}
+          </select>
+        {/snippet}
+      </Field>
+    {/if}
+    {#if fixed || saving}
+      <Field
+        id="entry-due"
+        label={t('plan.due_day')}
+        hint={t(saving ? 'plan.due_saving_hint' : 'plan.due_hint')}
+        error={desk.errors.due}
       >
-        {refused?.why ?? t('plan.covers_hint')}
-      </span>
-    </div>
-  {/if}
-  <Months
-    {desk}
-    legend={t('plan.applies_from')}
-    options={[
-      {
-        value: 'now',
-        label: t('plan.now', { month: capital(desk.monthName) }),
-        text: t('plan.now_text', { range }),
-      },
-      {
-        value: 'next',
-        label: t('plan.next', { month: capital(desk.nextName) }),
-        text: t('plan.next_text', { month: capital(desk.monthName) }),
-      },
-    ]}
-  />
-  <p class="field__hint">{t('plan.closed_keep')}</p>
-  <Effects
-    {api}
-    change={desk.change}
-    today={desk.today()}
-    {note}
-    {explain}
-    plan
-    envelopes={same ? [] : [desk.id]}
-  />
-  <Actions {desk}>
-    <button class="btn" type="submit" disabled={refused !== null}>
-      {t(desk.failed ? 'entry.try_again' : edit ? 'entry.save' : 'plan.add')}
-    </button>
-    {#if edit}
-      <div class="en-acts__row">
-        {#if desk.canSkip}
-          <button
-            class="btn btn--secondary"
-            type="button"
-            onclick={() => desk.show('skip-item', desk.id)}
-          >
-            {t(desk.monthItem?.status === 'skipped' ? 'month.unskip' : 'plan.skip')}
-          </button>
+        {#snippet control(props)}
+          <input
+            {...props}
+            inputmode="numeric"
+            maxlength="2"
+            autocomplete="off"
+            placeholder="1–31"
+            bind:value={desk.item.due}
+          />
+        {/snippet}
+      </Field>
+    {/if}
+    {#if !saving}
+      <div class="field">
+        <label class="field__label" for="entry-covers">{t('plan.covers')}</label>
+        {#if covered.length > 0}
+          <ul class="ca-covers">
+            {#each covered as id (id)}
+              {@const category = desk.categoryOf(id)}
+              <li class="ca-cover">
+                <Chip {category} />
+                <button
+                  class="icon-btn"
+                  type="button"
+                  aria-label={t('plan.uncover', { name: category?.name ?? '' })}
+                  onclick={() => (desk.item.categories = covered.filter((one) => one !== id))}
+                >
+                  ✕
+                </button>
+              </li>
+            {/each}
+          </ul>
         {/if}
-        <button
-          class="btn btn--danger"
-          type="button"
-          onclick={() => desk.show('delete-item', desk.id)}
+        <select
+          id="entry-covers"
+          class={refused ? 'input input--error' : 'input'}
+          aria-invalid={refused ? 'true' : undefined}
+          aria-describedby="entry-covers-hint"
+          value={refused?.id ?? ''}
+          onchange={(e) => {
+            cover(e.currentTarget.value);
+            // What was added is a chip now; the select offers the next.
+            e.currentTarget.value = refused?.id ?? '';
+          }}
         >
-          {t(desk.canSkip ? 'entry.delete' : 'plan.delete')}
-        </button>
+          <option value="">{t('plan.cover_add')}</option>
+          <Options categories={desk.categories} kind="expense" without={has} />
+        </select>
+        <span
+          class={refused ? 'field__error' : 'field__hint'}
+          id="entry-covers-hint"
+          role={refused ? 'alert' : undefined}
+        >
+          {refused?.why ?? t('plan.covers_hint')}
+        </span>
       </div>
     {/if}
-  </Actions>
-</form>
+    <Months
+      {desk}
+      legend={t('plan.applies_from')}
+      options={[
+        {
+          value: 'now',
+          label: t('plan.now', { month: capital(desk.monthName) }),
+          text: t('plan.now_text', { range }),
+        },
+        {
+          value: 'next',
+          label: t('plan.next', { month: capital(desk.nextName) }),
+          text: t('plan.next_text', { month: capital(desk.monthName) }),
+        },
+      ]}
+    />
+    {#if history.length > 0}
+      <Field
+        id="entry-since"
+        label={t('plan.since')}
+        hint={extended
+          ? t('plan.since_extended', { month: monthYear(monthOf(extended.applies_from)) })
+          : t('plan.since_hint')}
+      >
+        {#snippet control(props)}
+          <select {...props} bind:value={desk.item.since}>
+            <option value="">{t(extended ? 'plan.since_keep' : 'plan.since_no')}</option>
+            {#each history as { start, month } (start)}
+              <option value={start}>{t('plan.since_month', { month: monthYear(month) })}</option>
+            {/each}
+          </select>
+        {/snippet}
+      </Field>
+    {:else}
+      <p class="field__hint">{t('plan.closed_keep')}</p>
+    {/if}
+    <Effects
+      {api}
+      change={desk.change}
+      today={desk.today()}
+      {note}
+      {explain}
+      plan
+      envelopes={same ? [] : [desk.id]}
+    />
+    <Actions {desk}>
+      <button class="btn" type="submit" disabled={refused !== null}>
+        {t(
+          desk.item.since
+            ? 'plan.history_review'
+            : desk.failed
+              ? 'entry.try_again'
+              : edit
+                ? 'entry.save'
+                : 'plan.add',
+        )}
+      </button>
+      {#if edit}
+        <div class="en-acts__row">
+          {#if desk.canSkip}
+            <button
+              class="btn btn--secondary"
+              type="button"
+              onclick={() => desk.show('skip-item', desk.id)}
+            >
+              {t(desk.monthItem?.status === 'skipped' ? 'month.unskip' : 'plan.skip')}
+            </button>
+          {/if}
+          <button
+            class="btn btn--danger"
+            type="button"
+            onclick={() => desk.show('delete-item', desk.id)}
+          >
+            {t(desk.canSkip ? 'entry.delete' : 'plan.delete')}
+          </button>
+        </div>
+      {/if}
+    </Actions>
+  </form>
+{/if}

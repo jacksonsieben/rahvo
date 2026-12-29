@@ -73,12 +73,14 @@ import type { Trading212Environment } from './generated/Trading212Environment';
 import type { Trading212Key } from './generated/Trading212Key';
 import type { ValuesRefreshed } from './generated/ValuesRefreshed';
 import type { Change } from './generated/Change';
+import type { ClosedMonthPreview } from './generated/ClosedMonthPreview';
 import type { Flow } from './generated/Flow';
 import type { FlowRequest } from './generated/FlowRequest';
 import type { MonthPreview } from './generated/MonthPreview';
 import type { NewAccount } from './generated/NewAccount';
 import type { NewPlanItem } from './generated/NewPlanItem';
 import type { NewTransaction } from './generated/NewTransaction';
+import type { PlanHistory } from './generated/PlanHistory';
 import type { PlanItem } from './generated/PlanItem';
 import type { PlanItemType } from './generated/PlanItemType';
 import type { PlanItemVersion } from './generated/PlanItemVersion';
@@ -268,11 +270,13 @@ export type {
   AccountKind,
   AccountUpdate,
   Change,
+  ClosedMonthPreview,
   Flow,
   MonthPreview,
   NewAccount,
   NewPlanItem,
   NewTransaction,
+  PlanHistory,
   PlanItem,
   PlanItemType,
   PlanItemVersion,
@@ -772,14 +776,30 @@ export class Api {
     return this.json('GET', '/api/plan-items');
   }
 
-  addPlanItem(body: NewPlanItem): Promise<PlanItem> {
-    return this.json('POST', '/api/plan-items', body);
+  /** The closed months from before there was a plan: an item may be extended there. */
+  planHistory(today: string): Promise<PlanHistory> {
+    return this.json('GET', `/api/plan-items/history?today=${today}`);
   }
 
-  /** All the versions of a plan item, in place of the ones it has. */
-  async setPlanItemVersions(id: string, versions: PlanItemVersion[]): Promise<void> {
-    const body: PlanItemVersions = { versions };
-    await this.send('PUT', `/api/plan-items/${id}/versions`, body);
+  addPlanItem(today: string, body: NewPlanItem): Promise<PlanItem> {
+    return this.json('POST', `/api/plan-items?today=${today}`, body);
+  }
+
+  /**
+   * All the versions of a plan item, in place of the ones it has. From
+   * `historyFrom` on, the last one also holds in the months before the plan.
+   */
+  async setPlanItemVersions(
+    today: string,
+    id: string,
+    versions: PlanItemVersion[],
+    historyFrom = '',
+  ): Promise<void> {
+    const body: PlanItemVersions = {
+      versions,
+      ...(historyFrom && { history_from: historyFrom }),
+    };
+    await this.send('PUT', `/api/plan-items/${id}/versions?today=${today}`, body);
   }
 
   /** Only for an item nothing was paid with. */

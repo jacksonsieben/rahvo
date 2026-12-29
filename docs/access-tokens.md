@@ -63,7 +63,7 @@ The token works only in that header, never as a cookie.
 | `GET /api/transactions/{id}/history` | A transaction's history |
 | `GET /api/transactions/{id}/category-rules`, `/rule`, `/transfer` | Why it was classified as it was |
 | `GET /api/rules`, `GET /api/category-rules`, `GET /api/categories` | Your rules and categories |
-| `GET /api/plan-items`, `GET /api/review`, `GET /api/transfers/rejected` | The plan, what awaits review, rejected transfers |
+| `GET /api/plan-items`, `GET /api/plan-items/history`, `GET /api/review`, `GET /api/transfers/rejected` | The plan, the months from before it, what awaits review, rejected transfers |
 | `GET /api/analytics/spending`, `/trends`, `/projection` | Analytics |
 | `GET /api/investments/{account}` | An investment account |
 

@@ -3,12 +3,17 @@
 //! | Route | What |
 //! |---|---|
 //! | `GET /api/plan-items` | every item with its versions |
+//! | `GET /api/plan-items/history` | the closed months from before the user had a plan |
 //! | `POST /api/plan-items` | adds one |
 //! | `POST /api/plan-items/{id}/versions` | changes one from a period on |
 //! | `PUT /api/plan-items/{id}/versions` | puts these versions in place of the ones it has |
 //! | `DELETE /api/plan-items/{id}` | takes back one no transaction is linked to |
 //! | `PUT /api/plan-items/{id}/skips/{day}` | "skip it this month", for the period holding that day |
 //! | `DELETE /api/plan-items/{id}/skips/{day}` | expects it again |
+//!
+//! Adding an item, and putting its versions, take a `history_from`: it also holds
+//! in the months from before the user had a plan, from that day's on. These need
+//! `?today=`, as the month does.
 
 use api_types::month as api;
 use axum::{
@@ -45,6 +50,7 @@ use crate::{
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/plan-items", get(list).post(add))
+        .route("/api/plan-items/history", get(history))
         .route("/api/plan-items/{id}", delete(remove))
         .route(
             "/api/plan-items/{id}/versions",
@@ -63,13 +69,14 @@ struct Row {
     due_day: Option<i32>,
     active: bool,
     account_id: Option<Uuid>,
+    before_plan: bool,
 }
 
 /// The user's plan, in the order it was written.
 pub(crate) async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<PlanItem>, ApiError> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT i.id, i.type, v.applies_from, v.name, v.amount_minor, v.due_day, v.active,
-                v.account_id
+                v.account_id, v.before_plan
          FROM plan_items i
          JOIN plan_item_versions v ON v.plan_item_id = i.id AND v.user_id = i.user_id
          WHERE i.user_id = $1
@@ -106,6 +113,7 @@ pub(crate) async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Pla
                 .remove(&(row.id, row.applies_from))
                 .unwrap_or_default(),
             account: row.account_id,
+            before_plan: row.before_plan,
         };
         match plan.last_mut() {
             Some(item) if item.id == row.id => item.versions.push(version),
@@ -158,6 +166,7 @@ fn to_api(plan: &[PlanItem], item: &PlanItem, categories: &Categories) -> api::P
                     .map(CategoryId::to_string)
                     .collect(),
                 account_id: version.account,
+                before_plan: version.before_plan,
             })
             .collect(),
     }
@@ -177,13 +186,33 @@ async fn list(
     ))
 }
 
+async fn history(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    QueryParams(query): QueryParams<Today>,
+) -> Result<Json<api::PlanHistory>, ApiError> {
+    let mut db = state.pool.acquire().await?;
+    let loaded = month::load::load(&mut db, user.id, query.day()?, None).await?;
+    let months = loaded.ledger.before_plan();
+    Ok(Json(api::PlanHistory {
+        months: months
+            .iter()
+            .map(|period| api::PeriodRef {
+                start: period.start,
+                month: period.month,
+            })
+            .collect(),
+    }))
+}
+
 async fn add(
     State(state): State<AppState>,
     user: CurrentUser,
+    QueryParams(query): QueryParams<Today>,
     JsonBody(body): JsonBody<api::NewPlanItem>,
 ) -> Result<(StatusCode, Json<api::PlanItem>), ApiError> {
     let mut tx = state.pool.begin().await?;
-    let item = write(&mut tx, user.id, body).await?;
+    let item = write(&mut tx, user.id, body, query.day()?).await?;
     let plan = load(&mut tx, user.id).await?;
     let categories = categories::load(&mut tx, user.id).await?;
     let item = plan
@@ -200,6 +229,7 @@ pub(crate) async fn write(
     db: &mut PgConnection,
     user_id: Uuid,
     new: api::NewPlanItem,
+    today: NaiveDate,
 ) -> Result<Uuid, ApiError> {
     transfers::lock(db, user_id).await?;
     let kind = kind_from_api(new.kind);
@@ -212,6 +242,7 @@ pub(crate) async fn write(
         active: true,
         categories: new.categories,
         account_id: new.account_id,
+        before_plan: false,
     };
     let accounts = savings_accounts(db, user_id).await?;
     let version = checked(version, kind, &categories, &accounts)?;
@@ -222,8 +253,55 @@ pub(crate) async fn write(
             .fetch_one(&mut *db)
             .await?;
     save_version(db, user_id, id, &version).await?;
+    if let Some(from) = new.history_from {
+        extend_back(db, user_id, id, today, from).await?;
+    }
     covered_once(db, user_id, id, &categories, &HashSet::new()).await?;
     Ok(id)
+}
+
+/// Makes the item hold also in the months from before the user had a plan, from
+/// the one holding `from`. Months that had a plan are never rewritten.
+async fn extend_back(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+    today: NaiveDate,
+    from: NaiveDate,
+) -> Result<(), ApiError> {
+    let mut ledger = month::load::load(db, user_id, today, None).await?.ledger;
+    let history = ledger.before_plan();
+    let item = ledger
+        .plan
+        .iter_mut()
+        .find(|item| item.id == id)
+        .ok_or_else(no_item)?;
+    if !item.extend_back(&history, from) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "not_before_plan",
+            "Only an item still in the plan can be extended, and only to the closed months from \
+             before your first plan",
+        ));
+    }
+    replace_versions(db, user_id, id, &item.versions).await
+}
+
+async fn replace_versions(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+    versions: &[PlanVersion],
+) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM plan_item_versions WHERE plan_item_id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(user_id)
+        .execute(&mut *db)
+        .await?;
+    for version in versions {
+        save_version(db, user_id, id, version).await?;
+    }
+    Ok(())
 }
 
 /// Takes back an item that was just added. One with a transaction linked to it
@@ -258,35 +336,37 @@ async fn put_versions(
     State(state): State<AppState>,
     user: CurrentUser,
     PathParam(id): PathParam<Uuid>,
+    QueryParams(query): QueryParams<Today>,
     JsonBody(body): JsonBody<api::PlanItemVersions>,
 ) -> Result<StatusCode, ApiError> {
     let mut tx = state.pool.begin().await?;
-    set_versions(&mut tx, user.id, id, body.versions).await?;
+    set_versions(&mut tx, user.id, id, body, query.day()?).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Makes `versions` the only ones the item has.
+/// Makes the versions of `body` the only ones the item has.
 pub(crate) async fn set_versions(
     db: &mut PgConnection,
     user_id: Uuid,
     id: Uuid,
-    versions: Vec<api::PlanItemVersion>,
+    body: api::PlanItemVersions,
+    today: NaiveDate,
 ) -> Result<(), ApiError> {
-    if versions.is_empty() {
+    if body.versions.is_empty() {
         return Err(ApiError::bad_request("A plan item needs a version"));
     }
     transfers::lock(db, user_id).await?;
     let (kind, categories, twice) = covering(db, user_id, id).await?;
     let accounts = savings_accounts(db, user_id).await?;
-    sqlx::query("DELETE FROM plan_item_versions WHERE plan_item_id = $1 AND user_id = $2")
-        .bind(id)
-        .bind(user_id)
-        .execute(&mut *db)
-        .await?;
-    for version in versions {
-        let version = checked(version, kind, &categories, &accounts)?;
-        save_version(db, user_id, id, &version).await?;
+    let versions = body
+        .versions
+        .into_iter()
+        .map(|version| checked(version, kind, &categories, &accounts))
+        .collect::<Result<Vec<_>, _>>()?;
+    replace_versions(db, user_id, id, &versions).await?;
+    if let Some(from) = body.history_from {
+        extend_back(db, user_id, id, today, from).await?;
     }
     covered_once(db, user_id, id, &categories, &twice).await
 }
@@ -410,6 +490,7 @@ fn checked(
         active: version.active,
         categories: covers,
         account: version.account_id,
+        before_plan: version.before_plan,
     })
 }
 
@@ -422,12 +503,12 @@ async fn save_version(
     sqlx::query(
         "INSERT INTO plan_item_versions
              (plan_item_id, user_id, applies_from, name, amount_minor, due_day, active,
-              account_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+              account_id, before_plan)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (plan_item_id, applies_from) DO UPDATE
          SET name = excluded.name, amount_minor = excluded.amount_minor,
              due_day = excluded.due_day, active = excluded.active,
-             account_id = excluded.account_id",
+             account_id = excluded.account_id, before_plan = excluded.before_plan",
     )
     .bind(item)
     .bind(user_id)
@@ -437,6 +518,7 @@ async fn save_version(
     .bind(version.due_day.and_then(|day| i32::try_from(day).ok()))
     .bind(version.active)
     .bind(version.account)
+    .bind(version.before_plan)
     .execute(&mut *connection)
     .await?;
     sqlx::query(

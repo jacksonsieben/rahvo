@@ -123,6 +123,22 @@ impl Ledger {
         }
     }
 
+    /// The closed months from before the user had a plan, oldest first: the ones a
+    /// plan item may still be extended to (spec 01, "Plan item"). An item already
+    /// extended to one doesn't make it a planned month.
+    pub fn before_plan(&self) -> Vec<Period> {
+        let planned = |period: &Period| {
+            self.plan
+                .iter()
+                .filter_map(|item| item.in_period(period))
+                .any(|version| !version.before_plan)
+        };
+        self.periods()
+            .into_iter()
+            .take_while(|period| period.is_closed() && !planned(period))
+            .collect()
+    }
+
     /// The plan item each transaction linked to none counts against, because one
     /// covers its category in that month (spec 05, "Categories and plan items").
     pub fn items_by_category(&self) -> HashMap<Uuid, Uuid> {
@@ -282,7 +298,148 @@ pub(crate) mod testing;
 
 #[cfg(test)]
 mod tests {
-    use super::median;
+    use super::plan::{PlanItem, PlanItemType, PlanVersion};
+    use super::testing::{credit, d, expense, item_id, linked};
+    use super::*;
+
+    fn item(name: &str, applies_from: &str, amount_minor: i64) -> PlanItem {
+        PlanItem {
+            id: item_id(name),
+            kind: PlanItemType::Fixed,
+            versions: vec![PlanVersion {
+                applies_from: d(applies_from),
+                name: name.to_owned(),
+                amount_minor,
+                due_day: None,
+                active: true,
+                categories: Vec::new(),
+                account: None,
+                before_plan: false,
+            }],
+        }
+    }
+
+    /// Calendar months from September, open in December; the plan began in
+    /// November, with the rent. October's cost more than what it is now.
+    fn imported() -> Ledger {
+        let mut ledger = Ledger::new(d("2026-12-18"));
+        ledger.plan = vec![item("Rent", "2026-11-01", 85_000)];
+        ledger.txs = vec![
+            credit("Northwind Ltd", "2026-09-02", 100_000),
+            linked("Rent", "2026-09-05", 85_000),
+            expense("2026-09-10", 1_000),
+            credit("Northwind Ltd", "2026-10-02", 100_000),
+            linked("Rent", "2026-10-05", 90_000),
+            credit("Northwind Ltd", "2026-11-02", 100_000),
+            linked("Rent", "2026-11-05", 85_000),
+            expense("2026-11-10", 2_000),
+        ];
+        ledger
+    }
+
+    fn starts(periods: &[Period]) -> Vec<String> {
+        periods.iter().map(|one| one.start.to_string()).collect()
+    }
+
+    fn lines(ledger: &Ledger) -> Vec<(i64, i64, i64)> {
+        let months = ledger.months();
+        let of = |c: &Cascade| (c.fixed_minor, c.unplanned_minor, c.overrun_minor);
+        months.iter().map(|month| of(&month.cascade)).collect()
+    }
+
+    /// What each month closed with, and what it got from the one before.
+    fn results(ledger: &Ledger) -> Vec<(Option<i64>, i64)> {
+        let months = ledger.months();
+        let of = |c: &Cascade| (c.carried_minor, c.free_now_minor);
+        months.iter().map(|month| of(&month.cascade)).collect()
+    }
+
+    #[test]
+    fn an_item_reaches_back_over_the_months_before_the_plan() {
+        let mut ledger = imported();
+        let history = ledger.before_plan();
+        assert_eq!(starts(&history), ["2026-09-01", "2026-10-01"]);
+        let before = lines(&ledger);
+        assert_eq!(before[0], (0, 86_000, 0));
+        assert_eq!(before[1], (0, 90_000, 0));
+        assert_eq!(before[2], (85_000, 2_000, 0));
+        let left = results(&ledger);
+        assert_eq!(left[0], (None, 14_000));
+        assert_eq!(left[1], (Some(14_000), 24_000));
+        assert_eq!(left[2], (Some(24_000), 37_000));
+
+        assert!(ledger.plan[0].extend_back(&history, d("2026-09-20")));
+        let after = lines(&ledger);
+        assert_eq!(after[0], (85_000, 1_000, 0));
+        assert_eq!(after[1], (85_000, 0, 5_000), "above the plan is overrun");
+        assert_eq!(after[2..], before[2..], "the months with a plan stay");
+        // The same money on other lines: what was left, and what the next month
+        // started with, can't change.
+        assert_eq!(results(&ledger), left);
+        // Those months still count as before the plan: the next item goes there
+        // too.
+        assert_eq!(ledger.before_plan(), history);
+    }
+
+    #[test]
+    fn extending_again_replaces_the_months_before_the_plan_only() {
+        let mut ledger = imported();
+        let history = ledger.before_plan();
+        let rent = &mut ledger.plan[0];
+        assert!(rent.extend_back(&history, d("2026-09-01")));
+        rent.versions.push(PlanVersion {
+            amount_minor: 95_000,
+            ..item("Rent", "2026-12-01", 0).versions.remove(0)
+        });
+        assert!(rent.extend_back(&history, d("2026-10-01")));
+        let periods = ledger.periods();
+        let planned: Vec<Option<i64>> = periods
+            .iter()
+            .map(|period| Some(ledger.plan[0].in_period(period)?.amount_minor))
+            .collect();
+        assert_eq!(planned, [None, Some(95_000), Some(85_000), Some(95_000)]);
+    }
+
+    #[test]
+    fn a_month_that_had_a_plan_is_never_rewritten() {
+        let mut ledger = imported();
+        ledger.plan.push(item("Gym", "2026-12-01", 3_500));
+        let history = ledger.before_plan();
+        let gym = &mut ledger.plan[1];
+        // November had a plan, without the gym; December is open.
+        let was = gym.clone();
+        assert!(!gym.extend_back(&history, d("2026-11-10")));
+        assert!(!gym.extend_back(&history, d("2026-12-10")));
+        assert!(!gym.extend_back(&history, d("2026-08-10")), "no data there");
+        assert_eq!(*gym, was);
+
+        assert!(gym.extend_back(&history, d("2026-10-01")));
+        let periods = ledger.periods();
+        let there: Vec<bool> = periods
+            .iter()
+            .map(|period| ledger.plan[1].in_period(period).is_some())
+            .collect();
+        assert_eq!(there, [false, true, false, true]);
+        // Never paid in October: it takes nothing from what was left.
+        assert_eq!(results(&ledger)[..3], results(&imported())[..3]);
+
+        let gym = &mut ledger.plan[1];
+        gym.versions.push(PlanVersion {
+            active: false,
+            ..item("Gym", "2027-01-01", 0).versions.remove(0)
+        });
+        assert!(!gym.extend_back(&history, d("2026-10-01")), "it ended");
+    }
+
+    #[test]
+    fn without_a_plan_every_closed_month_is_before_it() {
+        let mut ledger = imported();
+        ledger.plan.clear();
+        assert_eq!(
+            starts(&ledger.before_plan()),
+            ["2026-09-01", "2026-10-01", "2026-11-01"]
+        );
+    }
 
     #[test]
     fn the_median_is_the_middle() {

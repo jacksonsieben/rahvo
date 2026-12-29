@@ -179,6 +179,28 @@ stays in the months it had. Only an item that no transaction was ever linked to
 can be removed altogether, which is how adding one is undone. `type` never
 changes.
 
+**Months from before the plan.** Imported history is older than the plan: in
+those months there was none to be faithful to. So an item, when it is added or
+changed, can also be made to hold there, from a month the user picks.
+
+- Only in **closed months before the first one with a plan** (a month in which
+  any item was active), back to the first one with data. A month that had a plan
+  is never rewritten, also when the item wasn't in it: an item added in December
+  to a plan that began in November can hold up to October and from December on,
+  not in November. The API refuses any other month (`not_before_plan`).
+- The versions the item gets there are marked (`before_plan`). They don't make a
+  month a planned one, so the next item can be taken back as far.
+- What the item was in those months before is **replaced** by its new version:
+  extending it from a later month than last time takes it out of the ones before
+  it. Its versions from the first planned month on stay. A change that asks for
+  no past month leaves the marked versions alone.
+- **What the user linked by hand stays as it is.** A transaction linked to this
+  item counts against it there from now on; one linked to another item, or put
+  outside the plan, doesn't. The others are found by category or account, as in
+  any month.
+- The app says how many closed months change, and how, before saving. What it
+  does to them: [04](04-month.md#an-item-in-months-before-the-plan).
+
 #### Items that don't come every month
 
 Proposed in issue #132; its open decisions are listed on the design PR

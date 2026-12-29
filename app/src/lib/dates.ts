@@ -67,6 +67,15 @@ export function monthName(day: string): string {
   return new Intl.DateTimeFormat(locale(), { month: 'long', timeZone: 'UTC' }).format(utc(day));
 }
 
+/** "December 2026" ("dezembro de 2026"). */
+export function monthYear(day: string): string {
+  return new Intl.DateTimeFormat(locale(), {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(utc(day));
+}
+
 /** For the start of a sentence or a title. */
 export function capital(text: string): string {
   return text.charAt(0).toLocaleUpperCase(locale()) + text.slice(1);

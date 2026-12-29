@@ -157,7 +157,16 @@ describe('a plan item', () => {
   it('takes a day from 1 to 31, or none', () => {
     const check = (due: string) =>
       checkItem(
-        { kind: 'fixed', name: 'Rent', amount: '5', due, when: 'now', categories: [], account: '' },
+        {
+          kind: 'fixed',
+          name: 'Rent',
+          amount: '5',
+          due,
+          when: 'now',
+          since: '',
+          categories: [],
+          account: '',
+        },
         'EUR',
         [],
       ).due;
@@ -171,6 +180,7 @@ describe('a plan item', () => {
       amount: '100',
       due: '5',
       when: 'now' as const,
+      since: '',
       categories: ['pets'],
       account: 'jar',
     };

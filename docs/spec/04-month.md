@@ -120,7 +120,26 @@ works the month out again, and rolls it back: the figures are the ones saving
 gives, by the same rules, and nothing is stored. It covers writing, editing and
 deleting a transaction, saying what one is (its flow, such as ignoring it),
 linking it to a plan item, adding or changing a plan item, and skipping an item
-for a period or expecting it again.
+for a period or expecting it again. The answer also lists the closed months the
+change touches (`closed`), with their lines before and after.
+
+### An item in months before the plan
+
+An item can be extended to the closed months from before the user had a plan
+([01](01-domain.md#plan-item)). They are worked out again as closed months, by
+the rules above:
+
+- What was **unplanned** and is the item's moves to its line, up to the planned
+  amount; the rest is **overrun**. A saving moves from "other saving" to its item.
+- An item with nothing paid counts 0, and is flagged as never paid.
+- **What was left doesn't change**, nor what carries over, whatever the carry
+  choice: at close an item takes only what was really spent, so the same money is
+  just on another line.
+- Analytics group those months by the new lines, and the usual pace of "Heavier
+  than usual" follows, being unplanned + overrun of the last periods.
+
+Before saving, the app asks: it names the number of closed months, and shows
+the sum of each line over them before and after. Undo puts the item back.
 
 ### Items that don't come every month
 

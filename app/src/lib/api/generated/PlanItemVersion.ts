@@ -26,4 +26,8 @@ categories: Array<string>,
  * Of a saving item: the savings or investment account the money goes into.
  * What is saved into it counts against the item.
  */
-account_id: string | null, };
+account_id: string | null, 
+/**
+ * Written by `history_from`, for months from before the user had a plan.
+ */
+before_plan?: boolean, };

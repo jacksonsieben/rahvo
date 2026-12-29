@@ -54,6 +54,8 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 --             see fake_savings
 --   vencimento@ a salary her bank names no payer for: only "PAGAMENTO DE
 --             VENCIMENTO" and a reference, to confirm; see fake_unnamed_salary
+--   history@  a plan that began two closed months ago, and four imported months
+--             before it, where the rent is unplanned
 --   broker@   one deposit at a broker and two transfers out to savings kept by
 --             hand, all of the same amount: see fake_broker
 --
@@ -162,6 +164,18 @@ ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
 INSERT INTO identities (user_id, provider, subject, secret_hash)
 SELECT '00000000-0000-4000-8000-000000000018', 'password',
        '00000000-0000-4000-8000-000000000018', secret_hash
+FROM identities
+WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
+ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
+
+-- Hugo imported months from before he had a plan (issue #136).
+INSERT INTO users (id, name, email, email_confirmed_at)
+VALUES ('00000000-0000-4000-8000-000000000019', 'Hugo History', 'history@example.com',
+        '2026-01-01T00:00:00Z')
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
+INSERT INTO identities (user_id, provider, subject, secret_hash)
+SELECT '00000000-0000-4000-8000-000000000019', 'password',
+       '00000000-0000-4000-8000-000000000019', secret_hash
 FROM identities
 WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
 ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
@@ -1144,6 +1158,7 @@ DECLARE
     cleo CONSTANT uuid := '00000000-0000-4000-8000-000000000005';
     tess CONSTANT uuid := '00000000-0000-4000-8000-000000000007';
     ivy CONSTANT uuid := '00000000-0000-4000-8000-000000000011';
+    hugo CONSTANT uuid := '00000000-0000-4000-8000-000000000019';
     start date;
     payday date;
 BEGIN
@@ -1193,6 +1208,22 @@ BEGIN
     start := current_date;
     PERFORM pg_temp.fake_history(cleo, start, start, 6);
     PERFORM pg_temp.fake_main_income(cleo, start);
+
+    -- Six closed months, and a plan only from the last two on. The rent is known
+    -- by its category alone.
+    start := current_date - 21;
+    PERFORM pg_temp.fake_history(hugo, start, start, 6);
+    UPDATE plan_item_versions SET applies_from = (start - interval '2 months')::date
+    WHERE user_id = hugo;
+    PERFORM pg_temp.fake_main_income(hugo, start);
+    PERFORM pg_temp.fake_bills(hugo, start);
+    PERFORM pg_temp.fake_extras(hugo, start);
+    PERFORM pg_temp.fake_spending(hugo, start + 1, 26830, 11, 'Groceries', 'Corner Market');
+    PERFORM pg_temp.fake_categories(hugo, start);
+    DELETE FROM transaction_plan_items l
+    USING plan_item_versions v
+    WHERE l.user_id = hugo AND v.user_id = hugo AND v.plan_item_id = l.plan_item_id
+      AND v.name = 'Rent';
 
     PERFORM pg_temp.fake_transfers(tess);
     -- Spent in reais: no total in euros has it.

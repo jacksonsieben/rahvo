@@ -728,13 +728,22 @@ export class Desk {
         return this.transaction ? { change: 'undo_transfer', id: this.transaction.id } : null;
       case 'new-item':
       case 'edit-item': {
-        if (this.item.when === 'next' || !parseMoney(this.item.amount, this.currency)) return null;
-        const body = { ...itemBody(this.item, this.start, this.currency), name: '—' };
+        const { when, since } = this.item;
+        if (!parseMoney(this.item.amount, this.currency)) return null;
+        // From next month on, only the months before the plan can change now.
+        if (when === 'next' && !since) return null;
+        const from = when === 'next' ? this.nextStart : this.start;
+        const body = { ...itemBody(this.item, from, this.currency), name: '—' };
         if (this.mode === 'new-item') return { change: 'add_plan_item', item: body };
         const old = this.planItem;
         if (!old) return null;
         const versions = withVersion(old.versions, versionFrom(body));
-        return { change: 'set_plan_item_versions', id: old.id, versions };
+        return {
+          change: 'set_plan_item_versions',
+          id: old.id,
+          versions,
+          ...(since && { history_from: since }),
+        };
       }
       case 'delete-item': {
         const old = this.planItem;
@@ -1413,26 +1422,37 @@ export class Desk {
     this.shut();
   }
 
+  /** Whether the plan item form can be saved; it says what is wrong with it. */
+  itemValid(): boolean {
+    const except = this.mode === 'edit-item' ? this.id : null;
+    const taken = this.planned
+      .filter(({ id }) => id !== except)
+      .map((item) => versionOf(item, this.start)?.name ?? '');
+    return this.#valid(checkItem(this.item, this.currency, taken));
+  }
+
   async saveItem(): Promise<void> {
     const old = this.mode === 'edit-item' ? this.planItem : undefined;
-    const taken = this.planned
-      .filter(({ id }) => id !== old?.id)
-      .map((item) => versionOf(item, this.start)?.name ?? '');
-    if (!this.#valid(checkItem(this.item, this.currency, taken))) return;
+    if (!this.itemValid()) return;
+    const today = this.today();
+    const { since } = this.item;
     const later = this.item.when === 'next';
     const body = itemBody(this.item, later ? this.nextStart : this.start, this.currency);
     const said = (text: string) =>
-      later ? `${text} ${t('plan.applies', { month: this.nextName })}` : text;
+      [text, later && t('plan.applies', { month: this.nextName }), since && t('plan.history_done')]
+        .filter(Boolean)
+        .join(' ');
     if (old) {
       const versions = withVersion(old.versions, versionFrom(body));
-      if (!(await this.#run((api) => api.setPlanItemVersions(old.id, versions)))) return;
+      const save = (api: Api) => api.setPlanItemVersions(today, old.id, versions, since);
+      if (!(await this.#run(save))) return;
       this.#say(
         said(t('plan.saved')),
-        (api) => api.setPlanItemVersions(old.id, old.versions),
+        (api) => api.setPlanItemVersions(today, old.id, old.versions),
         !later,
       );
     } else {
-      const saved = await this.#run((api) => api.addPlanItem(body));
+      const saved = await this.#run((api) => api.addPlanItem(today, body));
       if (!saved) return;
       const { id } = saved.done;
       this.#say(said(t('plan.added')), (api) => api.deletePlanItem(id), !later);
@@ -1445,9 +1465,10 @@ export class Desk {
     if (!old) return;
     const ends = this.item.when === 'next' && itemState(old, this.start)?.now != null;
     const versions = this.#ended(old);
-    if (!(await this.#run((api) => api.setPlanItemVersions(old.id, versions)))) return;
+    const today = this.today();
+    if (!(await this.#run((api) => api.setPlanItemVersions(today, old.id, versions)))) return;
     this.#say(ends ? t('plan.it_ends', { month: this.monthName }) : t('plan.deleted'), (api) =>
-      api.setPlanItemVersions(old.id, old.versions),
+      api.setPlanItemVersions(today, old.id, old.versions),
     );
     this.shut();
   }
@@ -1600,6 +1621,7 @@ function emptyItem(): ItemDraft {
     amount: '',
     due: '',
     when: 'now',
+    since: '',
     categories: [],
     account: '',
   };
