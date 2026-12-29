@@ -1,0 +1,62 @@
+/* Rahvo mockups: plan items that don't come every month (issue #132). The
+ * layout is the cards design's (../cards/assets/cards.css); this adds what
+ * only these pages have. Not app code. */
+
+/* A sub-heading inside a list: "Not every month" */
+.rc-sub { list-style: none; }
+.rc-sub .cd-day { border-top: 1px solid var(--line); }
+.list > .rc-sub:first-child .cd-day { border-top: 0; }
+
+/* The recommended option of a decision */
+.rc-rec { border-color: var(--ink); box-shadow: inset 0 3px 0 var(--c-yellow); }
+
+/* "this month" under an amount */
+.rc-trail { display: block; font: 500 11px/1.3 var(--font-mono); color: var(--ink-3); text-align: right; }
+.lrow__trail { text-align: right; }
+
+/* --------------------------------------------- the next twelve months */
+.rc-year { padding: var(--s-3) var(--s-4); overflow-x: auto; }
+.rc-year__row { display: grid; grid-template-columns: minmax(132px, 1.8fr) repeat(12, minmax(22px, 1fr)); gap: 4px; align-items: center; min-width: 440px; padding: 6px 0; }
+.rc-year__row + .rc-year__row { border-top: 1px solid var(--line); }
+.rc-year__name b { display: block; font-size: var(--t-sm); font-weight: 600; }
+.rc-year__name small { display: block; font: 500 11px/1.35 var(--font-mono); color: var(--ink-2); }
+.rc-year__m { font: 500 10px/1 var(--font-mono); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); text-align: center; }
+.rc-year__c { display: grid; place-items: center; height: 22px; }
+.rc-year__c svg { width: 16px; height: 16px; }
+.rc-year__t { font: 600 11px/1 var(--font-mono); text-align: center; }
+.rc-year__foot { border-top-color: var(--ink) !important; }
+.rc-year__key { font: 500 11px/1.5 var(--font-mono); color: var(--ink-3); margin: var(--s-2) 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.rc-year__key svg { width: 12px !important; height: 12px !important; vertical-align: -1px; }
+
+/* A year (or half a year) of months as columns of cells */
+.rc-months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; }
+.rc-months--6 { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.rc-months div { display: grid; gap: 4px; justify-items: center; }
+.rc-months svg { width: 100%; height: 72px; }
+.rc-months span { font: 500 10px/1.2 var(--font-mono); color: var(--ink-2); text-transform: uppercase; letter-spacing: .02em; }
+.rc-months b { font: 600 10px/1.2 var(--font-mono); }
+
+/* The rules, numbered */
+.rc-rules ol { margin: var(--s-2) 0 0; padding-left: 20px; display: grid; gap: var(--s-2); font-size: var(--t-sm); }
+
+/* --------------------------------------------- a timeline of payments */
+.rc-case h2 { margin: 4px 0 var(--s-3); font-size: var(--t-lg); }
+.rc-tl { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.rc-tl li { display: grid; grid-template-columns: 20px auto minmax(0, 1fr); gap: 4px 10px; align-items: baseline; padding: 6px 0; position: relative; }
+.rc-tl li + li::before { content: ""; position: absolute; left: 9px; top: -6px; height: 12px; border-left: 1px dashed var(--ink-3); }
+.rc-tl__m { line-height: 0; align-self: center; }
+.rc-tl b { font: 600 13px/1.3 var(--font-mono); white-space: nowrap; }
+.rc-tl span:last-child { font-size: var(--t-sm); color: var(--ink-2); }
+.rc-case .banner { margin-top: var(--s-3); }
+
+/* Lists of options inside a decision */
+.rc-opts { margin: 0; padding-left: 18px; display: grid; gap: 2px; font-size: var(--t-sm); }
+
+/* The form: small number fields side by side */
+.rc-n { max-width: 7em; }
+.rc-range { align-items: end; }
+.rc-adds { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+
+/* The small cascade inside a decision */
+.rc-mini .cz__meta { display: none; }
+.rc-mini .cz__val { font-size: 13px; }
