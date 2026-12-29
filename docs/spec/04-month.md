@@ -141,6 +141,47 @@ the rules above:
 Before saving, the app asks: it names the number of closed months, and shows
 the sum of each line over them before and after. Undo puts the item back.
 
+### Items that don't come every month
+
+Proposed in issue #132, with its decisions open on the design PR
+([`docs/design/recurring/`](../design/recurring/)); this is the recommended
+option of each. An item whose `repeat` is not `monthly`
+([01](01-domain.md#items-that-dont-come-every-month)) counts in a period by its
+occurrences, on its type's line, in one of two ways:
+
+- **In its month** (`spread` false; the default for `once` and for items that
+  come more often than every 3 months). The item is in the period only when an
+  occurrence falls in it, and counts there exactly as a monthly item of its
+  type: a fixed one is planned until paid, then `min(planned, actual)`. A
+  period with no occurrence has nothing of it.
+- **A part every month** (`spread` true; the default for fixed and variable
+  items every 3 months or less often). Each period up to the one the next
+  occurrence falls in puts a **part** aside on the item's line:
+  what is still to put aside ÷ the periods left, that one included. *Still to
+  put aside* is the amount less the parts of the earlier periods since the last
+  occurrence, so an item added late, or whose amount changed, catches up. The
+  part is committed like a fixed item: it is not given back at close, and
+  nothing moves in the bank.
+  - In the period the occurrence falls in, a payment up to what earlier periods
+    put aside counts nowhere: those periods already counted it. The rest is
+    counted as usual: up to this period's part on the line, above it as overrun.
+  - Paid less than the amount, what was put aside and not used comes back to the
+    period it is paid in, as a negative part on the line.
+  - Skipping that occurrence, or ending the item, gives back what was put aside
+    for it, in that period, the same way.
+
+An occurrence **not paid** in its period stays expected in the next period, on
+the same line, until it is paid or skipped; it is not counted 0 at close as a
+monthly fixed item is. A window of `about_weeks` that hasn't come by the close
+of the period it starts in moves to the next one without a signal.
+
+A one-off expense ("I know I'll pay 90.00 on the 21st") is a `fixed` item with
+`repeat: once`: reserved until it is paid, like rent.
+
+The line's detail lists what falls in the period and the parts put aside apart,
+each with its rhythm and date ("A part put aside · 385.00 of 420.00 · due 12
+Jan").
+
 ### Saving is committed, not spent
 
 Saving items behave like fixed items in the cascade (they come off the top),
@@ -175,6 +216,12 @@ next period.
   without it, the day of the month it is usually paid: the median day of its
   first payment in each of the last 6 calendar months before the period, once 2
   months have one. Until then it is flagged only when the period closes.
+  An occurrence of an item that doesn't come every month is flagged once its
+  date has passed (the end of its window for `about_weeks`), and stays flagged
+  in the periods after until it is paid, skipped or moved.
+- **Coming up.** In the last 10 days of a period, an occurrence of at least
+  50.00 that falls in the next period: what it is, when, and how much is
+  already put aside. Said once; closing it hides it for that occurrence.
 - **Salary late.** As above.
 
 ## Open
