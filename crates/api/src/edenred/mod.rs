@@ -552,7 +552,7 @@ async fn save(
     cards: &[Card],
 ) -> Result<Saved, ApiError> {
     // One at a time: the same setup finished twice connects once.
-    crate::transfers::lock(&mut **tx, user_id).await?;
+    crate::transfers::lock(tx, user_id).await?;
     let ids: Vec<String> = cards.iter().map(provider_account_id).collect();
     let known: Vec<Known> = sqlx::query_as(
         "SELECT a.id, a.name, a.provider_account_id, a.connection_id, c.provider
@@ -597,12 +597,12 @@ async fn save(
     };
     let remember_sealed = seal(
         service,
-        &mut **tx,
+        tx,
         EDENRED_REMEMBER_TOKEN.of(connection_id),
         remember,
     )
     .await?;
-    let pin_sealed = seal(service, &mut **tx, EDENRED_PIN.of(connection_id), pin).await?;
+    let pin_sealed = seal(service, tx, EDENRED_PIN.of(connection_id), pin).await?;
     sqlx::query(
         "INSERT INTO edenred_connections (id, user_id, email, remember_token_sealed, pin_sealed)
          VALUES ($2, $1, $3, $4, $5)
@@ -653,7 +653,7 @@ async fn save(
                 (id, name, false)
             }
         };
-        let uid = seal(service, &mut **tx, ACCOUNT_UID.of(account_id), &card.id).await?;
+        let uid = seal(service, tx, ACCOUNT_UID.of(account_id), &card.id).await?;
         sqlx::query("UPDATE accounts SET uid_sealed = $3 WHERE user_id = $1 AND id = $2")
             .bind(user_id)
             .bind(account_id)
