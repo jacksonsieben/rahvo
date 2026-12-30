@@ -476,7 +476,7 @@ pub fn shape(body: &[u8]) -> String {
             Value::Array(items) => {
                 out.push('[');
                 match items.first() {
-                    Some(_) if depth >= 3 => out.push('…'),
+                    Some(_) if depth >= 4 => out.push('…'),
                     Some(first) => of(first, depth + 1, out),
                     None => {}
                 }
@@ -484,7 +484,7 @@ pub fn shape(body: &[u8]) -> String {
             }
             Value::Object(fields) => {
                 out.push('{');
-                if depth >= 3 {
+                if depth >= 4 {
                     out.push('…');
                 } else {
                     for (n, (key, value)) in fields.iter().take(20).enumerate() {
@@ -590,7 +590,7 @@ mod tests {
         let shown = shape(body);
         assert_eq!(
             shown,
-            "{data: {token: string, n: number, list: [{a: bool}]}, x: null}"
+            "{data: {list: [{a: bool}], n: number, token: string}, x: null}"
         );
         assert!(!shown.contains("invented"));
         assert_eq!(shape(b""), "nothing");
