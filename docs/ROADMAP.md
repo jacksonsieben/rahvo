@@ -14,5 +14,5 @@ approved. Order after M3 is tentative.
 | M5 | Credit cards | [07](spec/07-credit-cards.md) (draft) | Card accounts, statements and their payment, instalments |
 | M6 | Investments | [08](spec/08-investments.md) | Trading 212: cash movements, deposits as savings, holdings and market value |
 | — | Net worth | [09](spec/09-net-worth.md) | How much you have, why it changed, and a projection. In steps: bank accounts with M4, cards with M5, investments with M6 |
-| — | Meal card | [10](spec/10-edenred.md) (draft) | Edenred Refeição: setup with the e-mail code and the PIN, automatic sync, manual import as plan B |
+| — | Meal card | [10](spec/10-edenred.md) (draft) | Edenred Refeição: setup with the e-mail code and the PIN, automatic sync, wait and backfill as plan B (no manual import) |
 | — | Later, no date | | Goals, recurring-item suggestions, shared finances, cash |
