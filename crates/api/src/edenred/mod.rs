@@ -36,6 +36,7 @@ use axum::{
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
 use rahvo_domain::edenred::{self as domain, SETUP_MINUTES};
+use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Postgres, Transaction};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
@@ -121,7 +122,9 @@ impl Edenred {
 
     /// Starts a person's setup, in place of the one they had.
     fn begin(&self, user_id: Uuid, session: Session) -> (Uuid, DateTime<Utc>) {
-        let id = Uuid::new_v4();
+        let mut bytes = [0u8; 16];
+        OsRng.fill_bytes(&mut bytes);
+        let id = uuid::Builder::from_random_bytes(bytes).into_uuid();
         let ends_at = self.ends_at();
         let mut setups = self.setups.lock().expect("not poisoned");
         let now = Instant::now();

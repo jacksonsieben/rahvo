@@ -286,7 +286,7 @@ impl World {
     }
 
     fn change(&self, change: impl FnOnce(&mut Fake)) {
-        change(&mut self.fake.lock().unwrap());
+        change(&mut *self.fake.lock().unwrap());
     }
 
     fn instead(&self, path: &'static str, status: StatusCode, body: Value) {
