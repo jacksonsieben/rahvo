@@ -1,0 +1,92 @@
+//! The preview's pretend Edenred answers the client as the real one does, so
+//! the preview can connect a meal card. No database.
+
+#[allow(dead_code)]
+#[path = "../examples/preview_edenred.rs"]
+mod preview_edenred;
+
+use preview_edenred::{CODE, PASSWORD, PIN};
+use rahvo_api::{
+    edenred::{EdenredApi, ErrorKind, Jar, PinSignIn, Refusal, Secret},
+    https,
+};
+
+const EMAIL: &str = "alex.doe@example.pt";
+
+async fn api() -> EdenredApi {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!(
+        "http://{}/edenred-customer/v2",
+        listener.local_addr().unwrap()
+    );
+    let router = preview_edenred::router();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    EdenredApi::at(https::Client::default(), address)
+}
+
+#[tokio::test]
+async fn its_login_connects_in_three_steps() {
+    let api = api().await;
+    let password = Secret::new(PASSWORD);
+    let mut jar = Jar::default();
+    let challenge = api.sign_in(&mut jar, EMAIL, &password).await.unwrap();
+    assert!(!jar.is_empty());
+    let token = api
+        .confirm(&mut jar, EMAIL, &password, &challenge, &Secret::new(CODE))
+        .await
+        .unwrap();
+    let pin = Secret::new(PIN);
+    let remember = api.remember(&mut jar, &token, EMAIL, &pin).await.unwrap();
+    let PinSignIn::Token(token) = api
+        .sign_in_with_pin(&mut jar, &remember, &pin)
+        .await
+        .unwrap()
+    else {
+        panic!("a token");
+    };
+    let cards = api.cards(&mut jar, &token).await.unwrap();
+    let types: Vec<&str> = cards.iter().map(|c| c.product_type.as_str()).collect();
+    assert_eq!(types, ["RESTAURANT", "EDUCATION"]);
+    assert_eq!(cards[0].number, "5xxx xxxx xxxx 4821");
+}
+
+#[tokio::test]
+async fn it_refuses_what_edenred_would() {
+    let api = api().await;
+    let wrong = api
+        .sign_in(&mut Jar::default(), EMAIL, &Secret::new("not it"))
+        .await
+        .unwrap_err();
+    assert_eq!(wrong.kind, ErrorKind::Refused(Refusal::Wrong));
+
+    let password = Secret::new(PASSWORD);
+    let mut jar = Jar::default();
+    let challenge = api.sign_in(&mut jar, EMAIL, &password).await.unwrap();
+    let code = Secret::new(CODE);
+    // Without step 1's cookie: 409.
+    let lost = api
+        .confirm(&mut Jar::default(), EMAIL, &password, &challenge, &code)
+        .await
+        .unwrap_err();
+    assert_eq!(lost.status, Some(409));
+    let wrong = api
+        .confirm(
+            &mut jar,
+            EMAIL,
+            &password,
+            &challenge,
+            &Secret::new("000000"),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(wrong.kind, ErrorKind::Refused(Refusal::Wrong));
+    let token = api
+        .confirm(&mut jar, EMAIL, &password, &challenge, &code)
+        .await
+        .unwrap();
+    let wrong = api
+        .remember(&mut jar, &token, EMAIL, &Secret::new("0000"))
+        .await
+        .unwrap_err();
+    assert_eq!(wrong.kind, ErrorKind::Refused(Refusal::Wrong));
+}

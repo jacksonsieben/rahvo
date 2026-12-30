@@ -3,7 +3,8 @@
 # which applies the migrations and serves the app, then the fake data of
 # seed.sql. Next to them, a pretend OpenID Connect provider ("Example ID"), to
 # try signing in with one, a pretend Enable Banking, to try connecting a bank,
-# a pretend Trading 212, to try connecting investments, and a pretend mail
+# a pretend Trading 212, to try connecting investments, a pretend Edenred, to
+# try connecting a meal card, and a pretend mail
 # server, which keeps what it is sent at /preview-mailbox/ to try confirming an
 # email. SIGTERM stops them all. Never for real data.
 set -eu
@@ -15,6 +16,7 @@ api=
 provider=
 bank=
 broker=
+edenred=
 mailbox=
 
 stop() {
@@ -23,6 +25,7 @@ stop() {
   if [ -n "$provider" ]; then kill -TERM "$provider" 2>/dev/null || true; fi
   if [ -n "$bank" ]; then kill -TERM "$bank" 2>/dev/null || true; fi
   if [ -n "$broker" ]; then kill -TERM "$broker" 2>/dev/null || true; fi
+  if [ -n "$edenred" ]; then kill -TERM "$edenred" 2>/dev/null || true; fi
   if [ -n "$mailbox" ]; then kill -TERM "$mailbox" 2>/dev/null || true; fi
   kill -TERM "$pg" 2>/dev/null || true
   wait
@@ -42,6 +45,9 @@ provider=$!
 preview-trading212 &
 broker=$!
 
+preview-edenred &
+edenred=$!
+
 preview-mailbox /usr/share/rahvo/web/preview-mailbox &
 mailbox=$!
 
@@ -55,7 +61,8 @@ until [ -s "$keys/master.key" ]; do
 done
 
 # As in crates/api/examples/preview_provider.rs, preview_bank.rs,
-# preview_trading212.rs and preview_mailbox.rs; nothing here is a secret.
+# preview_trading212.rs, preview_edenred.rs and preview_mailbox.rs; nothing
+# here is a secret.
 # Sign-up is open, as it needs a mail server: try it, the code goes to the mailbox.
 RAHVO_OIDC_ISSUER=http://127.0.0.1:8081 \
 RAHVO_OIDC_NAME='Example ID' \
@@ -66,6 +73,8 @@ RAHVO_ENABLEBANKING_APP_ID=00000000-0000-4000-8000-0000000000eb \
 RAHVO_ENABLEBANKING_KEY_FILE="$keys/key.pem" \
 RAHVO_SECRET_KEY_FILE="$keys/master.key" \
 RAHVO_TRADING212_URL=http://127.0.0.1:8083 \
+RAHVO_EDENRED_ENABLED=true \
+RAHVO_EDENRED_URL=http://127.0.0.1:8084/edenred-customer/v2 \
 RAHVO_SMTP_HOST=127.0.0.1 \
 RAHVO_SMTP_PORT=2525 \
 RAHVO_SMTP_SECURITY=none \
