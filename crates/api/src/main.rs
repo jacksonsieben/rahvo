@@ -5,6 +5,7 @@ use rahvo_api::{
     auth::{self, oauth::Providers},
     cli::{self, Command},
     config::{Config, SignUp},
+    edenred::Edenred,
     enable_banking::EnableBanking,
     mail::Mailer,
     open_banking::{self, OpenBanking},
@@ -147,6 +148,19 @@ async fn serve() -> Result<(), String> {
     if trading212.is_none() {
         tracing::info!("no master key: Trading 212 accounts can't be connected");
     }
+    let edenred = match (config.edenred_enabled, vault.clone()) {
+        (false, _) => None,
+        (true, None) => {
+            tracing::warn!("RAHVO_EDENRED_ENABLED, but no master key: Edenred stays off");
+            None
+        }
+        (true, Some(vault)) => {
+            if let Some(url) = &config.edenred_url {
+                tracing::warn!("Edenred stands in at {url}: its cards are pretend");
+            }
+            Some(Edenred::new(vault).with_url(config.edenred_url.clone()))
+        }
+    };
     let open_banking = match config.open_banking.zip(vault) {
         Some((open_banking, vault)) => {
             let api = match open_banking.url {
@@ -203,6 +217,7 @@ async fn serve() -> Result<(), String> {
         .with_providers(Providers::new(config.providers, config.public_url))
         .with_open_banking(open_banking)
         .with_trading212(trading212)
+        .with_edenred(edenred)
         .with_country(config.country);
     if let Some(open) = state.open_banking.clone() {
         // Four syncs a day of every connection, each at its own minutes.

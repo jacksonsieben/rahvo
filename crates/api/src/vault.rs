@@ -30,8 +30,13 @@ const HEADER_LEN: usize = 1 + 16 + NONCE_LEN;
 
 /// Every column that holds encrypted values, for the rotation. `tests/vault.rs`
 /// fails when a column named `…_sealed` is missing here.
-pub const SEALED_COLUMNS: &[SealedColumn] =
-    &[CONNECTION_SESSION, CONNECTION_CREDENTIALS, ACCOUNT_UID];
+pub const SEALED_COLUMNS: &[SealedColumn] = &[
+    CONNECTION_SESSION,
+    CONNECTION_CREDENTIALS,
+    ACCOUNT_UID,
+    EDENRED_REMEMBER_TOKEN,
+    EDENRED_PIN,
+];
 
 /// A connection's Enable Banking session id.
 pub const CONNECTION_SESSION: SealedColumn = SealedColumn {
@@ -49,6 +54,18 @@ pub const CONNECTION_CREDENTIALS: SealedColumn = SealedColumn {
 pub const ACCOUNT_UID: SealedColumn = SealedColumn {
     table: "accounts",
     column: "uid_sealed",
+};
+
+/// An Edenred connection's `rememberMeToken`, which signs it in with the PIN.
+pub const EDENRED_REMEMBER_TOKEN: SealedColumn = SealedColumn {
+    table: "edenred_connections",
+    column: "remember_token_sealed",
+};
+
+/// An Edenred connection's PIN.
+pub const EDENRED_PIN: SealedColumn = SealedColumn {
+    table: "edenred_connections",
+    column: "pin_sealed",
 };
 
 /// A `bytea` column of encrypted values, in a table whose key is `id uuid`.

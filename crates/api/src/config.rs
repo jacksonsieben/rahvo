@@ -67,6 +67,13 @@ pub struct Config {
     /// `RAHVO_TRADING212_URL`: the address of a stand-in for Trading 212 (the
     /// preview's). Trading 212's own when not set.
     pub trading212_url: Option<String>,
+    /// `RAHVO_EDENRED_ENABLED`: `true` lets people connect Edenred meal cards,
+    /// through the Edenred app's unofficial API (spec 10). Off by default; it
+    /// needs the master key too.
+    pub edenred_enabled: bool,
+    /// `RAHVO_EDENRED_URL`: the address of a stand-in for Edenred (the
+    /// preview's). Edenred's own when not set.
+    pub edenred_url: Option<String>,
     /// What connecting banks needs besides the master key:
     /// `RAHVO_ENABLEBANKING_APP_ID` and `RAHVO_ENABLEBANKING_KEY_FILE`. Without
     /// them no bank connects, and everything else works.
@@ -131,6 +138,14 @@ impl Config {
         if let Some(url) = &trading212_url {
             https::check_url(url).map_err(|error| format!("RAHVO_TRADING212_URL: {error}"))?;
         }
+        let edenred_enabled = var("RAHVO_EDENRED_ENABLED")
+            .map(|value| flag("RAHVO_EDENRED_ENABLED", &value))
+            .transpose()?
+            .unwrap_or(false);
+        let edenred_url = var("RAHVO_EDENRED_URL");
+        if let Some(url) = &edenred_url {
+            https::check_url(url).map_err(|error| format!("RAHVO_EDENRED_URL: {error}"))?;
+        }
         let open_banking = open_banking(var, &read, master_key.is_some())?;
         let country = match var("RAHVO_COUNTRY") {
             Some(value) => rahvo_domain::bank::country(&value).ok_or_else(|| {
@@ -148,10 +163,21 @@ impl Config {
             public_url,
             master_key,
             trading212_url,
+            edenred_enabled,
+            edenred_url,
             open_banking,
             country,
             smtp,
         })
+    }
+}
+
+/// A yes or no: `true` or `false`, `1` or `0`, `yes` or `no`.
+fn flag(name: &str, value: &str) -> Result<bool, String> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" | "on" => Ok(true),
+        "false" | "0" | "no" | "off" => Ok(false),
+        _ => Err(format!("{name} is true or false: {value}")),
     }
 }
 
@@ -758,6 +784,22 @@ mod tests {
         assert!(with(&[("RAHVO_TRADING212_URL", "http://127.0.0.1:8083")]).is_ok());
         let error = with(&[("RAHVO_TRADING212_URL", "http://t212.example.com")]).unwrap_err();
         assert!(error.contains("RAHVO_TRADING212_URL"), "{error}");
+    }
+
+    #[test]
+    fn edenred_is_off_unless_turned_on() {
+        let config = with(&[]).unwrap();
+        assert!(!config.edenred_enabled && config.edenred_url.is_none());
+        for (value, on) in [("true", true), ("1", true), ("false", false), ("no", false)] {
+            let config = with(&[("RAHVO_EDENRED_ENABLED", value)]).unwrap();
+            assert_eq!(config.edenred_enabled, on, "{value}");
+        }
+        let error = with(&[("RAHVO_EDENRED_ENABLED", "maybe")]).unwrap_err();
+        assert!(error.contains("RAHVO_EDENRED_ENABLED"), "{error}");
+
+        assert!(with(&[("RAHVO_EDENRED_URL", "http://127.0.0.1:8084")]).is_ok());
+        let error = with(&[("RAHVO_EDENRED_URL", "http://edenred.example.com")]).unwrap_err();
+        assert!(error.contains("RAHVO_EDENRED_URL"), "{error}");
     }
 
     #[test]

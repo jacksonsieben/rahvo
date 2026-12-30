@@ -15,6 +15,7 @@ mod category_rules;
 pub mod cli;
 pub mod config;
 mod connections;
+pub mod edenred;
 pub mod enable_banking;
 pub mod error;
 mod health;
@@ -74,6 +75,9 @@ pub struct AppState {
     pub open_banking: Option<Arc<open_banking::OpenBanking>>,
     /// What reading Trading 212 accounts needs. `None` without a master key.
     pub trading212: Option<Arc<trading212::Trading212>>,
+    /// What connecting Edenred cards needs. `None` unless it is turned on and
+    /// there is a master key.
+    pub edenred: Option<Arc<edenred::Edenred>>,
     /// The country whose banks the app lists first.
     pub country: String,
     /// What sends email. `None` without `RAHVO_SMTP_*`: then sign-up stays
@@ -93,6 +97,7 @@ impl AppState {
             providers: auth::oauth::Providers::default(),
             open_banking: None,
             trading212: None,
+            edenred: None,
             country: config::DEFAULT_COUNTRY.to_owned(),
             mail: None,
         }
@@ -137,6 +142,12 @@ impl AppState {
     /// Lets people connect Trading 212 accounts (off by default).
     pub fn with_trading212(mut self, trading212: Option<trading212::Trading212>) -> Self {
         self.trading212 = trading212.map(Arc::new);
+        self
+    }
+
+    /// Lets people connect Edenred meal cards (off by default).
+    pub fn with_edenred(mut self, edenred: Option<edenred::Edenred>) -> Self {
+        self.edenred = edenred.map(Arc::new);
         self
     }
 
@@ -185,6 +196,7 @@ fn money(state: AppState) -> Router<AppState> {
         .merge(connections::routes())
         .merge(sync::routes())
         .merge(trading212::routes())
+        .merge(edenred::routes())
         .merge(investments::routes())
         .merge(transfers::routes())
         .merge(review::routes())
