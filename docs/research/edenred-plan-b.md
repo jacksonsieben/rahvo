@@ -7,58 +7,69 @@ implementation, if any, gets an issue of its own.
 
 ## Resumo
 
-- **Recomendação: não construir um import agora.** O plano B é *esperar e
-  recuperar*: o Rahvo guarda tudo, marca o buraco, e quando a API volta (ou é
-  corrigida numa release) o primeiro sync preenche o buraco com a lista da
-  Edenred. A cadeia de saldos da spec 10 já diz se ficou tudo.
-- **Uma peça pequena que vale fazer:** enquanto a conta está parada, o mês
-  mostra-a como *desatualizada desde …*, e o plano conta o carregamento
-  previsto, para o mês não parecer mais rico do que é.
-- **Só se a pausa durar:** ler as notificações da Edenred (e-mail ou push) é a
-  única fonte sem trabalho mensal, mas depende do que a Edenred envia, e isso só
-  o operador sabe (perguntas no fim).
-- **Não:** o banco não vê os movimentos do cartão (o carregamento vem do
-  empregador para o cartão), e uma exportação mensal ninguém vai fazer.
+- **Plano B: esperar e recuperar.** O Rahvo guarda tudo e, quando a API volta
+  (ou é corrigida numa release), o primeiro sync preenche o buraco com a lista
+  da Edenred. A API devolve no máximo **60 movimentos**, uns 1 a 2 meses de uso:
+  uma falha mais curta que isso completa-se sem perda; uma mais longa deixa um
+  buraco registado, com datas e valor, e o saldo certo.
+- **A fazer:** enquanto a conta está parada, o mês mostra-a como *desatualizada
+  desde …*.
+- **Descartado:** ler e-mails ou push (a Edenred não envia nenhum), exportação
+  mensal (não existe), e o banco (não vê os movimentos do cartão).
 
-## What is known and what isn't
+## Decisions
 
-Nothing below was tried on a real account for this report: the Edenred site and
-app need a sign-in with 2FA, and the repository holds no real data. What spec 10
-measured, and what stays open:
+The operator's answers to the questions of the first version of this report:
 
-| Source | Known | Not known |
+| Question | Answer | Consequence |
 |---|---|---|
-| App API (`movementList`) | Every movement with the balance after it; no paging on the card | How far back one answer goes: all history, or the last N |
-| myedenred.pt | Lists movements after a 2FA sign-in | Whether it exports (CSV, PDF, Excel) |
-| App | Same list | Whether it can share or export it; whether it sends push per movement |
-| E-mail | Edenred e-mails the 2FA code | Whether it sends one per purchase, per top-up, or a monthly statement |
-| The user's bank | — | Nothing to know: the employer loads the card, the user's bank never sees a meal card movement |
+| Does Edenred e-mail each purchase, top-up, or a monthly statement? | No | No e-mail source: option 3 is dropped |
+| Does the app push a notification per purchase? | No | No push source: option 3 is dropped |
+| Is there an export on myedenred.pt or in the app? | No | No file to import: option 5 is dropped, and spec 10's open decision 5 has no export format to wait for |
+| How far back does one API answer go? | At most **60 movements**; the first sync doesn't reach the card's first movement | Sets how long an outage can last with no loss (option 1) |
+| Is an account that stops for a while and then fills itself acceptable? | Yes, including a recorded gap when the outage outlasts the 60 movements | Option 1 is the plan B |
 
-## The options
+## What else there is
 
-Cost is the work in Rahvo; fragility is how likely it breaks without anyone
-touching it; monthly effort is what the user does each month.
+- **The user's bank:** nothing. The employer loads the card; the user's bank
+  never sees a meal card movement.
+- **The balance alone**, in a partial break where the balance still comes
+  through and the list doesn't: one *unexplained difference* per sync would keep
+  the total right with no detail. In a full break the balance is gone too, and
+  spec 10's gap does the same at the next good sync. Kept as an idea, not built.
 
-### 1. Wait and backfill (recommended)
+## 1. Wait and backfill (the plan B)
 
 When the sync fails, spec 10 already keeps everything, records the failure
 (`error` or `reauth_required`) and, on the next good sync, links the new answer
-to the stored movements through the balance chain. If the answer reaches back
-past the last stored movement, the outage leaves **no hole at all**. If it
-doesn't, Rahvo records a gap with its dates and the amount it can't explain
-(`previous balance + movements ≠ new balance`), so nothing is invented and the
-total is still right.
+to the stored movements through the balance chain.
 
-- **Cost:** none beyond spec 10. A fix to the client, when the API changes, is a
-  Rahvo release, as for any connector.
+**How long an outage fits.** One answer holds the last 60 movements. The outage
+loses nothing as long as fewer than 60 movements happen between the last good
+sync and the next one: the oldest of the 60 then links to a stored movement.
+
+| Use of the card | Movements a month (invented) | Outage with no loss |
+|---|---|---|
+| Lunch every working day, 1 top-up | ~23 | ~2.5 months |
+| Lunch and some groceries | ~35 | ~1.5 months |
+| Several purchases a day | ~60 | ~1 month |
+
+So: **about a month in any case, often two.** A fix to the client after an API
+change is a Rahvo release, which fits well inside that.
+
+**If the outage is longer**, the oldest returned movement doesn't link to the
+newest stored one. Rahvo records a **gap** (spec 02) from the newest stored date
+to the oldest returned one, with the amount it can't explain
+(`balance before the oldest returned − newest stored balance`). Nothing is
+invented, the balance is right, and the month says which days are missing.
+
+- **Cost:** none beyond spec 10.
 - **Fragility:** the same as the connector: it works once the API works again.
 - **Monthly effort:** none.
-- **Weak spot:** a permanent block. Then the account stops at the last sync
-  date, which is honest but stale. Options 3 and 4 are for that case.
-- **To check first:** the *how far back* unknown in spec 10. If one answer goes
-  back months, an outage of weeks loses nothing.
+- **Weak spot:** a permanent block. The account stops at the last sync date,
+  honest but stale, which option 2 makes visible.
 
-### 2. Make a stale account visible in the month (small, worth doing)
+## 2. Make a stale account visible in the month (to build)
 
 While the account is not syncing, the month would otherwise show its last
 balance as current and count no meal spending since. The fix is presentation,
@@ -66,83 +77,25 @@ not data:
 
 - The account and the month say "Edenred: last synced on 3 Dec" (the banner
   spec 10 already has for `error`, carried to the month view).
-- If the plan has the monthly top-up as an item, the item stays
-  *expected* until a synced top-up matches it, as for any plan item. Nothing new.
+- If the plan has the monthly top-up as an item, the item stays *expected* until
+  a synced top-up matches it, as for any plan item. Nothing new.
+- Worth adding: when the outage gets close to the 60-movement limit (say, a
+  month since the last sync), the banner says that movements may start to be
+  lost from the history.
 
 - **Cost:** small, mostly in the app. **Fragility:** none. **Monthly effort:** none.
 
-### 3. Read Edenred's notifications (only if a long outage happens)
+## Dropped
 
-If Edenred sends a message per movement, it can feed Rahvo with no monthly
-work. Two shapes, depending on what exists:
-
-- **E-mail per movement.** The user sets up, once, a forwarding rule to an
-  address Rahvo reads (IMAP on a dedicated mailbox, or an inbound mail
-  endpoint). Rahvo parses date, merchant and amount, and the balance if the
-  e-mail has it. Cost: medium (Rahvo has no mail input today; it needs an IMAP
-  credential sealed like a bank session, and a parser per template).
-  Fragility: high; a new e-mail template breaks it silently, so it needs the
-  same `changed` detection as the API.
-- **Push on the phone.** Android can pass a notification's text to an
-  automation app, which calls Rahvo's API with a token (the access tokens of
-  #129 would need a write scope). iOS can't read another app's notifications, so
-  this is Android only. Cost: medium (an ingest endpoint and a parser).
-  Fragility: high, and it lives on the phone, outside the server.
-
-Both produce rows like the manual import of spec 10 (`source: manual`-like,
-deduplicated, voided by the synced movement when the API returns: open
-decision 6 holds). **Not worth building before** an outage has actually lasted
-long enough to matter, and before the operator confirms such messages exist.
-
-### 4. Balance only
-
-If, in a partial break, the balance still comes through and the movement list
-doesn't, Rahvo could write one *unexplained difference* line per sync (old
-balance → new balance). It keeps the totals right with no detail. In a full
-break the balance is gone too, so this covers little. Cost: small. Keep it as
-an idea; spec 10's gap already does the same at the next good sync.
-
-### 5. A monthly export or pasted text (rejected)
-
-Spec 10's *Plan B: manual import* and open decision 5. It needs someone to
-sign in with 2FA, export or copy, and upload every month. The operator has said
-nobody will. If the site turns out to have an export, it is still useful once,
-to fill **history before the first sync**, not as a monthly routine; that is a
-separate, optional feature.
-
-## Comparison
-
-| Option | Cost | Fragility | Monthly effort | Covers a permanent block |
-|---|---|---|---|---|
-| 1. Wait and backfill | none | as the connector | none | no |
-| 2. Stale account visible | small | none | none | shows it, doesn't fill it |
-| 3a. E-mail per movement | medium | high | none (one-time rule) | yes |
-| 3b. Push on Android | medium | high | none (one-time setup) | yes, Android only |
-| 4. Balance only | small | as the connector | none | no |
-| 5. Monthly export | medium | medium | **yes** | yes |
+- **3. Edenred's e-mails or push notifications:** Edenred sends neither.
+- **5. A monthly export or pasted text** (spec 10's *Plan B: manual import*):
+  there is no export, and nobody will copy movements by hand every month.
 
 ## Recommendation
 
-1. Keep **option 1** as the plan B: it is what spec 10 already does. Change
-   spec 10's *Plan B* section to say so, and move the manual import to "history
-   before the first sync, optional, later".
-2. Build **option 2** with or right after the connector issues (#118 and the
-   next ones). Open an issue for it.
-3. Do **not** build option 3 now. Reopen it if the connector is down for more
-   than a few weeks, and only for the channel the operator confirms exists.
-4. Do not build option 5 as a monthly routine.
-
-## Questions only the operator can answer
-
-1. **E-mails.** Do you get an e-mail from Edenred for each purchase, each
-   top-up, or once a month? If so, what does it contain (merchant, amount,
-   balance)? Send one with the amounts and names changed, if you can.
-2. **Push.** Does the Edenred app notify each purchase on the phone? Is the
-   phone Android or iPhone?
-3. **Export.** On myedenred.pt or in the app, is there a button to export or
-   download movements (CSV, PDF)? How far back does it go?
-4. **How far back the API goes.** When the connector runs on your card, does the
-   first sync start at the card's first movement (`oldest.balance −
-   oldest.amount = 0`)? This decides how long an outage can last with no loss.
-5. **How long is too long.** Is an Edenred account that stops for two weeks and
-   then fills itself acceptable? That is option 1's whole bet.
+1. **Option 1** is the plan B. Update spec 10: replace *Plan B: manual import*
+   with "wait and backfill", note the 60-movement limit in *History and paging*
+   and *Unknowns*, and close open decision 5 (no import).
+2. Open an issue for **option 2**, to build with or right after the connector
+   issues (#118 and the next ones).
+3. Nothing else.
