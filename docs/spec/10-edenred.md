@@ -30,19 +30,21 @@ Mockups: [docs/design/edenred/](../design/edenred/).
   alertam. Uma falha que dura 24 h aparece no app.
 - **No mês:** o carregamento (4040) é rendimento, nunca transferência nem
   rendimento principal. A compra (4010) é despesa, e o MCC ajuda a categorizar.
-- **Plano B:** o import manual de um ficheiro. O Rahvo ainda não tem import de
-  ficheiro; este spec define um, pequeno, só para esta conta.
+- **Plano B: esperar e recuperar.** Não há exportação nem import manual. O
+  próximo sync bom preenche o buraco pela cadeia de saldos; se a falha passar
+  dos 60 movimentos que a API devolve, fica um gap (spec 02) com datas e valor.
+  Enquanto não sincroniza, a conta e o mês mostram "última sincronização em …".
 
 **Decisões em aberto** (em [Open](#open), com a opção assumida em negrito):
 1 vale-refeição na cascata; 2 o tipo da conta; 3 guardar o e-mail para
-reautenticar; 4 quando o sync começa a contar como falha; 5 o formato do import
-manual; 6 o import manual numa conta sincronizada; 7 cartões que não são
+reautenticar; 4 quando o sync começa a contar como falha; 5 import manual
+(fechada: não há); 6 linhas manuais numa conta sincronizada; 7 cartões que não são
 Refeição; 8 a categoria da Edenred como sinal; 9 o conector desligado por padrão na
 instância.
 
-**A descobrir antes de implementar:** como funciona a paginação, até onde vai o
-histórico, o tamanho do PIN, e se a Edenred tem exportação de movimentos
-(veja [Unknowns](#unknowns-and-how-to-find-out)).
+**A descobrir antes de implementar:** se a paginação existe e o tamanho do PIN
+(veja [Unknowns](#unknowns-and-how-to-find-out)). Já se sabe: uma resposta traz
+no máximo 60 movimentos, e não há exportação.
 
 ## The Edenred app API
 
@@ -245,8 +247,8 @@ gives with its reported balance, movement by movement:
   already stored, or to the newest one. If the answer starts after the newest
   stored movement and doesn't link to it, history fell out of the window between
   two syncs: Rahvo records a **gap** (spec 02) from the newest stored date to the
-  oldest returned one. The manual import ([Plan B](#plan-b-manual-import)) can
-  fill it.
+  oldest returned one, with the amount it can't explain
+  ([Plan B](#plan-b-wait-and-backfill)). Nothing fills it later.
 - **At the first sync**, `oldest.balance − oldest.amount` is the balance before
   history starts. Zero means Rahvo has the card from its first movement.
   Anything else means older history exists, and it is cut. The account's
@@ -258,15 +260,16 @@ gives with its reported balance, movement by movement:
 
 The card endpoint is called **without paging parameters**. `startDate`,
 `endDate`, `limit` and `offset` exist only on the Creche and Estudante wallets.
-How many movements one call returns, and how far back, is not known yet
-([Unknowns](#unknowns-and-how-to-find-out)). The design holds either way:
+**One answer holds at most 60 movements**, the newest ones: about 1 to 2
+months of use. The first sync doesn't reach the card's first movement, so
+history starts at the oldest of those 60, and nothing earlier is claimed.
 
-- **If the answer is everything:** the first sync has the whole history.
-- **If it is cut** (the last N movements, or the last N days): Rahvo keeps what
-  it saw. 4 syncs a day are far more than a meal card's movements need to stay in
-  the window, so after the first sync nothing should fall out. The chain check
-  says so if it does. History before the first sync comes from the manual
-  import, if the user wants it.
+- Rahvo keeps what it saw. 4 syncs a day are far more than a meal card's
+  movements need to stay inside the 60, so while syncs work nothing falls out.
+  The chain check says so if it does.
+- An outage loses nothing while fewer than 60 movements happen in it; a longer
+  one leaves a gap ([Plan B](#plan-b-wait-and-backfill)).
+- History before the first sync can't be had: there is no export.
 - **If a paging parameter turns up later** (found by testing, or added by an app
   release), the first sync follows it, and the rest stays the same.
 
@@ -297,7 +300,7 @@ Connection status:
 |---|---|---|
 | `active` | The last run worked, or the failures are transient and younger than 24 h | "Synced 12:00". During the window or a 307: "Edenred is in maintenance · next try 07:15" (no warning colour) |
 | `reauth_required` | Edenred asks for the code again | A banner on the account and on Accounts: "Edenred asks you to sign in again", with a link to **Re-authenticate**. Notified once |
-| `error` | **Every run failed for 24 h** (the window's hours don't count: a run that isn't scheduled doesn't fail), or `changed` on 3 runs in a row | A banner: "Rahvo can't sync Edenred since 16 Dec, 12:00", the last error in plain words, **Try now** and **Import a file**. Notified once |
+| `error` | **Every run failed for 24 h** (the window's hours don't count: a run that isn't scheduled doesn't fail), or `changed` on 3 runs in a row | A banner: "Rahvo can't sync Edenred since 16 Dec, 12:00", the last error in plain words, **Try now**, also on the month ([Plan B](#plan-b-wait-and-backfill)). Notified once |
 
 - The maintenance redirect has been seen lasting about 36 h. It doesn't count
   towards `error` (open decision 4): the account says "in maintenance since
@@ -354,57 +357,33 @@ Rahvo has erased.
   €87.05 on the meal card, only for food".
 - **Net worth** (spec 09) counts the card's balance as an account.
 
-## Plan B: manual import
+## Plan B: wait and backfill
 
-When the API changes, Edenred blocks it, or the user doesn't want to give Rahvo
-their PIN, the card can still be kept up to date by hand, from a file.
+From the research in [edenred-plan-b](../research/edenred-plan-b.md). Edenred
+has no export, on myedenred.pt or in the app, and sends no e-mail or push per
+movement. The user's bank never sees the card. So there is **no manual import**:
+when the API changes, Edenred blocks it or it is down, Rahvo keeps everything and
+waits, and the next good sync fills the hole.
 
-### Where the data comes from
-
-What the test showed and what still needs checking:
-
-- **The Edenred site** (myedenred.pt) lists a card's movements after a sign-in
-  with 2FA. Whether it has an *export* (CSV, Excel or PDF) is not confirmed. If
-  it does, that is the file to read.
-- **The Edenred app** shows the same list. Whether it can share or export it is
-  not confirmed.
-- **A copy of the list**: selecting the movements on the site and pasting them is
-  always possible, and gives date, text and amount per line.
-
-### What Rahvo has today
-
-There is **no file import** yet. The only manual path is a transaction written
-by hand, and only on an account kept by hand (spec 02). This spec adds a small
-one, for this account only, built on what exists:
-
-- A new screen, **Import movements**, on the Edenred account (or on any account
-  kept by hand, if it is later opened to them). It takes a file or pasted text.
-- The parser reads, per line: date (and time, if given), description, amount
-  with sign, and balance after, if given. Its first format is whatever the
-  Edenred export turns out to be (open decision 5). Until that is known, it
-  reads pasted text and a simple CSV (`date;description;amount[;balance]`).
-- **A preview before anything is written**: how many lines were read, how many
-  are new, already there or can't be read, and the dates they cover. Nothing is
-  saved until **Import**.
-- Each line becomes a transaction with `source: manual` and the file's name and
-  line in `raw`, so it shows where it came from. They are manual, so the user can
-  edit and delete them, as any manual transaction (spec 01).
-- **Duplicates.** A line is "already there" when the account has a transaction
-  with the same Lisbon date and amount, and the same balance if both have one. A
-  match with no balance on either side, when the day has two equal amounts, is
-  shown as "maybe already there" and left out unless the user ticks it.
-- The flow and the categories come from the same rules as synced movements: a
-  positive amount on this account is a top-up, a negative one a purchase.
-
-### On an account that also syncs
-
-When the API works again after a manual stretch, synced movements arrive for
-days that already have manual ones. Open decision 6 assumes **the synced
-movement wins**: when a synced movement matches a manual one (same date and
-amount, and the same balance if the manual one had it), the manual one is voided
-(spec 01: a void, not a delete, so it can be brought back) and the sync's row
-takes its flow, category and plan item. Unmatched manual rows stay, and the
-balance chain says whether they fit.
+- **The next good sync backfills.** It reads the last 60 movements
+  ([History and paging](#history-and-paging)) and links them to the stored ones
+  through the [balance chain](#the-balance-chain). Nothing is lost as long as
+  fewer than 60 movements happened since the last good sync: about a month for
+  heavy use, often two (a lunch every working day is ~23 a month). A fix after
+  an API change is a Rahvo release, which fits well inside that.
+- **A longer outage leaves a gap.** The oldest returned movement doesn't link to
+  the newest stored one. Rahvo records a **gap** (spec 02) from the newest stored
+  date to the oldest returned one, with the amount it can't explain
+  (`oldest.balance − oldest.amount − newest stored balance`). Nothing is
+  invented, the balance is right, and the month says which days are missing.
+- **The stale account is visible.** While the connection doesn't sync, the
+  account and the month show "Edenred: last synced on 3 Dec" (the `error` banner
+  of [Errors and status](#errors-and-status), carried to the month). Its last
+  balance is not shown as if it were current.
+- **Close to the limit, it says so.** About a month after the last good sync
+  (30 days), the notice adds: "Older movements may start to drop out of the
+  history." A plan item for the top-up stays *expected* until a synced top-up
+  matches it, as any plan item.
 
 ## Risks
 
@@ -418,7 +397,7 @@ balance chain says whether they fit.
   decision 9).
 - **It will change.** The `appVersion`, the paths, the fields and the sign-in may
   change with any app release. Rahvo detects it (`changed`), stops, keeps
-  everything, and offers the import. A fix is a Rahvo release. The `appVersion`
+  everything, and backfills once fixed ([Plan B](#plan-b-wait-and-backfill)). A fix is a Rahvo release. The `appVersion`
   sent is kept in one place in code, with the date it was last checked.
 - **Keeping the PIN.** The PIN plus the `rememberMeToken` sign in to the Edenred
   account without the e-mail code: together they can see the balance and the
@@ -431,9 +410,9 @@ balance chain says whether they fit.
   real app, rate-limit the server's address, or ask for the code on every
   sign-in. Each shows up as `reauth_required` (a challenge every time) or
   `error`. Rahvo doesn't try to get around it: no faking a device, no solving a
-  challenge alone. The account stops syncing, keeps its history, and the import
-  takes over. If a re-authentication is challenged again on the next sync, the
-  app says the connector no longer works and suggests the import.
+  challenge alone. The account stops syncing, keeps its history, and shows since
+  when it is stale. If a re-authentication is challenged again on the next sync,
+  the app says the connector no longer works.
 - **The account gets locked.** Repeated failed PINs might lock the user's Edenred
   account. Rahvo never retries a refused PIN: one refusal goes to
   `reauth_required`.
@@ -447,12 +426,12 @@ into this spec, without real data:
 
 | Unknown | How to find out | If it turns out badly |
 |---|---|---|
-| How many movements the card endpoint returns, and how far back | Count `movementList` and look at its oldest date. Check whether `oldest.balance − oldest.amount` is 0. Ask again in a month: does the oldest date move (a time window) or stay (all history)? | Cut history: as in [History and paging](#history-and-paging). The import fills the past if the user wants it |
+| How many movements the card endpoint returns, and how far back | **Known: at most 60, the newest.** The first sync doesn't reach the card's first movement | Cut history, as in [History and paging](#history-and-paging); an outage past 60 movements leaves a gap |
 | Whether the card endpoint takes paging parameters | Call it with `startDate`/`endDate`, `limit`/`offset`, `page`/`size`, and compare the answers. Look at the app's traffic when scrolling down its movement list | None: Rahvo reads what one call gives |
 | Whether `/protected/pin` sets a new PIN or checks the app's PIN, and its length | Run step 3 with a PIN different from the app's, then open the phone app | If it *sets* one, the form says "choose a PIN for Rahvo" instead |
 | The 2FA code's length and validity | Read the Edenred e-mail; try a code after 5, 10 and 15 minutes | Only the wording of step 2 changes |
 | Other movement types (refunds, reversals, fees) | Watch the run logs for types other than 4010 and 4040 | Name them in [Movements](#movements-to-transactions) |
-| Whether the site or the app exports movements, and in what format | Look in myedenred.pt and the app | No export: the import reads pasted text only |
+| Whether the site or the app exports movements | **Known: neither does**, and Edenred sends no e-mail or push per movement | No manual import ([Plan B](#plan-b-wait-and-backfill)) |
 | How long a `rememberMeToken` lives | Keep the test running; note when a challenge first appears | Short: re-authentication becomes routine, and the connector may not be worth keeping |
 
 ## Open
@@ -475,11 +454,12 @@ Decisions for the operator. The option this spec assumes is in bold.
 4. **When it counts as failing.** **24 h of failed scheduled runs, not counting
    the window or the maintenance redirect.** Or count the maintenance redirect
    too, so a 36 h maintenance shows as `error` after 24 h.
-5. **The import's format.** **Pasted text and a simple CSV**, until the Edenred
-   export's format is known. Then that format first. Or wait for the export and
-   build only that.
-6. **Manual rows on a synced account.** **The synced movement voids the manual
-   one that matches it** (above). Or both are kept and the user picks in Review.
+5. **The import's format.** *Closed:* there is no manual import. Edenred has no
+   export, and nobody copies movements by hand every month
+   ([Plan B](#plan-b-wait-and-backfill)).
+6. **Manual rows on a synced account.** **The synced movement voids a manual
+   transaction the user wrote by hand that matches it** (same date and amount).
+   Or both are kept and the user picks in Review.
 7. **Cards that are not Refeição.** **Only `productType: RESTAURANT` becomes an
    account.** Others (Creche, Estudante, gift cards) are listed as "not supported
    yet". Or every card becomes an account, with paging done for the wallets that
