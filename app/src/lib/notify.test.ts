@@ -18,6 +18,7 @@ const CONNECTION: Connection = {
   stopped_at: null,
   removed: false,
   trading212: null,
+  edenred: null,
 };
 const on = (day: string) => new Date(`${day}T12:00:00Z`);
 

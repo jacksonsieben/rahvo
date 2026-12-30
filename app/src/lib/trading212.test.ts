@@ -18,6 +18,7 @@ const CONNECTION: Connection = {
   stopped_at: null,
   removed: false,
   trading212: null,
+  edenred: null,
 };
 
 beforeEach(() => setLocale('en'));

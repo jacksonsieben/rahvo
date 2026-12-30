@@ -63,6 +63,8 @@ pub enum ConnectionProvider {
     Bank,
     /// A Trading 212 account, with a key its owner made.
     Trading212,
+    /// An Edenred meal card, through the Edenred app's API (spec 10).
+    Edenred,
 }
 
 /// An item of `GET /api/connections`: one access to one bank, or one Trading 212
@@ -72,9 +74,9 @@ pub enum ConnectionProvider {
 pub struct Connection {
     pub id: Uuid,
     pub provider: ConnectionProvider,
-    /// The bank's name, or `Trading 212`.
+    /// The bank's name, `Trading 212` or `Edenred`.
     pub institution: String,
-    /// The bank's; null for Trading 212.
+    /// The bank's; null for Trading 212 and Edenred.
     pub country: Option<String>,
     pub status: ConnectionStatus,
     /// When the access ends, in RFC 3339. Null for a Trading 212 key without an
@@ -105,6 +107,8 @@ pub struct Connection {
     pub removed: bool,
     /// Only for Trading 212.
     pub trading212: Option<Trading212Details>,
+    /// Only for Edenred.
+    pub edenred: Option<crate::edenred::EdenredDetails>,
 }
 
 /// Why days are missing from an account.

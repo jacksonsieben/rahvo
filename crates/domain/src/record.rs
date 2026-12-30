@@ -18,14 +18,18 @@ pub enum AccountKind {
     Investment,
     /// A debt: its balance is below zero when something is owed (spec 07).
     CreditCard,
+    /// A meal card, such as Edenred Refeição (spec 10): money the employer
+    /// loads, spent only on food. Rahvo adds one when it connects the card.
+    MealCard,
 }
 
 impl AccountKind {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Checking,
         Self::Savings,
         Self::Investment,
         Self::CreditCard,
+        Self::MealCard,
     ];
 
     /// The value stored and sent.
@@ -35,6 +39,7 @@ impl AccountKind {
             Self::Savings => "savings",
             Self::Investment => "investment",
             Self::CreditCard => "credit_card",
+            Self::MealCard => "meal_card",
         }
     }
 
@@ -257,6 +262,7 @@ mod tests {
         assert!(AccountKind::Investment.holds_savings());
         assert!(!AccountKind::Checking.holds_savings());
         assert!(!AccountKind::CreditCard.holds_savings());
+        assert!(!AccountKind::MealCard.holds_savings());
         for kind in AccountKind::ALL {
             assert_eq!(AccountKind::parse(kind.as_str()), Some(kind));
         }
