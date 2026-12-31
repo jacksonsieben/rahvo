@@ -377,6 +377,9 @@ struct Row {
     rule_id: Option<Uuid>,
     confidence_pct: Option<i32>,
     outside_plan: bool,
+    meal_at: Option<DateTime<Utc>>,
+    meal_balance_minor: Option<i64>,
+    meal_mcc: Option<String>,
     #[sqlx(flatten)]
     given: Given,
 }
@@ -439,6 +442,14 @@ impl Row {
             category_rule_id: row.given.rule(),
             suggestion,
             transfer,
+            meal_card: row
+                .meal_at
+                .zip(row.meal_balance_minor)
+                .map(|(at, balance_minor)| api::MealCardMovement {
+                    at,
+                    balance_minor,
+                    mcc: row.meal_mcc,
+                }),
         })
     }
 }
@@ -454,7 +465,13 @@ macro_rules! select_rows {
                     s.other_account_id, s.other_transaction_id,
                     s.other_booked_on, s.in_transit, s.source AS transfer_source,
                     s.rule_id, s.confidence_pct,
-                    (l.transaction_id IS NOT NULL AND l.plan_item_id IS NULL) AS outside_plan, ",
+                    (l.transaction_id IS NOT NULL AND l.plan_item_id IS NULL) AS outside_plan,
+                    CASE WHEN a.kind = 'meal_card' THEN (t.raw ->> 'at')::timestamptz END
+                        AS meal_at,
+                    CASE WHEN a.kind = 'meal_card' THEN (t.raw ->> 'balance_minor')::bigint END
+                        AS meal_balance_minor,
+                    CASE WHEN a.kind = 'meal_card' THEN NULLIF(t.raw #>> '{movement,mcc}', '0') END
+                        AS meal_mcc, ",
             given_columns!(),
             " FROM ",
             $from,

@@ -559,6 +559,25 @@ pub struct Transaction {
     pub suggestion: Option<CategorySuggestion>,
     /// The other side, when it is one of a transfer between the user's accounts.
     pub transfer: Option<TransactionTransfer>,
+    /// What Edenred says besides of a movement of a meal card. Absent for any
+    /// other transaction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub meal_card: Option<MealCardMovement>,
+}
+
+/// A movement of a meal card, as Edenred gives it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct MealCardMovement {
+    /// When it happened, to the millisecond: the order of a day's movements.
+    #[ts(type = "string")]
+    pub at: DateTime<Utc>,
+    /// What was on the card after it.
+    #[ts(type = "number")]
+    pub balance_minor: i64,
+    /// The shop's merchant category code; null for a top-up.
+    pub mcc: Option<String>,
 }
 
 /// The other side of a transfer, as seen from one of its transactions.
