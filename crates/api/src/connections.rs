@@ -900,7 +900,10 @@ struct ConnectionRow {
     environment: Option<String>,
     key_end: Option<String>,
     key_added_at: Option<chrono::DateTime<Utc>>,
+    sync_offset: i32,
+    failing_since: Option<chrono::DateTime<Utc>>,
     edenred_email: Option<String>,
+    maintenance_since: Option<chrono::DateTime<Utc>>,
 }
 
 async fn connections(
@@ -923,7 +926,8 @@ pub(crate) async fn one_connection(
 }
 
 /// The user's connections, oldest first, or only the one `only`. A Trading 212
-/// one whose key was erased is not there any more; its account is.
+/// one whose key was erased, or an Edenred one that was removed, is not there any
+/// more; its account is.
 async fn list_connections(
     state: &AppState,
     user_id: Uuid,
@@ -933,11 +937,12 @@ async fn list_connections(
         "SELECT c.id, c.provider, c.institution, c.country, c.status, c.consent_expires_at,
                 c.created_at, c.synced_at, c.last_error, c.on_demand_at, c.snoozed_until,
                 c.ended_at, c.removed_at, c.environment, c.key_end, c.key_added_at,
-                e.email AS edenred_email
+                c.sync_offset, c.failing_since, e.email AS edenred_email, e.maintenance_since
          FROM connections c
          LEFT JOIN edenred_connections e ON e.user_id = c.user_id AND e.id = c.id
          WHERE c.user_id = $1 AND ($2::uuid IS NULL OR c.id = $2)
            AND (c.provider <> 'trading212' OR c.credentials_sealed IS NOT NULL)
+           AND (c.provider <> 'edenred' OR e.id IS NOT NULL)
          ORDER BY c.created_at, c.id",
     )
     .bind(user_id)
@@ -987,6 +992,7 @@ async fn list_connections(
                     Status::Expired => api::ConnectionStatus::Expired,
                     Status::Revoked => api::ConnectionStatus::Revoked,
                     Status::Error => api::ConnectionStatus::Error,
+                    Status::ReauthRequired => api::ConnectionStatus::ReauthRequired,
                 },
                 consent_expires_at: row.consent_expires_at,
                 created_at: row.created_at,
@@ -1008,7 +1014,16 @@ async fn list_connections(
                 trading212,
                 edenred: row
                     .edenred_email
-                    .map(|email| api_types::edenred::EdenredDetails { email }),
+                    .map(|email| api_types::edenred::EdenredDetails {
+                        email,
+                        next_sync_at: if status.is_over() {
+                            None
+                        } else {
+                            rahvo_domain::edenred::next_slot(now, i64::from(row.sync_offset))
+                        },
+                        maintenance_since: row.maintenance_since,
+                        failing_since: row.failing_since,
+                    }),
             })
         })
         .collect()
@@ -1247,6 +1262,7 @@ async fn update_account(
 struct MergeRow {
     id: Uuid,
     by_hand: bool,
+    kind: String,
     currency: String,
     connection_id: Option<Uuid>,
     provider_account_id: Option<String>,
@@ -1288,7 +1304,7 @@ async fn merge(
     }
     crate::transfers::lock(&mut tx, user.id).await?;
     let rows: Vec<MergeRow> = sqlx::query_as(
-        "SELECT a.id, a.by_hand, a.currency, a.connection_id, a.provider_account_id,
+        "SELECT a.id, a.by_hand, a.kind, a.currency, a.connection_id, a.provider_account_id,
                 a.uid_sealed, a.iban, a.history_start, a.synced_at, a.shared,
                 EXISTS (SELECT 1 FROM transactions t
                         WHERE t.user_id = a.user_id AND t.account_id = a.id
@@ -1339,6 +1355,10 @@ async fn merge(
             "account_not_connected",
             "Only an account of a bank connection takes in one kept by hand",
         ));
+    }
+    // The account that stays would be of another kind (spec 10).
+    if synced.kind == "meal_card" {
+        return Err(crate::record::meal_card_by_hand_error());
     }
     if !manual.by_hand {
         return Err(ApiError::conflict(

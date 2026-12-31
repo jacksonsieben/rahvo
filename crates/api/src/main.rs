@@ -5,7 +5,7 @@ use rahvo_api::{
     auth::{self, oauth::Providers},
     cli::{self, Command},
     config::{Config, SignUp},
-    edenred::Edenred,
+    edenred::{self, Edenred},
     enable_banking::EnableBanking,
     mail::Mailer,
     open_banking::{self, OpenBanking},
@@ -226,6 +226,10 @@ async fn serve() -> Result<(), String> {
     if let Some(service) = state.trading212.clone() {
         // The same four, of what each account is worth and what moved in it.
         trading212::sync::schedule(state.pool.clone(), service);
+    }
+    if let Some(service) = state.edenred.clone() {
+        // Four too, none during Edenred's nightly maintenance.
+        edenred::sync::schedule(state.pool.clone(), service);
     }
     // Whoever's transfers were never matched, or by an older matcher.
     rahvo_api::transfers::schedule(state.pool.clone());

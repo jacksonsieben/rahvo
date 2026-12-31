@@ -36,15 +36,18 @@ pub enum Status {
     Revoked,
     /// Syncs keep failing for another reason.
     Error,
+    /// Edenred asks for the code it e-mails again (spec 10).
+    ReauthRequired,
 }
 
 impl Status {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Active,
         Self::Expiring,
         Self::Expired,
         Self::Revoked,
         Self::Error,
+        Self::ReauthRequired,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -54,6 +57,7 @@ impl Status {
             Self::Expired => "expired",
             Self::Revoked => "revoked",
             Self::Error => "error",
+            Self::ReauthRequired => "reauth_required",
         }
     }
 
@@ -68,7 +72,7 @@ impl Status {
     /// An access without a known end (a Trading 212 key) never gets there.
     pub fn at(self, expires_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Self {
         match (self, expires_at) {
-            (Self::Revoked, _) => Self::Revoked,
+            (Self::Revoked | Self::ReauthRequired, _) => self,
             (_, Some(end)) if end <= now => Self::Expired,
             (Self::Error, _) => Self::Error,
             (_, Some(end)) if end - now <= Duration::days(WARNING_DAYS) => Self::Expiring,
@@ -78,7 +82,7 @@ impl Status {
 
     /// Whether the access is over: nothing syncs until it is renewed.
     pub fn is_over(self) -> bool {
-        matches!(self, Self::Expired | Self::Revoked)
+        matches!(self, Self::Expired | Self::Revoked | Self::ReauthRequired)
     }
 
     /// Whether to ask for a renewal at `now`: from `expiring` on, unless the
@@ -316,6 +320,7 @@ mod tests {
         let now = at("2027-01-01T00:00:00Z");
         assert_eq!(Status::Revoked.at(ends, now), Status::Revoked);
         assert_eq!(Status::Error.at(ends, now), Status::Error);
+        assert_eq!(Status::ReauthRequired.at(None, now), Status::ReauthRequired);
         assert_eq!(
             Status::Error.at(ends, at("2027-02-01T00:00:00Z")),
             Status::Expired
@@ -337,6 +342,7 @@ mod tests {
             (Status::Expiring, true),
             (Status::Expired, true),
             (Status::Revoked, true),
+            (Status::ReauthRequired, true),
         ] {
             assert_eq!(status.warns(None, now), warns, "{status:?}");
             let later = now + Duration::hours(SNOOZE_HOURS);

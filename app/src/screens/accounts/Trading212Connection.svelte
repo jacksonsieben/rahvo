@@ -38,6 +38,8 @@
     expired: 'accounts.expired',
     revoked: 't212.key_refused',
     error: 'accounts.error',
+    // Only an Edenred connection gets here.
+    reauth_required: 'accounts.reauth_required',
   } as const satisfies Record<Connection['status'], MessageKey>;
 
   let now = $state(new Date());

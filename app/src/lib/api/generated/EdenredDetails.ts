@@ -8,4 +8,17 @@ export type EdenredDetails = {
  * The e-mail it signs in with, to fill in the form when it must sign in
  * again. The password is never kept.
  */
-email: string, };
+email: string, 
+/**
+ * When it syncs on its own next: never between 01:00 and 07:00 in Lisbon.
+ * Null when it must sign in again first.
+ */
+next_sync_at: string | null, 
+/**
+ * Since when Edenred is in maintenance, outside its nightly one.
+ */
+maintenance_since: string | null, 
+/**
+ * Since when every sync fails. After 24 hours the status is `error`.
+ */
+failing_since: string | null, };

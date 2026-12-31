@@ -16,6 +16,11 @@ use uuid::Uuid;
 pub struct NewEdenredSetup {
     pub email: String,
     pub password: String,
+    /// The connection that signs in again. Refused at the end when the login has
+    /// none of its cards.
+    #[serde(default)]
+    #[ts(optional, type = "string | null")]
+    pub connection_id: Option<Uuid>,
 }
 
 /// Answer to step 1, and to `POST /api/edenred/setup/{setup_id}/resend`.
@@ -89,6 +94,16 @@ pub struct EdenredDetails {
     /// The e-mail it signs in with, to fill in the form when it must sign in
     /// again. The password is never kept.
     pub email: String,
+    /// When it syncs on its own next: never between 01:00 and 07:00 in Lisbon.
+    /// Null when it must sign in again first.
+    #[ts(type = "string | null")]
+    pub next_sync_at: Option<DateTime<Utc>>,
+    /// Since when Edenred is in maintenance, outside its nightly one.
+    #[ts(type = "string | null")]
+    pub maintenance_since: Option<DateTime<Utc>>,
+    /// Since when every sync fails. After 24 hours the status is `error`.
+    #[ts(type = "string | null")]
+    pub failing_since: Option<DateTime<Utc>>,
 }
 
 // By hand, so that no log ever has a password, a code or a PIN.
@@ -119,6 +134,7 @@ mod tests {
         let setup = NewEdenredSetup {
             email: "alex@example.com".into(),
             password: "an invented password".into(),
+            connection_id: None,
         };
         let code = EdenredCode {
             code: "123456".into(),

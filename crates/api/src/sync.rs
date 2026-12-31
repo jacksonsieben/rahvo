@@ -34,6 +34,7 @@ use uuid::Uuid;
 use crate::{
     ApiError, AppState,
     auth::CurrentUser,
+    edenred,
     enable_banking::{
         self, AccountUid, Balance, Direction, EnableBanking, ErrorKind, FetchedTransaction, Psu,
         TransactionQuery, TransactionStatus,
@@ -68,7 +69,7 @@ pub enum Trigger {
 }
 
 impl Trigger {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Scheduled => "scheduled",
             Self::OnDemand => "on_demand",
@@ -94,6 +95,7 @@ pub enum Synced {
 enum Source {
     Bank(Arc<OpenBanking>),
     Trading212(Arc<trading212::Trading212>),
+    Edenred(Arc<edenred::Edenred>),
 }
 
 async fn sync_now(
@@ -103,25 +105,25 @@ async fn sync_now(
     headers: HeaderMap,
 ) -> Result<Json<Vec<api::SyncRun>>, ApiError> {
     let now = Utc::now();
-    let found: Option<(String, Option<DateTime<Utc>>)> = sqlx::query_as(
-        "SELECT provider, on_demand_at FROM connections
+    let found: Option<(String, String, Option<DateTime<Utc>>)> = sqlx::query_as(
+        "SELECT provider, status, on_demand_at FROM connections
          WHERE user_id = $1 AND id = $2
-           AND (provider <> 'trading212' OR credentials_sealed IS NOT NULL)",
+           AND (provider <> 'trading212' OR credentials_sealed IS NOT NULL)
+           AND (provider <> 'edenred' OR removed_at IS NULL)",
     )
     .bind(user.id)
     .bind(id)
     .fetch_optional(&state.pool)
     .await?;
-    let (provider, last) = found.ok_or_else(no_connection)?;
+    let (provider, status, last) = found.ok_or_else(no_connection)?;
     // What the server needs for it, before the click counts.
     let source = if provider == "trading212" {
         Source::Trading212(trading212::service(&state)?.clone())
     } else if provider == "edenred" {
-        // Spec 10's sync comes in a later step.
-        return Err(ApiError::conflict(
-            "edenred_sync_unavailable",
-            "Edenred cards don't sync yet",
-        ));
+        if Status::parse(&status).is_some_and(Status::is_over) {
+            return Err(edenred::sync::sign_in_again());
+        }
+        Source::Edenred(edenred::service(&state)?.clone())
     } else {
         Source::Bank(state.open_banking.clone().ok_or_else(|| {
             ApiError::conflict(
@@ -152,6 +154,9 @@ async fn sync_now(
         Source::Trading212(service) => {
             let trigger = trading212::sync::Trigger::OnDemand;
             trading212::sync::run(&state.pool, &service, user.id, id, trigger).await?;
+        }
+        Source::Edenred(service) => {
+            edenred::sync::run(&state.pool, &service, user.id, id, Trigger::OnDemand).await?;
         }
     }
     let mut db = state.pool.acquire().await?;
@@ -1341,7 +1346,7 @@ fn read_one(fetched: &FetchedTransaction) -> Option<Option<Read>> {
     }))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 

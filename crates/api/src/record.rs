@@ -100,6 +100,7 @@ struct GapRow {
     from_on: NaiveDate,
     to_on: NaiveDate,
     reason: String,
+    unexplained_minor: Option<i64>,
 }
 
 async fn accounts(
@@ -228,7 +229,7 @@ async fn gaps(
     user_id: Uuid,
 ) -> Result<HashMap<Uuid, Vec<AccountGap>>, ApiError> {
     let rows: Vec<GapRow> = sqlx::query_as(
-        "SELECT account_id, from_on, to_on, reason FROM account_gaps
+        "SELECT account_id, from_on, to_on, reason, unexplained_minor FROM account_gaps
          WHERE user_id = $1 ORDER BY from_on, to_on",
     )
     .bind(user_id)
@@ -242,8 +243,10 @@ async fn gaps(
             reason: match row.reason.as_str() {
                 "consent_lapsed" => GapReason::ConsentLapsed,
                 "not_synced" => GapReason::NotSynced,
+                "missing_movement" => GapReason::MissingMovement,
                 other => return Err(unexpected("gap reason", other)),
             },
+            unexplained_minor: row.unexplained_minor,
         });
     }
     Ok(gaps)

@@ -1,5 +1,5 @@
-//! An Edenred meal card (spec 10): connecting it in three steps, and what is
-//! kept of it.
+//! An Edenred meal card (spec 10): connecting it in three steps, what is kept
+//! of it, and removing it.
 //!
 //! | Route | What |
 //! |---|---|
@@ -8,6 +8,12 @@
 //! | `POST /api/edenred/setup/{id}/code` | step 2: the code |
 //! | `POST /api/edenred/setup/{id}/pin` | step 3: the PIN; then the connection and an account per meal card |
 //! | `DELETE /api/edenred/setup/{id}` | ends the setup |
+//! | `DELETE /api/edenred/connections/{id}` | erases what signs it in; the accounts and their history stay |
+//!
+//! A connection signs in again with the same three steps: step 1 says which one
+//! it renews. `GET /api/connections`, "Sync now" and the list of syncs are the
+//! ones banks have ([`crate::connections`], [`crate::sync`]). [`sync`] reads the
+//! cards.
 //!
 //! A setup lives in memory only, for [`SETUP_MINUTES`] from step 1: Edenred's
 //! cookies, the e-mail, the password, the `challengeId` and step 2's token.
@@ -19,6 +25,7 @@
 //! (`RAHVO_EDENRED_ENABLED`), and it needs the master key.
 
 mod client;
+pub mod sync;
 
 use std::{
     collections::HashMap,
@@ -38,19 +45,22 @@ use chrono::{DateTime, Utc};
 use rahvo_domain::edenred::{self as domain, SETUP_MINUTES};
 use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
-use sqlx::{PgConnection, Postgres, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 use uuid::Uuid;
 
 pub use client::{
-    APP_VERSION, BASE, Card, EdenredApi, Error, ErrorKind, Jar, PinSignIn, Refusal, Secret, query,
+    APP_VERSION, BASE, Card, CardMovements, EdenredApi, Error, ErrorKind, Jar, PinSignIn, Refusal,
+    Secret, query,
 };
 
 use crate::{
     ApiError, AppState,
     auth::CurrentUser,
+    background::Background,
     https,
     json::{JsonBody, PathParam},
+    sync::{Trigger, no_connection},
     vault::{ACCOUNT_UID, EDENRED_PIN, EDENRED_REMEMBER_TOKEN, Vault, VaultError},
 };
 
@@ -61,11 +71,19 @@ const CURRENCY: &str = "EUR";
 /// The longest e-mail, password, code or PIN taken: more is no sign-in.
 const LONGEST: usize = 512;
 
-/// What connecting Edenred cards needs: the vault that seals what signs them
-/// in, the API, and the setups that run now.
+/// What tells the time: another one, in tests.
+type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
+
+/// What connecting and reading Edenred cards needs: the vault that seals what
+/// signs them in, the API, and the setups that run now.
 pub struct Edenred {
     vault: Vault,
     api: EdenredApi,
+    /// How long a sync waits before it tries a failed call again.
+    retry_delays: Vec<Duration>,
+    /// What a sync takes for now: Edenred is in maintenance at night.
+    clock: Clock,
+    background: Background,
     /// How long a setup lasts from step 1.
     life: Duration,
     /// One setup per person, by their id.
@@ -89,6 +107,8 @@ struct Session {
     challenge: Secret,
     /// Step 2's, once it passed.
     token: Option<Secret>,
+    /// The connection that signs in again, if this isn't a new one.
+    renews: Option<Uuid>,
 }
 
 impl Edenred {
@@ -96,6 +116,12 @@ impl Edenred {
         Self {
             vault,
             api: EdenredApi::at(https::Client::default(), BASE.to_owned()),
+            retry_delays: rahvo_domain::sync::RETRY_SECONDS
+                .iter()
+                .map(|&seconds| Duration::from_secs(seconds))
+                .collect(),
+            clock: Arc::new(Utc::now),
+            background: Background::default(),
             life: Duration::from_secs(SETUP_MINUTES.unsigned_abs() * 60),
             setups: Mutex::default(),
         }
@@ -113,6 +139,38 @@ impl Edenred {
     pub fn with_setup_life(mut self, life: Duration) -> Self {
         self.life = life;
         self
+    }
+
+    /// Other waits between tries: none, in tests.
+    pub fn with_retry_delays(mut self, delays: Vec<Duration>) -> Self {
+        self.retry_delays = delays;
+        self
+    }
+
+    /// Another time than the real one for the syncs, in tests.
+    pub fn with_clock(mut self, clock: impl Fn() -> DateTime<Utc> + Send + Sync + 'static) -> Self {
+        self.clock = Arc::new(clock);
+        self
+    }
+
+    /// Waits until no sync runs in the background: for tests.
+    pub async fn settled(&self) {
+        self.background.settled().await;
+    }
+
+    /// Now, for the syncs.
+    pub(crate) fn now(&self) -> DateTime<Utc> {
+        (self.clock)()
+    }
+
+    /// Runs a sync in the background.
+    fn start(self: &Arc<Self>, pool: &PgPool, user_id: Uuid, id: Uuid, trigger: Trigger) {
+        let (service, pool) = (self.clone(), pool.clone());
+        self.background.spawn(async move {
+            if let Err(error) = sync::run(&pool, &service, user_id, id, trigger).await {
+                tracing::warn!("an Edenred sync failed: {}", error.code());
+            }
+        });
     }
 
     /// When a setup that starts now ends.
@@ -193,9 +251,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/edenred/setup/{id}/resend", post(resend))
         .route("/api/edenred/setup/{id}/code", post(code))
         .route("/api/edenred/setup/{id}/pin", post(pin))
+        .route("/api/edenred/connections/{id}", delete(remove))
 }
 
-fn service(state: &AppState) -> Result<&Arc<Edenred>, ApiError> {
+pub(crate) fn service(state: &AppState) -> Result<&Arc<Edenred>, ApiError> {
     state.edenred.as_ref().ok_or_else(|| {
         ApiError::conflict(
             "edenred_off",
@@ -228,7 +287,7 @@ fn credentials_refused() -> ApiError {
 /// What every step answers when Edenred fails in a way that isn't the step's.
 fn failed(error: &Error) -> ApiError {
     match error.kind {
-        ErrorKind::Unavailable => {
+        ErrorKind::Unavailable | ErrorKind::Maintenance => {
             tracing::info!("an Edenred setup step: {error}");
             ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -295,6 +354,20 @@ async fn start(
         return Err(credentials_refused());
     }
     let password = Secret::new(body.password);
+    if let Some(id) = body.connection_id {
+        let there: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM connections
+                            WHERE user_id = $1 AND id = $2 AND provider = 'edenred'
+                              AND removed_at IS NULL)",
+        )
+        .bind(user.id)
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await?;
+        if !there {
+            return Err(no_connection());
+        }
+    }
     let mut jar = Jar::default();
     let challenge = sign_in(service, &mut jar, &email, &password).await?;
     let sent_to = domain::mask_email(&email);
@@ -306,6 +379,7 @@ async fn start(
             password,
             challenge,
             token: None,
+            renews: body.connection_id,
         },
     );
     Ok(Json(api::EdenredSetupStarted {
@@ -417,7 +491,7 @@ async fn code(
         )),
         Err(error) => {
             // Unavailable: the session stays, to try again in a moment.
-            if error.kind != ErrorKind::Unavailable {
+            if !matches!(error.kind, ErrorKind::Unavailable | ErrorKind::Maintenance) {
                 service.end(user.id, id);
             }
             Err(failed(&error))
@@ -444,6 +518,7 @@ async fn pin(
         ));
     };
     let email = session.email.clone();
+    let renews = session.renews;
     let ends = |error: ApiError| {
         service.end(user.id, id);
         error
@@ -490,8 +565,18 @@ async fn pin(
         )));
     }
 
+    let login = Login {
+        email,
+        remember,
+        pin,
+    };
     let mut tx = state.pool.begin().await?;
-    let saved = save(service, &mut tx, user.id, &email, &remember, &pin, &meal).await?;
+    let Some(saved) = save(service, &mut tx, user.id, &login, &meal, renews).await? else {
+        return Err(ends(ApiError::conflict(
+            "edenred_other_login",
+            "This is another Edenred login: it has none of this connection's cards",
+        )));
+    };
     tx.commit().await?;
     drop(session);
     service.end(user.id, id);
@@ -499,6 +584,12 @@ async fn pin(
         "an Edenred login is connected, with {} meal card(s)",
         saved.accounts.len()
     );
+    let trigger = if saved.renewed {
+        Trigger::Renewal
+    } else {
+        Trigger::First
+    };
+    service.start(&state.pool, user.id, saved.connection_id, trigger);
     let unsupported = other
         .iter()
         .map(|card| api::EdenredOtherCard {
@@ -525,11 +616,21 @@ fn provider_account_id(card: &Card) -> String {
     )
 }
 
+/// What signs a connection in from now on.
+struct Login {
+    email: String,
+    remember: Secret,
+    pin: Secret,
+}
+
 struct Saved {
     connection_id: Uuid,
+    /// The connection was there already, and signed in again.
+    renewed: bool,
     accounts: Vec<api::EdenredCardAccount>,
 }
 
+/// An account of a card, from this connection or another.
 #[derive(sqlx::FromRow)]
 struct Known {
     id: Uuid,
@@ -539,22 +640,13 @@ struct Known {
     provider: Option<String>,
 }
 
-/// Writes the connection and an account per meal card. A card connected
-/// before keeps its account, and its connection signs in again with what the
-/// setup gave.
-async fn save(
-    service: &Edenred,
-    tx: &mut Transaction<'_, Postgres>,
+/// The accounts the user has of these cards.
+async fn known_accounts(
+    db: &mut PgConnection,
     user_id: Uuid,
-    email: &str,
-    remember: &Secret,
-    pin: &Secret,
-    cards: &[Card],
-) -> Result<Saved, ApiError> {
-    // One at a time: the same setup finished twice connects once.
-    crate::transfers::lock(tx, user_id).await?;
-    let ids: Vec<String> = cards.iter().map(provider_account_id).collect();
-    let known: Vec<Known> = sqlx::query_as(
+    provider_ids: &[String],
+) -> Result<Vec<Known>, sqlx::Error> {
+    sqlx::query_as(
         "SELECT a.id, a.name, a.provider_account_id, a.connection_id, c.provider
          FROM accounts a
          LEFT JOIN connections c ON c.id = a.connection_id AND c.user_id = a.user_id
@@ -562,13 +654,36 @@ async fn save(
          ORDER BY a.created_at, a.id",
     )
     .bind(user_id)
-    .bind(&ids)
-    .fetch_all(&mut **tx)
-    .await?;
-    let renews = known
-        .iter()
-        .filter(|known| known.provider.as_deref() == Some("edenred"))
-        .find_map(|known| known.connection_id);
+    .bind(provider_ids)
+    .fetch_all(db)
+    .await
+}
+
+/// Writes the connection and an account per meal card. A card connected
+/// before keeps its account, and its connection signs in again with what the
+/// setup gave. `None` when it had to be the connection `renews` and none of the
+/// cards is one of it: nothing is written.
+async fn save(
+    service: &Edenred,
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    login: &Login,
+    cards: &[Card],
+    renews: Option<Uuid>,
+) -> Result<Option<Saved>, ApiError> {
+    // One at a time: the same setup finished twice connects once.
+    crate::transfers::lock(tx, user_id).await?;
+    let ids: Vec<String> = cards.iter().map(provider_account_id).collect();
+    let known = known_accounts(tx, user_id, &ids).await?;
+    if renews.is_some() && !known.iter().any(|known| known.connection_id == renews) {
+        return Ok(None);
+    }
+    let renews = renews.or_else(|| {
+        known
+            .iter()
+            .filter(|known| known.provider.as_deref() == Some("edenred"))
+            .find_map(|known| known.connection_id)
+    });
 
     let connection_id = match renews {
         Some(id) => {
@@ -599,21 +714,22 @@ async fn save(
         service,
         tx,
         EDENRED_REMEMBER_TOKEN.of(connection_id),
-        remember,
+        &login.remember,
     )
     .await?;
-    let pin_sealed = seal(service, tx, EDENRED_PIN.of(connection_id), pin).await?;
+    let pin_sealed = seal(service, tx, EDENRED_PIN.of(connection_id), &login.pin).await?;
     sqlx::query(
         "INSERT INTO edenred_connections (id, user_id, email, remember_token_sealed, pin_sealed)
          VALUES ($2, $1, $3, $4, $5)
          ON CONFLICT (id) DO UPDATE
          SET email = EXCLUDED.email, remember_token_sealed = EXCLUDED.remember_token_sealed,
-             pin_sealed = EXCLUDED.pin_sealed, signed_in_at = now()
+             pin_sealed = EXCLUDED.pin_sealed, signed_in_at = now(),
+             maintenance_since = NULL, changed_runs = 0
          WHERE edenred_connections.user_id = EXCLUDED.user_id",
     )
     .bind(user_id)
     .bind(connection_id)
-    .bind(email)
+    .bind(&login.email)
     .bind(remember_sealed)
     .bind(pin_sealed)
     .execute(&mut **tx)
@@ -621,56 +737,127 @@ async fn save(
 
     let mut accounts = Vec::with_capacity(cards.len());
     for (card, provider_id) in cards.iter().zip(&ids) {
-        let (account_id, name, existing) = match known
+        let account = known
             .iter()
-            .find(|known| &known.provider_account_id == provider_id)
-        {
+            .find(|known| &known.provider_account_id == provider_id);
+        accounts.push(match account {
             Some(known) => {
                 sqlx::query(
-                    "UPDATE accounts SET connection_id = $3 WHERE user_id = $1 AND id = $2",
+                    "UPDATE accounts SET connection_id = $3, shared = true
+                     WHERE user_id = $1 AND id = $2",
                 )
                 .bind(user_id)
                 .bind(known.id)
                 .bind(connection_id)
                 .execute(&mut **tx)
                 .await?;
-                (known.id, known.name.clone(), true)
+                seal_card(service, tx, user_id, known.id, card).await?;
+                api::EdenredCardAccount {
+                    id: known.id,
+                    name: known.name.clone(),
+                    existing: true,
+                }
             }
-            None => {
-                let name = domain::account_name(&card.number);
-                let id: Uuid = sqlx::query_scalar(
-                    "INSERT INTO accounts (user_id, name, kind, currency, by_hand,
-                                               connection_id, provider_account_id)
-                         VALUES ($1, $2, 'meal_card', $3, false, $4, $5) RETURNING id",
-                )
-                .bind(user_id)
-                .bind(&name)
-                .bind(CURRENCY)
-                .bind(connection_id)
-                .bind(provider_id)
-                .fetch_one(&mut **tx)
-                .await?;
-                (id, name, false)
-            }
-        };
-        let uid = seal(service, tx, ACCOUNT_UID.of(account_id), &card.id).await?;
-        sqlx::query("UPDATE accounts SET uid_sealed = $3 WHERE user_id = $1 AND id = $2")
-            .bind(user_id)
-            .bind(account_id)
-            .bind(uid)
-            .execute(&mut **tx)
-            .await?;
-        accounts.push(api::EdenredCardAccount {
-            id: account_id,
-            name,
-            existing,
+            None => add_account(service, tx, user_id, connection_id, card, provider_id).await?,
         });
     }
-    Ok(Saved {
+    Ok(Some(Saved {
         connection_id,
+        renewed: renews.is_some(),
         accounts,
+    }))
+}
+
+/// Makes the account of a card Rahvo didn't have.
+async fn add_account(
+    service: &Edenred,
+    db: &mut PgConnection,
+    user_id: Uuid,
+    connection_id: Uuid,
+    card: &Card,
+    provider_id: &str,
+) -> Result<api::EdenredCardAccount, ApiError> {
+    let name = domain::account_name(&card.number);
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO accounts (user_id, name, kind, currency, by_hand,
+                               connection_id, provider_account_id)
+         VALUES ($1, $2, 'meal_card', $3, false, $4, $5) RETURNING id",
+    )
+    .bind(user_id)
+    .bind(&name)
+    .bind(CURRENCY)
+    .bind(connection_id)
+    .bind(provider_id)
+    .fetch_one(&mut *db)
+    .await?;
+    seal_card(service, db, user_id, id, card).await?;
+    Ok(api::EdenredCardAccount {
+        id,
+        name,
+        existing: false,
     })
 }
+
+/// Keeps a card's id with its account, encrypted.
+async fn seal_card(
+    service: &Edenred,
+    db: &mut PgConnection,
+    user_id: Uuid,
+    account_id: Uuid,
+    card: &Card,
+) -> Result<(), ApiError> {
+    let uid = seal(service, db, ACCOUNT_UID.of(account_id), &card.id).await?;
+    sqlx::query("UPDATE accounts SET uid_sealed = $3 WHERE user_id = $1 AND id = $2")
+        .bind(user_id)
+        .bind(account_id)
+        .bind(uid)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/* --------------------------------------------------------------- remove */
+
+/// Erases the token, the PIN and the e-mail. The connection is no longer listed;
+/// what it brought stays. A sync that runs now stores nothing more.
+async fn remove(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    PathParam(id): PathParam<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = state.pool.begin().await?;
+    crate::transfers::lock(&mut tx, user.id).await?;
+    let erased = sqlx::query("DELETE FROM edenred_connections WHERE user_id = $1 AND id = $2")
+        .bind(user.id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    if erased.rows_affected() == 0 {
+        return Err(no_connection());
+    }
+    sqlx::query(
+        "UPDATE connections
+         SET status = 'revoked', removed_at = now(), failing_since = NULL, last_error = NULL
+         WHERE user_id = $1 AND id = $2 AND provider = 'edenred'",
+    )
+    .bind(user.id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    // What opens the cards goes too.
+    sqlx::query("UPDATE accounts SET uid_sealed = NULL WHERE user_id = $1 AND connection_id = $2")
+        .bind(user.id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    // Nothing will arrive in its accounts any more.
+    crate::transfers::recompute(&mut tx, user.id).await?;
+    tx.commit().await?;
+    tracing::info!("an Edenred connection is removed");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/* ---------------------------------------------------------------- vault */
 
 async fn seal(
     service: &Edenred,

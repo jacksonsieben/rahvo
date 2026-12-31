@@ -52,6 +52,9 @@ pub enum ConnectionStatus {
     Revoked,
     /// Syncs keep failing.
     Error,
+    /// Edenred asks for the code it e-mails again: nothing syncs until the
+    /// person signs in again.
+    ReauthRequired,
 }
 
 /// What a connection reads from.
@@ -92,7 +95,9 @@ pub struct Connection {
     /// `rate_limited`, `session_ended`, `wrong_period` (the bank doesn't give
     /// the days Rahvo asked for) or `bank_refused`. For Trading 212 also
     /// `key_refused`, `key_lost`, `unexpected_answer`, and `scope_…` for a
-    /// permission the key lacks.
+    /// permission the key lacks. For Edenred `network`, `rate_limited`,
+    /// `maintenance`, `edenred_changed` (an answer Rahvo doesn't understand),
+    /// `reauth_required` or `key_lost`.
     pub last_error: Option<String>,
     /// When "Sync now" works again (at most every 15 minutes). Null: now.
     #[ts(type = "string | null")]
@@ -121,6 +126,9 @@ pub enum GapReason {
     /// The access was there, but nothing was read for longer than the bank
     /// goes back.
     NotSynced,
+    /// The balances of a meal card's movements don't follow one another: at
+    /// least one in those days didn't come.
+    MissingMovement,
 }
 
 /// Days the bank never gave, both included.
@@ -132,6 +140,11 @@ pub struct AccountGap {
     #[ts(type = "string")]
     pub to: NaiveDate,
     pub reason: GapReason,
+    /// What moved in those days that no transaction explains, with its sign.
+    /// Only a meal card's balances say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub unexplained_minor: Option<i64>,
 }
 
 /// Which Trading 212: the two have separate accounts and keys.
