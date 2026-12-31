@@ -33,12 +33,12 @@ COPY crates crates
 COPY migrations migrations
 RUN cargo build --release --locked -p rahvo-api
 
-#    And the pretend sign-in provider, bank, Trading 212 and mail server, for the
+#    And the pretend sign-in provider, bank, Trading 212, Edenred and mail server, for the
 #    preview only.
 FROM build AS preview-provider
 RUN cargo build --release --locked -p rahvo-api \
     --example preview_provider --example preview_bank --example preview_trading212 \
-    --example preview_mailbox
+    --example preview_edenred --example preview_mailbox
 
 # 3. The app, built for the API's own origin (no VITE_API_URL). The TypeScript
 #    API types are committed, so this needs no Rust.
@@ -59,6 +59,7 @@ COPY --from=preview-provider /src/target/release/examples/preview_provider /usr/
 COPY deploy/preview/provider.html /usr/share/rahvo/web/preview-provider.html
 COPY --from=preview-provider /src/target/release/examples/preview_bank /usr/local/bin/preview-bank
 COPY --from=preview-provider /src/target/release/examples/preview_trading212 /usr/local/bin/preview-trading212
+COPY --from=preview-provider /src/target/release/examples/preview_edenred /usr/local/bin/preview-edenred
 COPY deploy/preview/bank.html /usr/share/rahvo/web/preview-bank.html
 COPY --from=preview-provider /src/target/release/examples/preview_mailbox /usr/local/bin/preview-mailbox
 # The pretend mail server writes what it took here, as /preview-mailbox/.

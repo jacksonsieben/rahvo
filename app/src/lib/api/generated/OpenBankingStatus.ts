@@ -16,4 +16,9 @@ country: string,
 /**
  * The server has a master key, which is all a Trading 212 account needs.
  */
-trading212: boolean, };
+trading212: boolean, 
+/**
+ * Whoever runs the server turned the Edenred connector on, and it has a
+ * master key.
+ */
+edenred: boolean, };

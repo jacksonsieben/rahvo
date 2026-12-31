@@ -16,8 +16,10 @@ Mockups: [docs/design/edenred/](../design/edenred/).
   código que a Edenred manda por e-mail, e o PIN. Ele termina com um
   `rememberMeToken`.
 - **Guardados e cifrados** (`vault.rs`, colunas `…_sealed`): só o
-  `rememberMeToken` e o PIN. O e-mail e a senha ficam na memória do servidor
-  enquanto o setup corre (10 min no máximo) e nunca vão para o banco.
+  `rememberMeToken` e o PIN. **O e-mail fica guardado em texto simples** ao lado
+  da conexão, para preencher o formulário de reautenticação (decisão 3). A senha
+  fica só na memória do servidor enquanto o setup corre (10 min no máximo) e
+  nunca vai para o banco.
 - **Cada sync** troca `rememberMeToken` + PIN por um token de cerca de 1 h e lê
   os cartões e os movimentos. Se a Edenred pedir um código em vez de dar o
   token (`challengeId`), a conexão fica em **reautenticação necessária** e o
@@ -36,11 +38,11 @@ Mockups: [docs/design/edenred/](../design/edenred/).
   Enquanto não sincroniza, a conta e o mês mostram "última sincronização em …".
 
 **Decisões em aberto** (em [Open](#open), com a opção assumida em negrito):
-1 vale-refeição na cascata; 2 o tipo da conta; 3 guardar o e-mail para
-reautenticar; 4 quando o sync começa a contar como falha; 5 import manual
-(fechada: não há); 6 linhas manuais numa conta sincronizada; 7 cartões que não são
+1 vale-refeição na cascata; 2 o tipo da conta; 4 quando o sync começa a contar
+como falha; 5 import manual (fechada: não há); 6 linhas manuais numa conta
+sincronizada; 7 cartões que não são
 Refeição; 8 a categoria da Edenred como sinal; 9 o conector desligado por padrão na
-instância.
+instância. A 3 (guardar o e-mail para reautenticar) já foi decidida: **sim**.
 
 **A descobrir antes de implementar:** se a paginação existe e o tamanho do PIN
 (veja [Unknowns](#unknowns-and-how-to-find-out)). Já se sabe: uma resposta traz
@@ -104,6 +106,11 @@ password and the `challengeId`.
 - It belongs to the user who started it, like every row
   ([VISION](../VISION.md) principle 8). Another user's id is a 404.
 - At most one setup session per user. A new step 1 replaces the old one.
+- `POST /api/edenred/setup/{setup_id}/resend` runs step 1 again with what the
+  session holds, in a new cookie jar, for a new code, and gives the session
+  another 10 minutes. `DELETE /api/edenred/setup/{setup_id}` cancels it (204).
+- Two steps of one session never run at once: the second gets 409
+  `edenred_setup_busy`.
 
 ### Step 1: e-mail and password
 
@@ -112,11 +119,11 @@ password and the `challengeId`.
 
 | Edenred answers | Rahvo answers | The app shows |
 |---|---|---|
-| `data.challengeId` | 200 `{setup_id, sent_to}` | Step 2. `sent_to` is the e-mail, masked (`a•••@e•••.pt`) |
+| `data.challengeId` | 200 `{setup_id, sent_to, expires_at}` | Step 2. `sent_to` is the e-mail, masked (`a•••@e•••.pt`) |
 | Wrong e-mail or password (401 or 4xx with an error body) | 422 `edenred_credentials` | Both fields marked: "Edenred didn't accept this e-mail and password." |
 | Account blocked or too many tries | 422 `edenred_locked` | "Edenred has blocked sign-in for now. Unblock it in the Edenred app or site, then try again." |
 | 502, other 5xx, 307 to the maintenance page | 503 `edenred_unavailable` | "Edenred is in maintenance (usually 01:00–07:00). Try again later." Nothing is kept |
-| A body Rahvo doesn't understand | 502 `edenred_changed` | "Edenred answered something Rahvo doesn't know. The app may have changed." The raw answer is logged without the request body |
+| A body Rahvo doesn't understand | 502 `edenred_changed` | "Edenred answered something Rahvo doesn't know. The app may have changed." The log has the answer's shape (its keys and the types of its values), never a value: an answer that isn't understood may still hold a token |
 
 ### Step 2: the code from the e-mail
 
@@ -128,10 +135,10 @@ password and the `challengeId`.
 |---|---|---|
 | `data.token` | 200 | Step 3 |
 | Wrong code | 422 `edenred_code` | The field marked, "Wrong code. Check the latest Edenred e-mail." The session stays: the user can try again |
-| Code expired | 422 `edenred_code_expired` | "This code has expired. Send a new one" (step 1 again, without retyping: the setup session still holds the e-mail and password) |
+| Code expired | 422 `edenred_code_expired` | "This code has expired. Send a new one" (`…/resend`: step 1 again, without retyping, as the setup session still holds the e-mail and password) |
 | 409 or 500 (the session was lost on Edenred's side) | 409 `edenred_setup_lost` | "The sign-in expired. Start again." Back to step 1 |
 | Setup session gone (10 min, restart) | 404 `setup_not_found` | The same |
-| 5xx, 307 | 503 `edenred_unavailable` | As in step 1 |
+| 5xx, 307 | 503 `edenred_unavailable` | As in step 1. The session stays, to try again |
 
 The code's length and how long it lasts are not known yet. The field takes
 digits and doesn't enforce a length.
@@ -155,23 +162,24 @@ existing one ([Unknowns](#unknowns-and-how-to-find-out)), so the form says
 
 | What happens | Rahvo answers | The app shows |
 |---|---|---|
-| All three calls work | 201 `{connection_id, accounts}` | "Connected", the cards found, the first sync running |
+| All three calls work | 201 `{connection_id, accounts, unsupported}` | "Connected", the cards found, the first sync running. `unsupported` lists the other cards (product and last 4 digits), which get no account |
 | Edenred refuses the PIN | 422 `edenred_pin` | The field marked, "Edenred didn't accept this PIN." The session stays |
+| `challengeId` on `/authenticate/pin` | 422 `edenred_pin_challenge` | "Edenred asked for another code instead of signing in. Start again." The setup ends |
 | No card of type `RESTAURANT` | 422 `edenred_no_card` | "This Edenred login has no meal card." Nothing saved |
-| 5xx, 307 | 503 `edenred_unavailable` | As in step 1 |
+| 5xx, 307 | 503 `edenred_unavailable` | As in step 1. The session stays |
 
 ### What is stored
 
 | Stored | Where | Notes |
 |---|---|---|
-| `rememberMeToken` | `edenred_connection.remember_token_sealed` | Through `vault.rs`, listed in `SEALED_COLUMNS` |
-| PIN | `edenred_connection.pin_sealed` | The same |
-| Each card's `id` | `account.provider_account_id_sealed` or the existing sealed `uid` column | It opens the card's movements, so it is sealed like a bank account `uid` |
-| The card number, masked | `account.name` default, `raw` | Only the last 4 digits ("Refeição •••• 4821") |
+| The e-mail | `edenred_connections.email`, in plain text | To fill in the re-authentication form (decision 3). It isn't a secret, but it is personal data: it belongs to the user like every row, and `GET /api/connections` shows it only to them |
+| `rememberMeToken` | `edenred_connections.remember_token_sealed` | Through `vault.rs`, listed in `SEALED_COLUMNS` |
+| PIN | `edenred_connections.pin_sealed` | The same |
+| Each card's `id` | `accounts.uid_sealed` | It opens the card's movements, so it is sealed like a bank account `uid`. `accounts.provider_account_id` is `edenred:` and a SHA-256 of it, which finds the card again without showing it |
+| The card number, masked | `accounts.name` default, `raw` | Only the last 4 digits ("Refeição •••• 4821") |
 
-The **e-mail and password are not stored** (open decision 3 asks about keeping
-the e-mail, which isn't a secret, to fill in the re-authentication form). No API
-response or log has the token, the PIN or a card id.
+The **password is not stored**. No API response or log has the token, the PIN
+or a card id.
 
 ## Sync
 
@@ -315,8 +323,8 @@ Connection status:
 The setup again, started from the connection, so Rahvo knows which one it
 renews:
 
-- The same 3 steps. The e-mail field is empty, because it isn't stored (open
-  decision 3).
+- The same 3 steps. The e-mail field is filled in with the stored e-mail
+  (decision 3); the password is typed again.
 - At the end, the cards are matched by their `id` to the connection's accounts.
   A match keeps the account, and with it its history, rules and pairs.
 - The new `rememberMeToken` and PIN replace the sealed ones, the status goes back
@@ -327,7 +335,7 @@ renews:
 
 ### Removing the connection
 
-Erases the sealed token and PIN. Accounts and transactions stay (spec 02).
+Erases the sealed token and PIN, and the e-mail. Accounts and transactions stay (spec 02).
 Rahvo can't sign its `rememberMeToken` out at Edenred, because no call for that
 is known. The screen says the token becomes useless without the PIN, which
 Rahvo has erased.
@@ -393,8 +401,9 @@ waits, and the next good sync fills the hole.
   so plainly before the first step: "Rahvo signs in as the Edenred app does. Edenred
   doesn't offer this and may stop it." Each instance's operator and user decide
   whether to use it. The connector is **off by default** on an instance
-  (`EDENRED_ENABLED=false`) and must be turned on by the operator (open
-  decision 9).
+  (`RAHVO_EDENRED_ENABLED=false`) and must be turned on by the operator (open
+  decision 9). It also needs the master key (`RAHVO_SECRET_KEY_FILE`), which
+  seals what it keeps.
 - **It will change.** The `appVersion`, the paths, the fields and the sign-in may
   change with any app release. Rahvo detects it (`changed`), stops, keeps
   everything, and backfills once fixed ([Plan B](#plan-b-wait-and-backfill)). A fix is a Rahvo release. The `appVersion`
@@ -448,9 +457,10 @@ Decisions for the operator. The option this spec assumes is in bold.
 2. **The account's kind.** **A new kind, `meal_card`**: it drives the built-in
    top-up rule, the exclusions above and its own group in Accounts. Or `checking`
    with `provider: edenred` deciding all of it, with no new kind.
-3. **Keep the e-mail.** **No**: re-authentication asks for it again. Or keep it,
-   in plain text (it isn't a secret, but it is personal data), to fill in the
-   re-authentication form.
+3. **Keep the e-mail.** *Decided by the operator* (issue #118): **yes**, in plain
+   text next to the connection (`edenred_connections.email`), to fill in the
+   re-authentication form. It isn't a secret, but it is personal data. The
+   password is still never stored.
 4. **When it counts as failing.** **24 h of failed scheduled runs, not counting
    the window or the maintenance redirect.** Or count the maintenance redirect
    too, so a 36 h maintenance shows as `error` after 24 h.
@@ -468,6 +478,6 @@ Decisions for the operator. The option this spec assumes is in bold.
    already maps. Or map `category.description` to built-in categories as a
    second signal, at 0.40.
 9. **Off by default on an instance.** **The operator turns it on**
-   (`EDENRED_ENABLED=true`), because it uses an unofficial API. Or it is on by
+   (`RAHVO_EDENRED_ENABLED=true`), because it uses an unofficial API. Or it is on by
    default, like the other connectors, with the warning on the connect screen
    as the only gate.

@@ -204,6 +204,11 @@ async fn a_server_without_credentials_says_so(pool: PgPool) {
     assert_eq!(answer.status, StatusCode::OK);
     assert_eq!(
         answer.body,
-        json!({ "configured": false, "country": "PT", "trading212": false })
+        json!({
+            "configured": false,
+            "country": "PT",
+            "trading212": false,
+            "edenred": false,
+        })
     );
 }

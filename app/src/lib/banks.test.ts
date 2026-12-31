@@ -96,6 +96,7 @@ describe('syncs', () => {
     stopped_at: null,
     removed: false,
     trading212: null,
+    edenred: null,
   };
 
   it('say how long ago', () => {

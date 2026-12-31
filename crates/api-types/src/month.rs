@@ -421,6 +421,8 @@ pub enum AccountKind {
     Savings,
     Investment,
     CreditCard,
+    /// A meal card (Edenred Refeição): only a connection adds one.
+    MealCard,
 }
 
 /// A place where money sits.

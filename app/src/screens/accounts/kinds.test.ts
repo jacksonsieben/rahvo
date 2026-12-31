@@ -55,7 +55,12 @@ async function show(refuse = false) {
       case 'GET /api/month':
         return Response.json({ today: '2026-12-16', currency: 'EUR', month: null });
       case 'GET /api/open-banking':
-        return Response.json({ configured: false, country: 'PT', trading212: false });
+        return Response.json({
+          configured: false,
+          country: 'PT',
+          trading212: false,
+          edenred: false,
+        });
       case 'GET /api/accounts':
         return Response.json(accounts);
       case 'POST /api/trading212/values':

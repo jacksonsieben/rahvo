@@ -116,6 +116,12 @@ async fn sync_now(
     // What the server needs for it, before the click counts.
     let source = if provider == "trading212" {
         Source::Trading212(trading212::service(&state)?.clone())
+    } else if provider == "edenred" {
+        // Spec 10's sync comes in a later step.
+        return Err(ApiError::conflict(
+            "edenred_sync_unavailable",
+            "Edenred cards don't sync yet",
+        ));
     } else {
         Source::Bank(state.open_banking.clone().ok_or_else(|| {
             ApiError::conflict(

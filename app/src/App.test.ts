@@ -161,6 +161,7 @@ function server(
               configured: state.openBanking ?? false,
               country: 'PT',
               trading212: state.trading212 ?? false,
+              edenred: false,
             })
           : error(401, 'unauthorized');
       case 'PATCH /api/me':
@@ -634,6 +635,7 @@ describe('connecting a bank', () => {
     stopped_at: null,
     removed: false,
     trading212: null,
+    edenred: null,
   };
   const SYNCED: Account = {
     id: 'a1',

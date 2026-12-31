@@ -900,6 +900,7 @@ struct ConnectionRow {
     environment: Option<String>,
     key_end: Option<String>,
     key_added_at: Option<chrono::DateTime<Utc>>,
+    edenred_email: Option<String>,
 }
 
 async fn connections(
@@ -929,13 +930,15 @@ async fn list_connections(
     only: Option<Uuid>,
 ) -> Result<Vec<api::Connection>, ApiError> {
     let rows: Vec<ConnectionRow> = sqlx::query_as(
-        "SELECT id, provider, institution, country, status, consent_expires_at, created_at,
-                synced_at, last_error, on_demand_at, snoozed_until, ended_at, removed_at,
-                environment, key_end, key_added_at
-         FROM connections
-         WHERE user_id = $1 AND ($2::uuid IS NULL OR id = $2)
-           AND (provider <> 'trading212' OR credentials_sealed IS NOT NULL)
-         ORDER BY created_at, id",
+        "SELECT c.id, c.provider, c.institution, c.country, c.status, c.consent_expires_at,
+                c.created_at, c.synced_at, c.last_error, c.on_demand_at, c.snoozed_until,
+                c.ended_at, c.removed_at, c.environment, c.key_end, c.key_added_at,
+                e.email AS edenred_email
+         FROM connections c
+         LEFT JOIN edenred_connections e ON e.user_id = c.user_id AND e.id = c.id
+         WHERE c.user_id = $1 AND ($2::uuid IS NULL OR c.id = $2)
+           AND (c.provider <> 'trading212' OR c.credentials_sealed IS NOT NULL)
+         ORDER BY c.created_at, c.id",
     )
     .bind(user_id)
     .bind(only)
@@ -973,6 +976,7 @@ async fn list_connections(
                 provider: match row.provider.as_str() {
                     "enablebanking" => api::ConnectionProvider::Bank,
                     "trading212" => api::ConnectionProvider::Trading212,
+                    "edenred" => api::ConnectionProvider::Edenred,
                     other => return Err(unexpected("provider", other)),
                 },
                 institution: row.institution,
@@ -1002,6 +1006,9 @@ async fn list_connections(
                 },
                 removed,
                 trading212,
+                edenred: row
+                    .edenred_email
+                    .map(|email| api_types::edenred::EdenredDetails { email }),
             })
         })
         .collect()
@@ -1202,6 +1209,19 @@ async fn update_account(
     let kind = body.kind.map(|kind| domain_kind(kind).as_str());
     let mut db = state.pool.begin().await?;
     crate::transfers::lock(&mut db, user.id).await?;
+    if let Some(kind) = body.kind {
+        // A meal card stays one, and nothing else becomes one (spec 10).
+        let now: Option<String> =
+            sqlx::query_scalar("SELECT kind FROM accounts WHERE user_id = $1 AND id = $2")
+                .bind(user.id)
+                .bind(id)
+                .fetch_optional(&mut *db)
+                .await?;
+        if now.is_some_and(|now| (now == "meal_card") != (kind == month_api::AccountKind::MealCard))
+        {
+            return Err(crate::record::meal_card_by_hand_error());
+        }
+    }
     let changed = sqlx::query(
         "UPDATE accounts SET name = COALESCE($3, name), kind = COALESCE($4, kind),
                              tracked = COALESCE($5, tracked)

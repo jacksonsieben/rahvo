@@ -9,6 +9,7 @@ pub mod analytics;
 pub mod bank;
 pub mod card;
 pub mod category;
+pub mod edenred;
 pub mod instalment;
 pub mod investment;
 pub mod month;
@@ -57,6 +58,9 @@ pub struct OpenBankingStatus {
     pub country: String,
     /// The server has a master key, which is all a Trading 212 account needs.
     pub trading212: bool,
+    /// Whoever runs the server turned the Edenred connector on, and it has a
+    /// master key.
+    pub edenred: bool,
 }
 
 /// Body of `GET /api/setup`: whether this server still needs its first account,

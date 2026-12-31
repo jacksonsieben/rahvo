@@ -3,4 +3,4 @@
 /**
  * What a connection reads from.
  */
-export type ConnectionProvider = "bank" | "trading212";
+export type ConnectionProvider = "bank" | "trading212" | "edenred";

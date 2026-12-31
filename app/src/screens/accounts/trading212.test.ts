@@ -50,6 +50,7 @@ function connection(change: Partial<Connection> = {}): Connection {
       key_added_at: '2026-12-01T10:00:00Z',
       first_sync: null,
     },
+    edenred: null,
     ...change,
   };
 }
@@ -152,7 +153,12 @@ async function show(change: Partial<State> = {}) {
       case 'GET /api/month':
         return Response.json({ today: '2026-12-16', currency: 'EUR', month: null });
       case 'GET /api/open-banking':
-        return Response.json({ configured: false, country: 'PT', trading212: state.trading212 });
+        return Response.json({
+          configured: false,
+          country: 'PT',
+          trading212: state.trading212,
+          edenred: false,
+        });
       case 'GET /api/connections':
         return Response.json(state.connections);
       case 'GET /api/accounts':

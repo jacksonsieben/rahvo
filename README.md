@@ -82,6 +82,7 @@ linux/amd64; it is never built on the server. The package is public:
 | `RAHVO_GITHUB_CLIENT_ID`, `RAHVO_GITHUB_CLIENT_SECRET` | Sign in with GitHub |
 | `RAHVO_OIDC_ISSUER`, `RAHVO_OIDC_CLIENT_ID`, `RAHVO_OIDC_CLIENT_SECRET`, `RAHVO_OIDC_NAME` | Sign in with any OpenID Connect provider; the name is for the button |
 | `RAHVO_ENABLEBANKING_APP_ID`, `RAHVO_ENABLEBANKING_KEY_FILE`, `RAHVO_SECRET_KEY_FILE` | [Connect banks](#connect-banks): all three. `RAHVO_SECRET_KEY_FILE` alone: [Connect Trading 212](#connect-trading-212) |
+| `RAHVO_EDENRED_ENABLED` | `true` turns on connecting Edenred meal cards ([spec 10](docs/spec/10-edenred.md)). Off by default: it signs in as Edenred's own app does, through an API Edenred doesn't offer. It needs `RAHVO_SECRET_KEY_FILE` too |
 | `RAHVO_PUBLIC_URL` | The address people open Rahvo at. Only needed when the reverse proxy doesn't pass on `Host` and `X-Forwarded-Proto` |
 | `RUST_LOG` | Default `info` |
 
@@ -299,7 +300,9 @@ and keeps nothing: never put real data in it. CI smoke-tests it on every pull
 request and publishes it as `preview-pr-<number>` (and `preview` from `main`),
 for the per-PR previews. A pretend provider, "Example ID", is there to try
 signing in with one, a pretend Trading 212 with the invented keys of
-[`preview_trading212.rs`](crates/api/examples/preview_trading212.rs), and a
+[`preview_trading212.rs`](crates/api/examples/preview_trading212.rs), a pretend
+Edenred with the invented login of
+[`preview_edenred.rs`](crates/api/examples/preview_edenred.rs), and a
 pretend mail server: sign-up is open, and the email with the code is at
 `/preview-mailbox/` instead of anyone's inbox.
 
@@ -313,11 +316,16 @@ docker run --rm -p 127.0.0.1:8080:8080 rahvo:preview
 
 | Method | Path | Answer |
 |---|---|---|
-| `GET` | `/api/open-banking` | Signed in. `200 {"configured": false, "trading212": false, …}`: whether this server can connect banks, and Trading 212 |
+| `GET` | `/api/open-banking` | Signed in. `200 {"configured": false, "trading212": false, "edenred": false, …}`: whether this server can connect banks, Trading 212 and Edenred |
 | `POST` | `/api/trading212/connections` | Signed in. Checks a Trading 212 key and connects its account: `201` with the connection |
 | `PUT` | `/api/trading212/connections/<id>/key` | Replaces the key with another one of the same account |
 | `DELETE` | `/api/trading212/connections/<id>` | Erases the key; the account and what it brought stay |
 | `POST` | `/api/trading212/values` | Reads what the investments are worth, at most once a minute |
+| `POST` | `/api/edenred/setup` | Signed in. Edenred e-mail and password: `200 {"setup_id", "sent_to", "expires_at"}`, and Edenred e-mails a code |
+| `POST` | `/api/edenred/setup/<id>/code` | The code from that e-mail: `200` |
+| `POST` | `/api/edenred/setup/<id>/pin` | The Edenred app's PIN: `201` with the connection and one account per meal card |
+| `POST` | `/api/edenred/setup/<id>/resend` | Asks Edenred for a new code |
+| `DELETE` | `/api/edenred/setup/<id>` | Ends the setup: `204` |
 | `GET` | `/api/oauth/<provider>/start`, `…/callback` | `303`: pages the browser opens to sign in with a provider |
 | `GET` | `/health` | `200 {"status":"ok"}` when the database is reachable, else `503` |
 

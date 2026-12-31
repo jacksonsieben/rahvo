@@ -103,6 +103,7 @@ async fn status(State(state): State<AppState>) -> Json<OpenBankingStatus> {
         configured: state.open_banking.is_some(),
         country: state.country.clone(),
         trading212: state.trading212.is_some(),
+        edenred: state.edenred.is_some(),
     })
 }
 

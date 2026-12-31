@@ -255,7 +255,26 @@ pub(crate) fn api_kind(kind: AccountKind) -> api::AccountKind {
         AccountKind::Savings => api::AccountKind::Savings,
         AccountKind::Investment => api::AccountKind::Investment,
         AccountKind::CreditCard => api::AccountKind::CreditCard,
+        AccountKind::MealCard => api::AccountKind::MealCard,
     }
+}
+
+/// A meal card comes from its connection (spec 10): it isn't added, nor made
+/// from another account, by hand.
+pub(crate) fn meal_card_by_hand(kind: api::AccountKind) -> Result<(), ApiError> {
+    if kind == api::AccountKind::MealCard {
+        return Err(meal_card_by_hand_error());
+    }
+    Ok(())
+}
+
+/// What [`meal_card_by_hand`] answers, also when a meal card's kind would change.
+pub(crate) fn meal_card_by_hand_error() -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "meal_card_by_hand",
+        "A meal card account comes from connecting the card, and stays one",
+    )
 }
 
 pub(crate) fn domain_kind(kind: api::AccountKind) -> AccountKind {
@@ -264,6 +283,7 @@ pub(crate) fn domain_kind(kind: api::AccountKind) -> AccountKind {
         api::AccountKind::Savings => AccountKind::Savings,
         api::AccountKind::Investment => AccountKind::Investment,
         api::AccountKind::CreditCard => AccountKind::CreditCard,
+        api::AccountKind::MealCard => AccountKind::MealCard,
     }
 }
 
@@ -293,6 +313,7 @@ pub(crate) async fn open_account(
     today: NaiveDate,
 ) -> Result<Uuid, ApiError> {
     let name = record::name(&new.name)?;
+    meal_card_by_hand(new.kind)?;
     let currency = record::currency(&new.currency)?;
     let balance_minor = new.balance_minor.map(record::balance).transpose()?;
     let iban = record::iban(new.iban.as_deref())?;
