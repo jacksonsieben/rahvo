@@ -5,7 +5,7 @@
 #[path = "../examples/preview_edenred.rs"]
 mod preview_edenred;
 
-use preview_edenred::{CODE, PASSWORD, PIN};
+use preview_edenred::{AGAIN, CODE, DOWN, OTHER, PASSWORD, PIN};
 use rahvo_api::{
     edenred::{EdenredApi, ErrorKind, Jar, PinSignIn, Refusal, Secret},
     https,
@@ -105,4 +105,52 @@ async fn it_refuses_what_edenred_would() {
         .await
         .unwrap_err();
     assert_eq!(wrong.kind, ErrorKind::Refused(Refusal::Wrong));
+}
+
+/// The three steps, up to the `rememberMeToken`.
+async fn remember(api: &EdenredApi, jar: &mut Jar, email: &str) -> Secret {
+    let password = Secret::new(PASSWORD);
+    let challenge = api.sign_in(jar, email, &password).await.unwrap();
+    let token = api
+        .confirm(jar, email, &password, &challenge, &Secret::new(CODE))
+        .await
+        .unwrap();
+    api.remember(jar, &token, email, &Secret::new(PIN))
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn three_emails_show_what_goes_wrong() {
+    let api = api().await;
+    let pin = Secret::new(PIN);
+    let down = api
+        .sign_in(
+            &mut Jar::default(),
+            &format!("{DOWN}@example.pt"),
+            &Secret::new(PASSWORD),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(down.kind, ErrorKind::Unavailable);
+
+    let mut jar = Jar::default();
+    let other = remember(&api, &mut jar, &format!("{OTHER}@example.pt")).await;
+    let PinSignIn::Token(token) = api.sign_in_with_pin(&mut jar, &other, &pin).await.unwrap()
+    else {
+        panic!("a token");
+    };
+    let cards = api.cards(&mut jar, &token).await.unwrap();
+    assert_eq!(cards[0].number, "5xxx xxxx xxxx 5570");
+    api.movements(&mut jar, &token, &cards[0].id).await.unwrap();
+
+    // Signing in again makes it work once more.
+    for _ in 0..2 {
+        let mut jar = Jar::default();
+        let again = remember(&api, &mut jar, &format!("{AGAIN}@example.pt")).await;
+        for asked in [false, false, true] {
+            let answer = api.sign_in_with_pin(&mut jar, &again, &pin).await.unwrap();
+            assert_eq!(matches!(answer, PinSignIn::Challenge), asked);
+        }
+    }
 }

@@ -6,6 +6,10 @@
 //! PIN [`PIN`]. Step 2 needs step 1's cookie, as Edenred's does. The login has
 //! a meal card and a card Rahvo doesn't support. All of it is invented.
 //!
+//! Three e-mails show what goes wrong, whatever their domain: [`DOWN`]`@` finds
+//! Edenred in maintenance, [`OTHER`]`@` is a login with another card, and
+//! [`AGAIN`]`@` connects and syncs once, then is asked for the e-mail code again.
+//!
 //! The meal card gives its last 60 movements, up to now: see [`movements`].
 //!
 //! Listens on [`LISTEN`], inside the container only.
@@ -32,10 +36,20 @@ pub const PASSWORD: &str = "preview-password";
 pub const CODE: &str = "123456";
 pub const PIN: &str = "1234";
 
+/// What comes before the `@` of the e-mails that show what goes wrong.
+pub const DOWN: &str = "down";
+pub const OTHER: &str = "other";
+pub const AGAIN: &str = "again";
+/// How often [`AGAIN`] signs in with the PIN: at the setup, and for one sync.
+const SIGN_INS: u32 = 2;
+
 /// What Rahvo is given, as Edenred gives it.
 const STEP_TWO_TOKEN: &str = "preview-step-two-token";
 const PIN_TOKEN: &str = "preview-pin-token";
+const OTHER_PIN_TOKEN: &str = "preview-other-pin-token";
 const REMEMBER: &str = "preview-remember-me";
+const REMEMBER_OTHER: &str = "preview-remember-other";
+const REMEMBER_AGAIN: &str = "preview-remember-again";
 const QUERY: &str = "appVersion=4.2.9&appType=ANDROID&channel=MOBILE";
 const BASE: &str = "/edenred-customer/v2";
 
@@ -54,6 +68,8 @@ async fn main() {
 struct Sessions {
     given: u64,
     challenges: HashMap<String, String>,
+    /// How often [`AGAIN`] signed in with the PIN since its last setup.
+    sign_ins: u32,
 }
 
 /// The part of the app's API that Rahvo calls, under [`BASE`].
@@ -65,6 +81,14 @@ pub fn router() -> Router {
 
 fn data(value: Value) -> Response {
     Json(json!({ "data": value })).into_response()
+}
+
+/// Whether an e-mail is the one of `name`.
+fn is(email: &Value, name: &str) -> bool {
+    email
+        .as_str()
+        .and_then(|email| email.split_once('@'))
+        .is_some_and(|(before, _)| before == name)
 }
 
 fn refuse(status: StatusCode, message: &str) -> Response {
@@ -93,6 +117,9 @@ async fn answer(
     let mut sessions = sessions.lock().unwrap();
     match (method, path) {
         (Method::POST, "/authenticate/default") => {
+            if is(&body["userId"], DOWN) {
+                return StatusCode::BAD_GATEWAY.into_response();
+            }
             if !body["userId"].as_str().is_some_and(|id| id.contains('@'))
                 || body["password"] != PASSWORD
             {
@@ -134,15 +161,41 @@ async fn answer(
             if body["password"] != PIN {
                 return refuse(StatusCode::BAD_REQUEST, "Invalid PIN");
             }
-            data(json!({ "value": REMEMBER }))
+            let remember = if is(&body["userId"], OTHER) {
+                REMEMBER_OTHER
+            } else if is(&body["userId"], AGAIN) {
+                sessions.sign_ins = 0;
+                REMEMBER_AGAIN
+            } else {
+                REMEMBER
+            };
+            data(json!({ "value": remember }))
         }
         (Method::POST, "/authenticate/pin") => {
-            if body["userId"] != REMEMBER || body["password"] != PIN {
+            let remember = body["userId"].as_str().unwrap_or("");
+            if ![REMEMBER, REMEMBER_OTHER, REMEMBER_AGAIN].contains(&remember)
+                || body["password"] != PIN
+            {
                 return refuse(StatusCode::UNAUTHORIZED, "Invalid PIN");
+            }
+            if remember == REMEMBER_OTHER {
+                return data(json!({ "token": OTHER_PIN_TOKEN }));
+            }
+            if remember == REMEMBER_AGAIN {
+                sessions.sign_ins += 1;
+                if sessions.sign_ins > SIGN_INS {
+                    return data(json!({ "challengeId": "preview-challenge-again" }));
+                }
             }
             data(json!({ "token": PIN_TOKEN }))
         }
         (Method::GET, "/protected/card/list") => {
+            if authorization.as_deref() == Some(OTHER_PIN_TOKEN) {
+                return data(json!([
+                    { "id": 900_003, "number": "5xxx xxxx xxxx 5570", "status": "ACTIVE",
+                      "product": { "name": "Edenred Refeição", "productType": "RESTAURANT" } },
+                ]));
+            }
             if authorization.as_deref() != Some(PIN_TOKEN) {
                 return refuse(StatusCode::UNAUTHORIZED, "Unauthorized");
             }
@@ -155,6 +208,12 @@ async fn answer(
         }
         (Method::GET, "/protected/card/900001/accountmovement") => {
             if authorization.as_deref() != Some(PIN_TOKEN) {
+                return refuse(StatusCode::UNAUTHORIZED, "Unauthorized");
+            }
+            data(movements(Utc::now()))
+        }
+        (Method::GET, "/protected/card/900003/accountmovement") => {
+            if authorization.as_deref() != Some(OTHER_PIN_TOKEN) {
                 return refuse(StatusCode::UNAUTHORIZED, "Unauthorized");
             }
             data(movements(Utc::now()))
