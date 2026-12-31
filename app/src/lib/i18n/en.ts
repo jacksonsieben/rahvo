@@ -447,6 +447,7 @@ export const en = {
   'accounts.expired': 'Expired',
   'accounts.revoked': 'Revoked',
   'accounts.error': 'Error',
+  'accounts.reauth_required': 'Sign in again',
 
   'banks.title': 'Choose your bank',
   'banks.connect_another': 'Connect another bank',
@@ -558,6 +559,8 @@ export const en = {
   'consent.gap': 'No data: {days}.',
   'consent.gap_consent_lapsed': 'The access had ended, and the bank no longer gives those days.',
   'consent.gap_not_synced': 'Rahvo didn’t read the bank then, and it no longer gives those days.',
+  'consent.gap_missing_movement':
+    'The card’s balances don’t add up: a movement of those days is missing.',
   'consent.remove': 'Remove connection',
   'consent.remove_ask':
     'Remove {bank}? Rahvo ends the access at the bank and stops syncing. The accounts and their transactions stay.',

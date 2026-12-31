@@ -4,4 +4,9 @@ import type { GapReason } from "./GapReason";
 /**
  * Days the bank never gave, both included.
  */
-export type AccountGap = { from: string, to: string, reason: GapReason, };
+export type AccountGap = { from: string, to: string, reason: GapReason, 
+/**
+ * What moved in those days that no transaction explains, with its sign.
+ * Only a meal card's balances say it.
+ */
+unexplained_minor?: number, };

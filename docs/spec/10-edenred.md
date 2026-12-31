@@ -189,7 +189,8 @@ or a card id.
    - `data.token` → go on.
    - `data.challengeId` → status `reauth_required`; stop
      ([Re-authentication](#re-authentication)).
-   - 401 or 403 → the same: Edenred no longer accepts the token.
+   - 401 or 403 → the same: Edenred no longer accepts the token. So is a 400,
+     which may be how it says a PIN is wrong: a PIN is never tried twice.
 2. `GET /protected/card/list`. A card that is new and is `RESTAURANT` becomes a
    new account, offered as in spec 02. A card that is gone is kept, marked "no
    longer on Edenred", never deleted. A card whose `status` says blocked or
@@ -214,8 +215,8 @@ The token is kept in memory for this sync only. Every sync signs in again.
 | `transactionName` | `"Compra: CANTINA DO BAIRRO 9999-999 VILA EXEMPLO"` | `description` as given. `counterparty_name` = the text after `Compra: ` with the trailing postcode and town removed (`CANTINA DO BAIRRO`) |
 | `amount` | `-9.80` (signed) | `amount_minor` = −980, parsed as a decimal string, never as a float |
 | `balance` | `117.30` | `raw`, and the chain check |
-| `mcc` | `"5812"`; `"0"` on top-ups | `raw.mcc`; `"0"` is treated as none |
-| `category` | `{id, description: "Restauração"}` | `raw.category` (open decision 8) |
+| `mcc` | `"5812"`; `"0"` on top-ups | `raw.movement.mcc` (the movement is kept as it came); `"0"` is treated as none |
+| `category` | `{id, description: "Restauração"}` | `raw.movement.category` (open decision 8) |
 
 Currency is always EUR. There are no pending movements: what the list returns is
 booked.
@@ -298,8 +299,10 @@ history starts at the oldest of those 60, and nothing earlier is claimed.
 |---|---|---|
 | 502 or other 5xx, timeout, network error | Transient | Retry as spec 02 (2 s, 10 s, 60 s), then end this run. No alert |
 | 307 to `maintenance-page.edenred.com` | Transient | Don't follow the redirect. End the run as `maintenance`. No retry inside the run. No alert |
-| `challengeId` on `/authenticate/pin`, 401, 403 | Needs the user | Status `reauth_required`. Scheduled syncs stop |
-| A body Rahvo can't parse, or an unknown required field missing | Changed | End the run as `changed`; keep the raw answer in the run's log, without credentials |
+| 403, 404 or 410 on one card's movements, signed in | The card | Its run ends as `card_refused` (a blocked or cancelled card); the other cards and the connection go on |
+| 429 | Too many calls | End the run as `rate_limited`; the next scheduled sync tries again. Counts towards `error` |
+| `challengeId` on `/authenticate/pin`, 400, 401, 403 | Needs the user | Status `reauth_required`. Scheduled syncs stop |
+| A body Rahvo can't parse, or an unknown required field missing | Changed | End the run as `edenred_changed`; the answer's shape (its keys and the types of its values, never a value) goes to the server's log |
 | One movement that can't be parsed | | Store nothing for it, keep its raw JSON in the run's log, import the rest (spec 02) |
 
 Connection status:

@@ -31,7 +31,9 @@ synced_at: string | null,
  * `rate_limited`, `session_ended`, `wrong_period` (the bank doesn't give
  * the days Rahvo asked for) or `bank_refused`. For Trading 212 also
  * `key_refused`, `key_lost`, `unexpected_answer`, and `scope_…` for a
- * permission the key lacks.
+ * permission the key lacks. For Edenred `network`, `rate_limited`,
+ * `maintenance`, `edenred_changed` (an answer Rahvo doesn't understand),
+ * `reauth_required` or `key_lost`.
  */
 last_error: string | null, 
 /**

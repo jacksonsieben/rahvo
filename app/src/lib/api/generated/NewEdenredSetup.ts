@@ -4,4 +4,9 @@
  * Body of `POST /api/edenred/setup`, step 1: the Edenred app's e-mail and
  * password. Edenred then e-mails a code.
  */
-export type NewEdenredSetup = { email: string, password: string, };
+export type NewEdenredSetup = { email: string, password: string, 
+/**
+ * The connection that signs in again. Refused at the end when the login has
+ * none of its cards.
+ */
+connection_id?: string | null, };

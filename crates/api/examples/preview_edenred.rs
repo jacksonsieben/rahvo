@@ -6,6 +6,8 @@
 //! PIN [`PIN`]. Step 2 needs step 1's cookie, as Edenred's does. The login has
 //! a meal card and a card Rahvo doesn't support. All of it is invented.
 //!
+//! The meal card gives its last 60 movements, up to now: see [`movements`].
+//!
 //! Listens on [`LISTEN`], inside the container only.
 
 use std::{
@@ -20,6 +22,7 @@ use axum::{
     http::{HeaderMap, Method, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
+use chrono::{DateTime, Datelike, Days, SecondsFormat, Utc, Weekday};
 use serde_json::{Value, json};
 
 pub const LISTEN: &str = "127.0.0.1:8084";
@@ -150,6 +153,74 @@ async fn answer(
                   "product": { "name": "Edenred Educação", "productType": "EDUCATION" } },
             ]))
         }
+        (Method::GET, "/protected/card/900001/accountmovement") => {
+            if authorization.as_deref() != Some(PIN_TOKEN) {
+                return refuse(StatusCode::UNAUTHORIZED, "Unauthorized");
+            }
+            data(movements(Utc::now()))
+        }
         _ => refuse(StatusCode::NOT_FOUND, "Not found"),
     }
+}
+
+/// The most movements Edenred gives.
+const MOST: usize = 60;
+/// The day the pretend card was first loaded, long before any preview.
+const FIRST_DAY: &str = "2026-01-01T00:00:00Z";
+
+/// What the card holds, and its last movements at `now`, the newest first: 176.00
+/// on the first of the month, and from Monday to Friday a lunch, or on Fridays the
+/// supermarket. They are the same at every call, so a sync finds the ones it has;
+/// a new day brings a new one.
+fn movements(now: DateTime<Utc>) -> Value {
+    let first: DateTime<Utc> = FIRST_DAY.parse().expect("a time");
+    let mut balance = 0_i64;
+    let mut all: Vec<Value> = Vec::new();
+    let mut add = |at: DateTime<Utc>, name: &str, mcc: &str, amount: i64| {
+        if at > now {
+            return;
+        }
+        balance += amount;
+        let number = |cents: i64| cents as f64 / 100.0;
+        all.push(json!({
+            "transactionDate": at
+                .to_rfc3339_opts(SecondsFormat::Millis, true)
+                .replace('Z', "+0000"),
+            "transactionType": if amount > 0 { 4040 } else { 4010 },
+            "transactionName": name,
+            "amount": number(amount),
+            "balance": number(balance),
+            "mcc": mcc,
+        }));
+    };
+    let days = (now - first).num_days().unsigned_abs();
+    for days in 0..=days {
+        let day = first + Days::new(days);
+        let hour = |hour: i64| day + chrono::TimeDelta::minutes(hour * 60 + 7);
+        if day.day() == 1 {
+            add(hour(8), "Carregamento", "0", 17_600);
+        }
+        let varies = i64::from(day.day() % 5) * 35;
+        match day.weekday() {
+            Weekday::Sat | Weekday::Sun => {}
+            Weekday::Fri => add(
+                hour(18),
+                "Compra: MERCADO EXEMPLO 9999-999 VILA EXEMPLO",
+                "5411",
+                -905 - varies,
+            ),
+            _ => add(
+                hour(12),
+                "Compra: CANTINA DO BAIRRO 9999-999 VILA EXEMPLO",
+                "5812",
+                -640 - varies,
+            ),
+        }
+    }
+    let available = all
+        .last()
+        .map_or(json!(0), |newest| newest["balance"].clone());
+    all.reverse();
+    all.truncate(MOST);
+    json!({ "account": { "availableBalance": available }, "movementList": all })
 }

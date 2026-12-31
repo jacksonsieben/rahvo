@@ -46,6 +46,9 @@ pub struct Tx {
     /// Booked on a savings or investment account: the receiving side of a saving
     /// whose other side already counted it.
     pub on_savings_account: bool,
+    /// Booked on a meal card: what the employer loads there is income, and never
+    /// suggested as the salary (spec 10).
+    pub on_meal_card: bool,
     /// The side of a transfer that says money was taken out of savings
     /// ([`crate::flow::takes_from_savings`]): only one side of it does.
     pub taken_from_savings: bool,

@@ -169,6 +169,7 @@
     expired: 'accounts.expired',
     revoked: 'accounts.revoked',
     error: 'accounts.error',
+    reauth_required: 'accounts.reauth_required',
   } as const;
 
   const accountsOf = (connection: Connection) =>

@@ -24,6 +24,7 @@ fn tx(on: &str, amount_minor: i64, flow: Flow, payer: &str) -> Tx {
         plan_item: None,
         category: None,
         on_savings_account: false,
+        on_meal_card: false,
         taken_from_savings: false,
         saved_into: None,
         payer: Payer {

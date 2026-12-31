@@ -3,4 +3,4 @@
 /**
  * Why days are missing from an account.
  */
-export type GapReason = "consent_lapsed" | "not_synced";
+export type GapReason = "consent_lapsed" | "not_synced" | "missing_movement";

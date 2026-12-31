@@ -17,9 +17,11 @@ use axum::{
     body::Bytes,
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
 };
+use rahvo_domain::sync::minor_units;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
+use super::CURRENCY;
 use crate::https;
 
 /// Edenred's own address.
@@ -136,9 +138,10 @@ pub enum Refusal {
 /// What to do about an [`Error`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
-    /// Not reached, too slow, failing, or in maintenance (a redirect): try
-    /// again later.
+    /// Not reached, too slow, failing or redirecting: try again later.
     Unavailable,
+    /// Sent to Edenred's maintenance page: it may take hours.
+    Maintenance,
     /// 4xx, and what it seems to say.
     Refused(Refusal),
     /// An answer Rahvo doesn't understand: the app's API may have changed.
@@ -183,6 +186,16 @@ pub struct Card {
     pub product_type: String,
 }
 
+/// What a card holds and its last movements, as
+/// `/protected/card/{id}/accountmovement` gives them: at most 60, the newest.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CardMovements {
+    /// `availableBalance`, in minor units.
+    pub available_minor: i64,
+    /// Each as it came: one that can't be read doesn't spoil the others.
+    pub movements: Vec<Value>,
+}
+
 /// What signing in with the PIN gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PinSignIn {
@@ -204,6 +217,7 @@ const CHALLENGE: &str = "POST /authenticate/default/challenge";
 const REMEMBER: &str = "POST /protected/pin";
 const PIN_SIGN_IN: &str = "POST /authenticate/pin";
 const CARDS: &str = "GET /protected/card/list";
+const MOVEMENTS: &str = "GET /protected/card/{id}/accountmovement";
 
 impl EdenredApi {
     pub fn at(https: https::Client, base: String) -> Self {
@@ -322,6 +336,46 @@ impl EdenredApi {
             .collect())
     }
 
+    /// What a card holds and its last movements. Edenred takes no paging
+    /// parameters for a meal card.
+    pub async fn movements(
+        &self,
+        jar: &mut Jar,
+        token: &Secret,
+        card: &Secret,
+    ) -> Result<CardMovements, Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Account {
+            available_balance: Value,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Data {
+            account: Account,
+            movement_list: Vec<Value>,
+        }
+        let path = MOVEMENTS
+            .split_once(' ')
+            .map(|(_, path)| path.replace("{id}", &segment(card.expose())))
+            .expect("a method and a path");
+        let data: Data = self
+            .call_at(MOVEMENTS, &path, jar, Some(token), None)
+            .await?;
+        let available_minor = decimal(&data.account.available_balance)
+            .and_then(|amount| minor_units(&amount, CURRENCY))
+            .ok_or_else(|| Error {
+                kind: ErrorKind::Changed,
+                endpoint: MOVEMENTS,
+                status: Some(200),
+                reason: Some("a balance that is no amount".to_owned()),
+            })?;
+        Ok(CardMovements {
+            available_minor,
+            movements: data.movement_list,
+        })
+    }
+
     /// One call, and the `data` of its answer.
     async fn call<T: DeserializeOwned>(
         &self,
@@ -330,7 +384,21 @@ impl EdenredApi {
         token: Option<&Secret>,
         body: Option<Value>,
     ) -> Result<T, Error> {
-        let (method, path) = endpoint.split_once(' ').expect("a method and a path");
+        let (_, path) = endpoint.split_once(' ').expect("a method and a path");
+        self.call_at(endpoint, path, jar, token, body).await
+    }
+
+    /// [`Self::call`] at a path that has something secret in it: an [`Error`]
+    /// only ever names the `endpoint`.
+    async fn call_at<T: DeserializeOwned>(
+        &self,
+        endpoint: &'static str,
+        path: &str,
+        jar: &mut Jar,
+        token: Option<&Secret>,
+        body: Option<Value>,
+    ) -> Result<T, Error> {
+        let (method, _) = endpoint.split_once(' ').expect("a method and a path");
         let method = if method == "GET" {
             Method::GET
         } else {
@@ -396,12 +464,12 @@ impl EdenredApi {
                 .get(header::LOCATION)
                 .and_then(|location| location.to_str().ok())
                 .is_some_and(|location| location.to_ascii_lowercase().contains("maintenance"));
-            let reason = if maintenance {
-                "to the maintenance page"
+            let (kind, reason) = if maintenance {
+                (ErrorKind::Maintenance, "to the maintenance page")
             } else {
-                "a redirect"
+                (ErrorKind::Unavailable, "a redirect")
             };
-            return Err(failed(ErrorKind::Unavailable, Some(reason.to_owned())));
+            return Err(failed(kind, Some(reason.to_owned())));
         }
         if status.is_server_error() || status == StatusCode::REQUEST_TIMEOUT {
             return Err(failed(ErrorKind::Unavailable, None));
@@ -443,6 +511,28 @@ impl<'de> Deserialize<'de> for Id {
             _ => Err(serde::de::Error::custom("not an id")),
         }
     }
+}
+
+/// An amount as Edenred writes it, a number or a string, as decimal text.
+pub(super) fn decimal(value: &Value) -> Option<String> {
+    match value {
+        Value::Number(number) => Some(number.to_string()),
+        Value::String(text) => Some(text.trim().to_owned()),
+        _ => None,
+    }
+}
+
+/// A card's id as one part of a path, whatever it has in it.
+fn segment(id: &str) -> String {
+    let mut out = String::with_capacity(id.len());
+    for byte in id.trim().bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_~".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 /// What a refusal seems to say. The status first, then words of the answer;
@@ -540,6 +630,29 @@ mod tests {
             product_type: "RESTAURANT".into(),
         };
         assert!(!format!("{card:?}").contains("991"));
+    }
+
+    #[test]
+    fn a_card_id_is_one_part_of_a_path() {
+        assert_eq!(segment("invented-card_1001"), "invented-card_1001");
+        assert_eq!(segment(" a/b?c=ç "), "a%2Fb%3Fc%3D%C3%A7");
+        assert_eq!(segment(".."), "%2E%2E");
+    }
+
+    #[test]
+    fn an_amount_is_read_as_it_is_written() {
+        let minor = |text: &str| {
+            let value: Value = serde_json::from_str(text).unwrap();
+            decimal(&value).and_then(|amount| minor_units(&amount, CURRENCY))
+        };
+        assert_eq!(minor("-9.80"), Some(-980));
+        assert_eq!(minor("117.3"), Some(11_730));
+        assert_eq!(minor("176"), Some(17_600));
+        assert_eq!(minor("0.07"), Some(7));
+        assert_eq!(minor("\"-9.80\""), Some(-980));
+        for none in ["null", "\"n/a\"", "1.234", "{}"] {
+            assert_eq!(minor(none), None, "{none}");
+        }
     }
 
     fn set_cookies(lines: &[&str]) -> HeaderMap {

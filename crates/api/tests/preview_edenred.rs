@@ -48,6 +48,22 @@ async fn its_login_connects_in_three_steps() {
     let types: Vec<&str> = cards.iter().map(|c| c.product_type.as_str()).collect();
     assert_eq!(types, ["RESTAURANT", "EDUCATION"]);
     assert_eq!(cards[0].number, "5xxx xxxx xxxx 4821");
+
+    // Its movements follow one another, down to what the card holds.
+    let answer = api.movements(&mut jar, &token, &cards[0].id).await.unwrap();
+    assert_eq!(answer.movements.len(), 60);
+    let cents = |value: &serde_json::Value| (value.as_f64().unwrap() * 100.0).round() as i64;
+    assert_eq!(
+        cents(&answer.movements[0]["balance"]),
+        answer.available_minor
+    );
+    for pair in answer.movements.windows(2) {
+        let (newer, older) = (&pair[0], &pair[1]);
+        assert_eq!(
+            cents(&older["balance"]) + cents(&newer["amount"]),
+            cents(&newer["balance"])
+        );
+    }
 }
 
 #[tokio::test]

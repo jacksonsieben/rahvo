@@ -180,7 +180,9 @@ pub(crate) async fn load(
     let rows: Vec<Row> = sqlx::query_as(concat!(
         "SELECT t.id, t.account_id, d.counts_on, t.amount_minor, t.currency, t.description,
                 t.counterparty_name, t.counterparty_iban,
-                t.raw #>> '{transaction,merchant_category_code}' AS merchant_code,
+                -- A bank's, or an Edenred movement's.
+                COALESCE(t.raw #>> '{transaction,merchant_category_code}',
+                         t.raw #>> '{movement,mcc}') AS merchant_code,
                 f.flow, x.kind AS transfer_into, x.tracked AS transfer_into_tracked,
                 COALESCE(i.type = 'saving', false) AS saves, a.kind, a.tracked, ",
         given_columns!(),

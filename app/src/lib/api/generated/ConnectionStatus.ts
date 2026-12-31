@@ -3,4 +3,4 @@
 /**
  * The state of a bank connection.
  */
-export type ConnectionStatus = "active" | "expiring" | "expired" | "revoked" | "error";
+export type ConnectionStatus = "active" | "expiring" | "expired" | "revoked" | "error" | "reauth_required";

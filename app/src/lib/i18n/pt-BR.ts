@@ -455,6 +455,7 @@ export const ptBR: Messages = {
   'accounts.expired': 'Vencida',
   'accounts.revoked': 'Revogada',
   'accounts.error': 'Com erro',
+  'accounts.reauth_required': 'Entrar de novo',
 
   'banks.title': 'Escolha seu banco',
   'banks.connect_another': 'Conectar outro banco',
@@ -570,6 +571,7 @@ export const ptBR: Messages = {
   'consent.gap': 'Sem dados: {days}.',
   'consent.gap_consent_lapsed': 'O acesso tinha terminado, e o banco não dá mais esses dias.',
   'consent.gap_not_synced': 'O Rahvo não leu o banco nessa época, e ele não dá mais esses dias.',
+  'consent.gap_missing_movement': 'Os saldos do cartão não batem: falta um movimento desses dias.',
   'consent.remove': 'Remover conexão',
   'consent.remove_ask':
     'Remover {bank}? O Rahvo encerra o acesso no banco e para de sincronizar. As contas e as transações ficam.',

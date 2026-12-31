@@ -126,6 +126,7 @@ struct Seen {
     row: TxRow,
     flow: Flow,
     holds_savings: bool,
+    on_meal_card: bool,
     other_side: Option<OtherSide>,
     /// It says money was taken out of savings.
     taken: bool,
@@ -301,6 +302,7 @@ pub(crate) async fn load(
         if is_seen(here.kind, taken) {
             seen.push(Seen {
                 holds_savings: here.kind.holds_savings(),
+                on_meal_card: here.kind == AccountKind::MealCard,
                 row,
                 flow,
                 other_side: other.map(|(side, _)| side),
@@ -358,6 +360,7 @@ pub(crate) async fn load(
             plan_item: row.plan_item_id,
             category,
             on_savings_account: seen.holds_savings,
+            on_meal_card: seen.on_meal_card,
             taken_from_savings: seen.taken,
             saved_into: row.transfer_into_id,
             payer: Payer {
