@@ -1,5 +1,5 @@
 <!--
-  What to add: a bank, a Trading 212 account, or one or a card kept by hand. What this
+  What to add: a bank, a Trading 212 account, an Edenred meal card, or one or a card kept by hand. What this
   server can't connect stays in the list and says why.
 -->
 <script lang="ts">
@@ -16,6 +16,7 @@
     status,
     onBank,
     onTrading212,
+    onEdenred,
     onByHand,
     onCard,
   }: {
@@ -24,6 +25,7 @@
     status: OpenBankingStatus | undefined;
     onBank: () => void;
     onTrading212: () => void;
+    onEdenred: () => void;
     onByHand: () => void;
     onCard: () => void;
   } = $props();
@@ -72,11 +74,34 @@
         </button>
       </li>
       <li>
+        <button
+          class="lrow"
+          type="button"
+          disabled={!status?.edenred}
+          onclick={() => pick(onEdenred)}
+        >
+          <span class="lrow__lead" aria-hidden="true">ER</span>
+          <span class="lrow__body">
+            <span class="lrow__title d-block">{t('accounts.add_edenred')}</span>
+            <span class="lrow__meta d-block">
+              {t(
+                status?.edenred === false
+                  ? 'accounts.add_edenred_off'
+                  : 'accounts.add_edenred_text',
+              )}
+            </span>
+          </span>
+          <Icon name="chevron" class="lrow__chev" />
+        </button>
+      </li>
+      <li>
         <button class="lrow" type="button" onclick={() => pick(onByHand)}>
           <span class="lrow__lead"><Svg svg={mark('square', TINT.square)} /></span>
           <span class="lrow__body">
             <span class="lrow__title d-block">{t('accounts.kept')}</span>
-            <span class="lrow__meta d-block">{t('accounts.add_hand_text')}</span>
+            <span class="lrow__meta d-block">
+              {t(status?.edenred ? 'accounts.add_cash_text' : 'accounts.add_hand_text')}
+            </span>
           </span>
           <Icon name="chevron" class="lrow__chev" />
         </button>

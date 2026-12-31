@@ -43,6 +43,7 @@
   import Dividends from './screens/Dividends.svelte';
   import Legal from './screens/Legal.svelte';
   import Investment from './screens/Investment.svelte';
+  import MealCard from './screens/MealCard.svelte';
   import Month from './screens/Month.svelte';
   import Plan from './screens/Plan.svelte';
   import Review from './screens/Review.svelte';
@@ -229,6 +230,7 @@
     'review',
     'accounts',
     'card',
+    'meal-card',
     'investment',
     'dividends',
     'categories',
@@ -241,7 +243,7 @@
     const byHand = BY_HAND.includes(place);
     if (place === 'month' || byHand) void openMonth(null);
     // The accounts screen loads them itself: it waits for them.
-    if (place === 'month' || place === 'card') void banks.load(api);
+    if (place === 'month' || place === 'card' || place === 'meal-card') void banks.load(api);
     if (byHand) void desk.load();
     if (place === 'analytics') void analytics.load(api, day);
     // Its count is in the navigation, wherever one is.
@@ -350,7 +352,8 @@
   const title = $derived.by(() => {
     if (place === 'month') return monthTitle;
     // A card and an investment account are called by their name.
-    const shown = place === 'card' ? query('id') : place === 'investment' ? account : null;
+    const named = place === 'card' || place === 'meal-card';
+    const shown = named ? query('id') : place === 'investment' ? account : null;
     const name = shown ? desk.accountOf(shown)?.name : null;
     return name || (place ? t(TITLES[place]) : '');
   });
@@ -363,6 +366,7 @@
     review: 'nav.review',
     accounts: 'nav.accounts',
     card: 'cards.card',
+    'meal-card': 'ed.meal_card',
     investment: 't212.investments',
     dividends: 'invest.dividends',
     settings: 'nav.settings',
@@ -489,6 +493,8 @@
       <Accounts {api} {me} {desk} {banks} bind:adding onRetry={load} onWrite={write} />
     {:else if place === 'card'}
       <Card {api} {desk} {banks} onRetry={load} />
+    {:else if place === 'meal-card'}
+      <MealCard {api} {desk} {banks} onRetry={load} />
     {:else if place === 'investment' && account}
       {#key account}<Investment {api} {desk} {account} />{/key}
     {:else if place === 'dividends' && account}
