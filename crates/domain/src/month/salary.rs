@@ -395,10 +395,11 @@ pub struct Suggestion {
 
 /// The credit that recurs once a month, from one payer, at a similar amount,
 /// around the same day: the largest one, if there is any. `declined` are the
-/// payers ([`Payer::key`]) the user said no to.
+/// payers ([`Payer::key`]) the user said no to. What an employer loads on a meal
+/// card comes as regularly, but no month begins with it.
 pub fn suggest(all: &[Tx], today: NaiveDate, declined: &[String]) -> Option<Suggestion> {
     let mut payers: Vec<(String, Vec<&Tx>)> = Vec::new();
-    for tx in credits(all) {
+    for tx in credits(all).filter(|tx| !tx.on_meal_card) {
         let Some(key) = tx.payer.key() else { continue };
         if declined.contains(&key) {
             continue;
@@ -539,6 +540,17 @@ mod tests {
         let declined = [first.payer.key().unwrap()];
         let second = suggest(&all, today, &declined).unwrap();
         assert_eq!(second.payer.name.as_deref(), Some("Tenant"));
+    }
+
+    #[test]
+    fn a_meal_card_top_up_is_not_suggested_but_can_be_confirmed() {
+        let mut all = salary(&["2026-10-27", "2026-11-27", "2026-12-28"]);
+        for tx in &mut all {
+            tx.on_meal_card = true;
+        }
+        let today = d("2026-12-30");
+        assert_eq!(suggest(&all, today, &[]), None);
+        assert!(MainIncome::confirm(&all[2], &all).is_ok());
     }
 
     #[test]
