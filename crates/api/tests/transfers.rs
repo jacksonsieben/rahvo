@@ -1032,9 +1032,10 @@ async fn rules_are_changed_removed_and_left_out_of_one(pool: PgPool) {
 
     // "Not a transfer", this one only: the rule stays and leaves it alone.
     let undo = format!("/api/transactions/{debit}/transfer");
-    let tried = alex
-        .preview(json!({ "change": "undo_transfer", "id": debit }))
-        .await;
+    // Tried in the month it came in: early in a month, the one before.
+    let preview = format!("/api/month/preview?today={}", day(3));
+    let change = json!({ "change": "undo_transfer", "id": debit });
+    let tried = alex.does(Method::POST, &preview, Some(change)).await;
     assert_eq!(tried["after"]["month"]["cascade"]["income_minor"], 5_000);
     assert_eq!(alex.flow(debit).await, "transfer");
     alex.does(Method::DELETE, &undo, None).await;
