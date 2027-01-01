@@ -799,7 +799,9 @@ async fn a_yes_is_kept_and_its_rule_answers_the_next_one(pool: PgPool) {
     assert_eq!(rui.questions().await, Vec::<Value>::new());
     // The honest state until then.
     assert_eq!(alex.flow(debit).await, "expense");
-    assert_eq!(alex.cascade().await["income_minor"], 5_000);
+    // Early in a month, it came in the one before.
+    let then = alex.get(&format!("/api/month?today={}", day(3))).await;
+    assert_eq!(then["month"]["cascade"]["income_minor"], 5_000);
 
     let yes = json!({ "answer": "pair", "pairs": choice["pairs"], "rule": rule });
     // Trying it changes nothing.

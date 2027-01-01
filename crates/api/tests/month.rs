@@ -443,8 +443,10 @@ async fn an_item_may_come_less_often_than_every_month(pool: PgPool) {
     );
     assert_eq!(month["items"][1]["due_on"], "2026-12-11");
     assert_eq!(month["items"][1]["rhythm"]["until"], "2026-12-25");
-    // Too early in the month to point it out.
-    assert_eq!(month["coming_next"][0]["id"], dentist);
+    // In the order of the plan; too early in the month to point any out.
+    let coming = month["coming_next"].as_array().unwrap();
+    let coming: Vec<&Value> = coming.iter().map(|one| &one["id"]).collect();
+    assert_eq!(coming, [&json!(barber), &json!(dentist)]);
     assert_eq!(month["signals"]["coming_up"], json!([]));
     let late = alex.get("/api/month?today=2026-12-22").await;
     assert_eq!(late["month"]["signals"]["coming_up"], json!([dentist]));
