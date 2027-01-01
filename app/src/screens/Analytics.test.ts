@@ -1,3 +1,4 @@
+import { AHEAD } from './plan/fixture';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.svelte';
@@ -142,6 +143,8 @@ function server(
         ]);
       case '/api/transactions':
         return Response.json(url.searchParams.get('category') === 'none' ? [PARKING] : []);
+      case '/api/plan-items/outlook':
+        return Response.json(AHEAD);
       case '/api/instalments':
         return Response.json({ plans: [], declined: [] });
       case '/api/categories':
@@ -511,7 +514,7 @@ describe('several periods', () => {
     expect(lines).toHaveTextContent('27 Jun 2026 to about 26 Dec 2026');
     expect(lines).toHaveTextContent('July is partial');
     expect(lines).toHaveTextContent('Projected is lower than so far');
-    expect(lines).toHaveTextContent('Not projected: yearly bills.');
+    expect(lines).toHaveTextContent('Not projected: yearly bills outside the plan.');
     expect(screen.getByText(/^2026 · THE PERIODS NAMED AFTER ITS MONTHS/)).toBeVisible();
     await fireEvent.click(within(lines).getByRole('button', { name: 'Kept' }));
     expect(await screen.findByRole('dialog', { name: 'Kept' })).toHaveTextContent('Jul – Dec');
@@ -556,5 +559,21 @@ describe('where it went, on the month', () => {
     await fireEvent.click(within(section).getByRole('button', { name: /^Groceries/ }));
     expect(await screen.findByRole('dialog', { name: 'Groceries' })).toBeVisible();
     expect(location.pathname).toBe('/analytics');
+  });
+});
+
+describe('what is coming that does not come every month', () => {
+  it('is listed by month, the open one left out, and leads to the plan', async () => {
+    await show({ open: december() });
+    const title = await screen.findByRole('heading', { name: 'Coming up' });
+    const coming = within(title.closest('section') as HTMLElement);
+    const months = coming.getAllByRole('heading', { level: 3 }).map((one) => one.textContent);
+    expect(months).toEqual(['January', 'February', 'April']);
+    const rows = coming.getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('Car insurance');
+    expect(rows[0]).toHaveTextContent('Every year · 12 Jan · €385.00 put aside');
+    expect(rows[1]).toHaveTextContent('Around then · about every 6–8 weeks');
+    await fireEvent.click(coming.getByRole('link', { name: 'Plan' }));
+    expect(location.pathname).toBe('/plan');
   });
 });

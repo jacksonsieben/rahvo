@@ -19,12 +19,14 @@ import type {
   NewPlanItem,
   NewTransaction,
   PlanItem,
+  PlanItemOutlook,
   PlanItemVersion,
   Transaction,
 } from '../api/client';
 import { addDays } from '../dates';
 import { t } from '../i18n/index.svelte';
 import { parseMoney, typedMoney } from '../money';
+import { checkRepeat, maySpread, repeatDraft, repeatOf, spreads, type RepeatDraft } from './repeat';
 
 export interface TransactionDraft {
   direction: 'out' | 'in';
@@ -48,6 +50,8 @@ export interface ItemDraft {
   kind: 'fixed' | 'variable' | 'saving';
   name: string;
   amount: string;
+  /** How often it comes. */
+  repeat: RepeatDraft;
   due: string;
   when: When;
   /**
@@ -123,6 +127,8 @@ export type Errors = Partial<
     | 'date'
     | 'account'
     | 'due'
+    | 'every'
+    | 'on'
     | 'balance'
     | 'text'
     | 'into'
@@ -311,13 +317,20 @@ export function withVersion(
   return [...versions.filter((old) => old.applies_from < version.applies_from), version];
 }
 
-export function itemDraft(item: PlanItem, start: string, currency: string): ItemDraft {
+/** `ahead`: when it comes next, for one that doesn't come every month. */
+export function itemDraft(
+  item: PlanItem,
+  start: string,
+  currency: string,
+  ahead?: PlanItemOutlook,
+): ItemDraft {
   const state = itemState(item, start);
   const version = versionOf(item, start);
   return {
     kind: item.type === 'fixed' || item.type === 'saving' ? item.type : 'variable',
     name: version?.name ?? '',
     amount: version ? typedMoney(version.amount_minor, currency) : '',
+    repeat: repeatDraft(version, ahead),
     due: version?.due_day ? String(version.due_day) : '',
     when: state?.now ? 'now' : 'next',
     since: '',
@@ -326,9 +339,12 @@ export function itemDraft(item: PlanItem, start: string, currency: string): Item
   };
 }
 
-/** A fixed item or a saving comes around a day; an envelope doesn't. */
+/**
+ * A fixed item or a saving comes around a day of every month; an envelope
+ * doesn't, and what comes less often has a date instead.
+ */
 export function hasDay(draft: ItemDraft): boolean {
-  return draft.kind !== 'variable';
+  return draft.kind !== 'variable' && draft.repeat.choice === 'month';
 }
 
 export function dueDay(draft: ItemDraft): number | null {
@@ -337,6 +353,7 @@ export function dueDay(draft: ItemDraft): number | null {
 }
 
 export function itemBody(draft: ItemDraft, from: string, currency: string): NewPlanItem {
+  const repeat = repeatOf(draft.repeat);
   return {
     type: draft.kind,
     applies_from: from,
@@ -346,12 +363,19 @@ export function itemBody(draft: ItemDraft, from: string, currency: string): NewP
     // A saving is found by the account it goes into, not by category.
     categories: draft.kind === 'saving' ? [] : [...draft.categories],
     account_id: draft.kind === 'saving' && draft.account ? draft.account : null,
+    ...(repeat && { repeat }),
+    ...(repeat && maySpread(draft.repeat, draft.kind) && { spread: spreads(draft.repeat) }),
     ...(draft.since && { history_from: draft.since }),
   };
 }
 
 /** `taken`: the names of the other items in the plan. */
-export function checkItem(draft: ItemDraft, currency: string, taken: readonly string[]): Errors {
+export function checkItem(
+  draft: ItemDraft,
+  currency: string,
+  taken: readonly string[],
+  today: string,
+): Errors {
   const errors: Errors = {};
   const name = draft.name.trim();
   const amount = checkAmount(
@@ -364,6 +388,7 @@ export function checkItem(draft: ItemDraft, currency: string, taken: readonly st
   else if (taken.some((other) => other.toLowerCase() === name.toLowerCase()))
     errors.name = t('plan.name_taken');
   if (hasDay(draft) && draft.due.trim() && dueDay(draft) === null) errors.due = t('plan.due_wrong');
+  Object.assign(errors, checkRepeat(draft.repeat, today));
   if (draft.kind === 'saving' && !draft.account) errors.account = t('plan.account_missing');
   return errors;
 }

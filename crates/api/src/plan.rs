@@ -3,6 +3,7 @@
 //! | Route | What |
 //! |---|---|
 //! | `GET /api/plan-items` | every item with its versions |
+//! | `GET /api/plan-items/outlook` | the next twelve months of the items that don't come every month |
 //! | `GET /api/plan-items/history` | the closed months from before the user had a plan |
 //! | `POST /api/plan-items` | adds one |
 //! | `POST /api/plan-items/{id}/versions` | changes one from a period on |
@@ -28,6 +29,7 @@ use rahvo_domain::{
     month::{
         period::Period,
         plan::{PlanItem, PlanItemType, PlanVersion},
+        rhythm::{Fall, ItemOutlook, Pace, Rhythm},
     },
     record,
 };
@@ -51,6 +53,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/plan-items", get(list).post(add))
         .route("/api/plan-items/history", get(history))
+        .route("/api/plan-items/outlook", get(outlook))
         .route("/api/plan-items/{id}", delete(remove))
         .route(
             "/api/plan-items/{id}/versions",
@@ -70,13 +73,55 @@ struct Row {
     active: bool,
     account_id: Option<Uuid>,
     before_plan: bool,
+    repeat: String,
+    repeat_every: Option<i32>,
+    repeat_to: Option<i32>,
+    repeat_on: Option<NaiveDate>,
+    spread: bool,
+}
+
+impl Row {
+    fn rhythm(&self) -> Result<Option<Rhythm>, ApiError> {
+        let Some(on) = self.repeat_on else {
+            return Ok(None);
+        };
+        let number = |value: Option<i32>| {
+            value
+                .and_then(|value| u32::try_from(value).ok())
+                .ok_or_else(|| unexpected("repeat", &self.repeat))
+        };
+        let pace = match self.repeat.as_str() {
+            "every_months" => Pace::Months(number(self.repeat_every)?),
+            "every_weeks" => Pace::Weeks(number(self.repeat_every)?),
+            "about_weeks" => Pace::AboutWeeks(number(self.repeat_every)?, number(self.repeat_to)?),
+            "once" => Pace::Once,
+            other => return Err(unexpected("repeat", other)),
+        };
+        Ok(Some(Rhythm {
+            pace,
+            on,
+            spread: self.spread,
+        }))
+    }
+}
+
+/// The columns of a pace: `repeat`, `repeat_every` and `repeat_to`.
+fn columns_of(pace: Option<Pace>) -> (&'static str, Option<u32>, Option<u32>) {
+    match pace {
+        None => ("monthly", None, None),
+        Some(Pace::Months(every)) => ("every_months", Some(every), None),
+        Some(Pace::Weeks(every)) => ("every_weeks", Some(every), None),
+        Some(Pace::AboutWeeks(every, to)) => ("about_weeks", Some(every), Some(to)),
+        Some(Pace::Once) => ("once", None, None),
+    }
 }
 
 /// The user's plan, in the order it was written.
 pub(crate) async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<PlanItem>, ApiError> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT i.id, i.type, v.applies_from, v.name, v.amount_minor, v.due_day, v.active,
-                v.account_id, v.before_plan
+                v.account_id, v.before_plan,
+                v.repeat, v.repeat_every, v.repeat_to, v.repeat_on, v.spread
          FROM plan_items i
          JOIN plan_item_versions v ON v.plan_item_id = i.id AND v.user_id = i.user_id
          WHERE i.user_id = $1
@@ -104,6 +149,7 @@ pub(crate) async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Pla
     let mut plan: Vec<PlanItem> = Vec::new();
     for row in rows {
         let version = PlanVersion {
+            rhythm: row.rhythm()?,
             applies_from: row.applies_from,
             name: row.name,
             amount_minor: row.amount_minor,
@@ -146,6 +192,30 @@ fn kind_from_api(kind: api::PlanItemType) -> PlanItemType {
     }
 }
 
+pub(crate) fn repeat_to_api(rhythm: &Rhythm) -> api::Repeat {
+    let on = rhythm.on;
+    match rhythm.pace {
+        Pace::Months(every) => api::Repeat::EveryMonths { every, on },
+        Pace::Weeks(every) => api::Repeat::EveryWeeks { every, on },
+        Pace::AboutWeeks(every, to) => api::Repeat::AboutWeeks { every, to, on },
+        Pace::Once => api::Repeat::Once { on },
+    }
+}
+
+fn rhythm_from_api(repeat: api::Repeat, spread: Option<bool>, kind: PlanItemType) -> Rhythm {
+    let (pace, on) = match repeat {
+        api::Repeat::EveryMonths { every, on } => (Pace::Months(every), on),
+        api::Repeat::EveryWeeks { every, on } => (Pace::Weeks(every), on),
+        api::Repeat::AboutWeeks { every, to, on } => (Pace::AboutWeeks(every, to), on),
+        api::Repeat::Once { on } => (Pace::Once, on),
+    };
+    Rhythm {
+        pace,
+        on,
+        spread: spread.unwrap_or_else(|| pace.spreads(kind)),
+    }
+}
+
 fn to_api(plan: &[PlanItem], item: &PlanItem, categories: &Categories) -> api::PlanItem {
     api::PlanItem {
         id: item.id,
@@ -167,6 +237,8 @@ fn to_api(plan: &[PlanItem], item: &PlanItem, categories: &Categories) -> api::P
                     .collect(),
                 account_id: version.account,
                 before_plan: version.before_plan,
+                repeat: version.rhythm.as_ref().map(repeat_to_api),
+                spread: version.rhythm.map(|rhythm| rhythm.spread),
             })
             .collect(),
     }
@@ -203,6 +275,75 @@ async fn history(
             })
             .collect(),
     }))
+}
+
+/// How many months ahead the plan looks, the open one included.
+const MONTHS_AHEAD: usize = 12;
+
+async fn outlook(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    QueryParams(query): QueryParams<Today>,
+) -> Result<Json<api::PlanOutlook>, ApiError> {
+    let mut db = state.pool.acquire().await?;
+    let ledger = month::load::load(&mut db, user.id, query.day()?, None)
+        .await?
+        .ledger;
+    let outlook = ledger.outlook(MONTHS_AHEAD);
+    let finished = ledger.finished();
+    Ok(Json(api::PlanOutlook {
+        months: outlook
+            .periods
+            .iter()
+            .map(|period| api::PeriodRef {
+                start: period.start,
+                month: period.month,
+            })
+            .collect(),
+        items: outlook
+            .items
+            .iter()
+            .map(|item| item_outlook(item, &outlook.periods))
+            .collect(),
+        // In the order of the plan.
+        finished: ledger
+            .plan
+            .iter()
+            .map(|item| item.id)
+            .filter(|id| finished.contains(id))
+            .collect(),
+    }))
+}
+
+fn item_outlook(item: &ItemOutlook, periods: &[Period]) -> api::PlanItemOutlook {
+    let occurrence = |month: Option<usize>, fall: &Fall| api::Occurrence {
+        month: month.and_then(|at| u32::try_from(at).ok()),
+        due: api::Window {
+            on: fall.on,
+            until: fall.until,
+        },
+        amount_minor: fall.amount_minor,
+        paid: fall.paid,
+        put_aside_minor: fall.put_aside_minor,
+    };
+    // One that is late is expected in the open month.
+    let holding = |fall: &Fall| periods.iter().position(|period| fall.on <= period.end);
+    api::PlanItemOutlook {
+        id: item.id,
+        kind: kind_to_api(item.kind),
+        name: item.name.clone(),
+        repeat: repeat_to_api(&item.rhythm),
+        spread: item.rhythm.spread,
+        amount_minor: item.amount_minor,
+        last_paid_on: item.last_paid_on,
+        next: item.next.map(|fall| occurrence(holding(&fall), &fall)),
+        occurrences: item
+            .falls
+            .iter()
+            .map(|(at, fall)| occurrence(Some(*at), fall))
+            .collect(),
+        parts_minor: item.parts.clone(),
+    }
 }
 
 async fn add(
@@ -243,6 +384,8 @@ pub(crate) async fn write(
         categories: new.categories,
         account_id: new.account_id,
         before_plan: false,
+        repeat: new.repeat,
+        spread: new.spread,
     };
     let accounts = savings_accounts(db, user_id).await?;
     let version = checked(version, kind, &categories, &accounts)?;
@@ -482,15 +625,21 @@ fn checked(
             covers.push(id);
         }
     }
+    let rhythm = version
+        .repeat
+        .map(|repeat| record::rhythm(rhythm_from_api(repeat, version.spread, kind), kind))
+        .transpose()?;
     Ok(PlanVersion {
         applies_from: record::date(version.applies_from)?,
         name: record::name(&version.name)?,
         amount_minor: record::planned(version.amount_minor)?,
-        due_day: record::due_day(version.due_day)?,
+        // Only what comes every month has a day of it.
+        due_day: record::due_day(version.due_day)?.filter(|_| rhythm.is_none()),
         active: version.active,
         categories: covers,
         account: version.account_id,
         before_plan: version.before_plan,
+        rhythm,
     })
 }
 
@@ -500,25 +649,35 @@ async fn save_version(
     item: Uuid,
     version: &PlanVersion,
 ) -> Result<(), ApiError> {
+    let (repeat, every, to) = columns_of(version.rhythm.map(|rhythm| rhythm.pace));
+    let small = |value: Option<u32>| value.and_then(|value| i32::try_from(value).ok());
     sqlx::query(
         "INSERT INTO plan_item_versions
              (plan_item_id, user_id, applies_from, name, amount_minor, due_day, active,
-              account_id, before_plan)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+              account_id, before_plan, repeat, repeat_every, repeat_to, repeat_on, spread)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          ON CONFLICT (plan_item_id, applies_from) DO UPDATE
          SET name = excluded.name, amount_minor = excluded.amount_minor,
              due_day = excluded.due_day, active = excluded.active,
-             account_id = excluded.account_id, before_plan = excluded.before_plan",
+             account_id = excluded.account_id, before_plan = excluded.before_plan,
+             repeat = excluded.repeat, repeat_every = excluded.repeat_every,
+             repeat_to = excluded.repeat_to, repeat_on = excluded.repeat_on,
+             spread = excluded.spread",
     )
     .bind(item)
     .bind(user_id)
     .bind(version.applies_from)
     .bind(&version.name)
     .bind(version.amount_minor)
-    .bind(version.due_day.and_then(|day| i32::try_from(day).ok()))
+    .bind(small(version.due_day))
     .bind(version.active)
     .bind(version.account)
     .bind(version.before_plan)
+    .bind(repeat)
+    .bind(small(every))
+    .bind(small(to))
+    .bind(version.rhythm.map(|rhythm| rhythm.on))
+    .bind(version.rhythm.is_some_and(|rhythm| rhythm.spread))
     .execute(&mut *connection)
     .await?;
     sqlx::query(

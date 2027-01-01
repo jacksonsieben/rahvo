@@ -4,6 +4,7 @@
   import type { Desk } from '../../lib/entry/desk.svelte';
   import { versionOf } from '../../lib/entry/draft';
   import { t } from '../../lib/i18n/index.svelte';
+  import { skipWords } from '../../lib/rhythm';
   import Actions from './Actions.svelte';
   import Effects from './Effects.svelte';
   import Head from './Head.svelte';
@@ -13,15 +14,16 @@
   const name = $derived(versionOf(item, desk.start)?.name ?? '');
   const skipped = $derived(desk.monthItem?.status === 'skipped');
   const month = $derived(desk.monthName);
+  const words = $derived(skipWords(desk.monthItem, name, month));
 </script>
 
 <div class="en-form">
   <Head
     {desk}
     over={t('plan.fixed_item')}
-    title={t(skipped ? 'plan.unskip_ask' : 'plan.skip_ask', { name, month })}
+    title={skipped ? t('plan.unskip_ask', { name, month }) : words.title}
   />
-  <p class="small muted">{t(skipped ? 'plan.unskip_text' : 'plan.skip_text', { month })}</p>
+  <p class="small muted">{skipped ? t('plan.unskip_text', { month }) : words.text}</p>
   <Effects
     {api}
     change={desk.change}
@@ -39,7 +41,7 @@
         {t('entry.back')}
       </button>
       <button class="btn" type="button" onclick={() => desk.toggleSkip()}>
-        {t(skipped ? 'month.unskip' : 'plan.skip')}
+        {skipped ? t('month.unskip') : words.label}
       </button>
     </div>
   </Actions>

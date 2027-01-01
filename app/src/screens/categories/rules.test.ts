@@ -1,4 +1,5 @@
 /* Rules, suggestions, the groups of Review, several at once and what is unplanned. */
+import { NOTHING_AHEAD } from '../plan/fixture';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.svelte';
@@ -263,6 +264,7 @@ async function show(path: Path, change: Partial<State> = {}) {
         '/api/accounts': [BANK],
         '/api/categories': CATEGORIES,
         '/api/transactions': listed,
+        '/api/plan-items/outlook': NOTHING_AHEAD,
         '/api/instalments': { plans: [], declined: [] },
         '/api/category-rules': state.rules,
         '/api/rules': state.flowRules,

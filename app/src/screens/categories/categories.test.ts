@@ -1,3 +1,4 @@
+import { NOTHING_AHEAD } from '../plan/fixture';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.svelte';
@@ -165,6 +166,7 @@ function server(change: Partial<State> = {}) {
       if (place === 'me') return Response.json(ALEX);
       if (place === 'month') return Response.json(view);
       if (place === 'accounts') return Response.json([CASH]);
+      if (place === 'plan-items' && id === 'outlook') return Response.json(NOTHING_AHEAD);
       if (place === 'plan-items') return Response.json(state.items);
       if (place === 'instalments') return Response.json({ plans: [], declined: [] });
       if (place === 'categories') return Response.json(state.categories);

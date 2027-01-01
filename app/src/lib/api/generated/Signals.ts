@@ -8,9 +8,15 @@ import type { IncomeSuggestion } from "./IncomeSuggestion";
  */
 export type Signals = { heavier: Heavier | null, 
 /**
- * The fixed items whose usual day passed with no payment.
+ * The fixed items whose usual day passed with no payment, and the ones of any
+ * type that don't come every month and are late.
  */
 missing: Array<string>, 
+/**
+ * Which of `coming_next` to point out: in the last days of the open period,
+ * the ones worth it.
+ */
+coming_up: Array<string>, 
 /**
  * A payer that looks like a salary, while no main income is confirmed.
  */

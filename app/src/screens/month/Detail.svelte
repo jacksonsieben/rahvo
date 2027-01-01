@@ -27,6 +27,7 @@
     sidesOf,
     title,
   } from '../../lib/month/text';
+  import { comingLine } from '../../lib/rhythm';
   import { navigate } from '../../lib/router.svelte';
   import Amount from '../../lib/ui/Amount.svelte';
   import Svg from '../../lib/ui/Svg.svelte';
@@ -75,6 +76,7 @@
   const items = $derived(
     line === 'fixed' || line === 'saving' || line === 'variable' ? itemsOf(month, line) : [],
   );
+  const coming = $derived(closed ? [] : month.coming_next.filter(({ type }) => type === line));
   const over = $derived(overItems(month));
 
   /** Every saving of the period, planned or not. */
@@ -331,6 +333,9 @@
         <Svg svg={strip} />
         <p class="cz__key">{t('month.strip_key')}</p>
       </div>
+    {/if}
+    {#if coming.length > 0}
+      <p class="mo-detail__foot">{comingLine(coming, currency)}</p>
     {/if}
     {#if line === 'fixed' && month.committed_next}
       {@const { count, amount_minor } = month.committed_next}

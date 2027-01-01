@@ -6,6 +6,7 @@
   import { versionOf } from '../../lib/entry/draft';
   import { t, tn } from '../../lib/i18n/index.svelte';
   import { amount } from '../../lib/month/text';
+  import { skipWords } from '../../lib/rhythm';
   import Actions from './Actions.svelte';
   import Effects from './Effects.svelte';
   import Head from './Head.svelte';
@@ -22,7 +23,9 @@
         })
       : t('plan.nothing_paid'),
   );
-  const skippable = $derived(desk.canSkip && desk.monthItem?.status !== 'skipped');
+  // Saying a one-off item won't happen is the same as deleting it.
+  const once = $derived(desk.monthItem?.rhythm?.repeat?.kind === 'once');
+  const skippable = $derived(desk.canSkip && desk.monthItem?.status !== 'skipped' && !once);
 </script>
 
 <div class="en-form">
@@ -61,7 +64,7 @@
         type="button"
         onclick={() => desk.show('skip-item', item.id)}
       >
-        {t('plan.skip')}
+        {skipWords(desk.monthItem, name, desk.monthName).label}
       </button>
     {/if}
     <div class="en-acts__row">

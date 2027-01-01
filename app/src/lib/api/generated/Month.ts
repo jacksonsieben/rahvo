@@ -2,6 +2,7 @@
 import type { Cascade } from "./Cascade";
 import type { CategoryTotal } from "./CategoryTotal";
 import type { ClosedPeriod } from "./ClosedPeriod";
+import type { ComingUp } from "./ComingUp";
 import type { CommittedNext } from "./CommittedNext";
 import type { LeftInvested } from "./LeftInvested";
 import type { MainIncome } from "./MainIncome";
@@ -40,6 +41,11 @@ instalments: Array<MonthInstalment>,
  * month.
  */
 committed_next: CommittedNext | null, 
+/**
+ * What falls in the month after the open one, of the items that don't come
+ * every month; none in a closed month.
+ */
+coming_next: Array<ComingUp>, 
 /**
  * Savings linked to no plan item: they count on the Saving line.
  */

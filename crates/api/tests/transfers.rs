@@ -799,7 +799,9 @@ async fn a_yes_is_kept_and_its_rule_answers_the_next_one(pool: PgPool) {
     assert_eq!(rui.questions().await, Vec::<Value>::new());
     // The honest state until then.
     assert_eq!(alex.flow(debit).await, "expense");
-    assert_eq!(alex.cascade().await["income_minor"], 5_000);
+    // Early in a month, it came in the one before.
+    let then = alex.get(&format!("/api/month?today={}", day(3))).await;
+    assert_eq!(then["month"]["cascade"]["income_minor"], 5_000);
 
     let yes = json!({ "answer": "pair", "pairs": choice["pairs"], "rule": rule });
     // Trying it changes nothing.
@@ -1030,9 +1032,10 @@ async fn rules_are_changed_removed_and_left_out_of_one(pool: PgPool) {
 
     // "Not a transfer", this one only: the rule stays and leaves it alone.
     let undo = format!("/api/transactions/{debit}/transfer");
-    let tried = alex
-        .preview(json!({ "change": "undo_transfer", "id": debit }))
-        .await;
+    // Tried in the month it came in: early in a month, the one before.
+    let preview = format!("/api/month/preview?today={}", day(3));
+    let change = json!({ "change": "undo_transfer", "id": debit });
+    let tried = alex.does(Method::POST, &preview, Some(change)).await;
     assert_eq!(tried["after"]["month"]["cascade"]["income_minor"], 5_000);
     assert_eq!(alex.flow(debit).await, "transfer");
     alex.does(Method::DELETE, &undo, None).await;

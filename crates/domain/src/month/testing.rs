@@ -108,6 +108,7 @@ fn plan() -> Vec<PlanItem> {
             categories: Vec::new(),
             account: None,
             before_plan: false,
+            rhythm: None,
         }],
     })
     .collect()

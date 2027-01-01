@@ -1,3 +1,4 @@
+import { NOTHING_AHEAD } from '../plan/fixture';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.svelte';
@@ -239,6 +240,8 @@ function open(change: Partial<State> = {}, path: '/accounts' | '/meal-card' = '/
         return Response.json(state.accounts[0]);
       case 'POST /api/trading212/values':
         return Response.json({ refreshed: 0 });
+      case 'GET /api/plan-items/outlook':
+        return Response.json(NOTHING_AHEAD);
       case 'GET /api/instalments':
         return Response.json({ plans: [], declined: [] });
       default:

@@ -14,6 +14,7 @@ import {
   withVersion,
   type TransactionDraft,
 } from './draft';
+import { emptyRepeat } from './repeat';
 
 const version = (applies_from: string, rest: Partial<PlanItemVersion> = {}): PlanItemVersion => ({
   applies_from,
@@ -161,6 +162,7 @@ describe('a plan item', () => {
           kind: 'fixed',
           name: 'Rent',
           amount: '5',
+          repeat: emptyRepeat(),
           due,
           when: 'now',
           since: '',
@@ -169,6 +171,7 @@ describe('a plan item', () => {
         },
         'EUR',
         [],
+        '2026-12-18',
       ).due;
     for (const due of ['', '1', '31']) expect(check(due)).toBeUndefined();
     for (const due of ['0', '32', 'first', '1.5']) expect(check(due)).toBeDefined();
@@ -178,6 +181,7 @@ describe('a plan item', () => {
       kind: 'saving' as const,
       name: 'Holidays',
       amount: '100',
+      repeat: emptyRepeat(),
       due: '5',
       when: 'now' as const,
       since: '',
@@ -193,8 +197,8 @@ describe('a plan item', () => {
       categories: [],
       account_id: 'jar',
     });
-    expect(checkItem(draft, 'EUR', [])).toEqual({});
-    expect(checkItem({ ...draft, account: '' }, 'EUR', []).account).toBeDefined();
+    expect(checkItem(draft, 'EUR', [], '2026-12-18')).toEqual({});
+    expect(checkItem({ ...draft, account: '' }, 'EUR', [], '2026-12-18').account).toBeDefined();
     // Another kind goes into no account, whatever the form held.
     expect(itemBody({ ...draft, kind: 'fixed' }, '2026-11-27', 'EUR').account_id).toBeNull();
     const saved = item('h', 'saving', version('2026-08-27', { account_id: 'jar', due_day: 5 }));

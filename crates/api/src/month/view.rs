@@ -15,12 +15,17 @@ use rahvo_domain::month::{
     cascade::{Cascade, ItemLine, ItemStatus},
     period::{Ending, Period},
     plan::PlanItemType,
+    rhythm::{Fall, ItemOutlook, Outlook, RhythmLine},
     salary::{Payer, suggest},
 };
 use uuid::Uuid;
 
 use super::load::Loaded;
-use crate::{ApiError, plan::kind_to_api, record::api_kind};
+use crate::{
+    ApiError,
+    plan::{kind_to_api, repeat_to_api},
+    record::api_kind,
+};
 
 /// The period holding `wanted`, or the open one, which says what is owed on the
 /// `cards`.
@@ -52,6 +57,12 @@ fn month(loaded: &Loaded, cards: Vec<CardSignal>, months: &[Month], index: usize
     let this = &months[index];
     let arrivals = loaded.arrivals();
     let open = !this.period.is_closed();
+    // The open month and the one after it.
+    let outlook = if open {
+        ledger.outlook(2)
+    } else {
+        Outlook::default()
+    };
     let previous = index.checked_sub(1).map(|before| &months[before]);
     let transactions = |ids: &[Uuid]| transactions(loaded, &arrivals, ids);
     let mut instalments: Vec<MonthInstalment> = this
@@ -92,6 +103,10 @@ fn month(loaded: &Loaded, cards: Vec<CardSignal>, months: &[Month], index: usize
                 count: count(next.count),
                 amount_minor: next.amount_minor,
             }),
+        coming_next: outlook
+            .coming_next()
+            .map(|(item, fall)| coming_up(item, fall))
+            .collect(),
         other_saving: transactions(&this.cascade.other_saving),
         taken_from_savings: transactions(&this.cascade.taken_from_savings),
         left_invested: left_invested(loaded, &this.period),
@@ -107,6 +122,10 @@ fn month(loaded: &Loaded, cards: Vec<CardSignal>, months: &[Month], index: usize
                     day: heavier.day,
                 }),
             missing: this.missing().map(|item| item.id).collect(),
+            coming_up: outlook
+                .coming_up(ledger.today)
+                .map(|(item, _)| item.id)
+                .collect(),
             suggestion: open.then(|| suggestion(loaded)).flatten(),
             cards: if open { cards } else { Vec::new() },
         },
@@ -237,10 +256,45 @@ fn item(line: &ItemLine, payments: Vec<api::MonthTransaction>) -> api::MonthItem
             ItemStatus::Missing => api::ItemStatus::Missing,
             ItemStatus::Skipped => api::ItemStatus::Skipped,
             ItemStatus::Envelope => api::ItemStatus::Envelope,
+            ItemStatus::PutAside => api::ItemStatus::PutAside,
+            ItemStatus::Moved => api::ItemStatus::Moved,
+            ItemStatus::Ended => api::ItemStatus::Ended,
         },
         due_on: line.due_on,
         last_payment_on: line.last_payment_on,
         payments,
+        rhythm: line.rhythm.as_ref().map(rhythm),
+    }
+}
+
+fn window((on, until): (NaiveDate, NaiveDate)) -> api::Window {
+    api::Window { on, until }
+}
+
+fn rhythm(of: &RhythmLine) -> api::ItemRhythm {
+    api::ItemRhythm {
+        repeat: of.rhythm.as_ref().map(repeat_to_api),
+        amount_minor: of.amount_minor,
+        until: of.until,
+        before_minor: of.before_minor,
+        part: of.part.map(|part| api::ItemPart {
+            amount_minor: part.minor,
+            put_aside_minor: part.put_aside_minor,
+            due: window((part.on, part.until)),
+        }),
+        next: of.next.map(window),
+        last_paid_on: of.last_paid_on,
+    }
+}
+
+fn coming_up(item: &ItemOutlook, fall: &Fall) -> api::ComingUp {
+    api::ComingUp {
+        id: item.id,
+        kind: kind_to_api(item.kind),
+        name: item.name.clone(),
+        amount_minor: fall.amount_minor,
+        due: window((fall.on, fall.until)),
+        put_aside_minor: fall.put_aside_minor,
     }
 }
 

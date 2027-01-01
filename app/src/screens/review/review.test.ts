@@ -1,3 +1,4 @@
+import { NOTHING_AHEAD } from '../plan/fixture';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.svelte';
@@ -169,6 +170,7 @@ async function show(change: Partial<State> = {}, path: '/review' | '/transaction
         '/api/category-rules': [],
         '/api/review/categories': [],
         '/api/transfers/rejected': state.rejected,
+        '/api/plan-items/outlook': NOTHING_AHEAD,
         '/api/instalments': { plans: [], declined: [] },
       };
       if (pathname.endsWith('/rule')) return Response.json(state.offer);

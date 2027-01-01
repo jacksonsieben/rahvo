@@ -6,6 +6,7 @@ import { setLocale } from '../lib/i18n/index.svelte';
 import { setHideAmounts } from '../lib/prefs.svelte';
 import { go } from '../lib/router.svelte';
 import { december, lateDecember, november, TODAY, transaction } from './month/fixture';
+import { IN_DECEMBER } from './plan/fixture';
 
 const ALEX: Me = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -422,7 +423,9 @@ describe('signals', () => {
   it('heavier than usual leads to the unplanned expenses', async () => {
     const heavier = { so_far_minor: 33610, usual_minor: 15000, day: 22 };
     await show({
-      open: december({ signals: { heavier, missing: [], suggestion: null, cards: [] } }),
+      open: december({
+        signals: { heavier, missing: [], coming_up: [], suggestion: null, cards: [] },
+      }),
     });
     expect(screen.getByText(/336\.10/)).toBeInTheDocument();
     await click('See unplanned');
@@ -431,7 +434,7 @@ describe('signals', () => {
 
   it('a bill nobody paid can be skipped, or linked to the expense that paid it', async () => {
     const month = december({
-      signals: { heavier: null, missing: ['Phone'], suggestion: null, cards: [] },
+      signals: { heavier: null, missing: ['Phone'], coming_up: [], suggestion: null, cards: [] },
     });
     month.items = month.items.map((i) => (i.id === 'Phone' ? { ...i, status: 'missing' } : i));
     const { writes, previews } = await show({ open: month });
@@ -554,7 +557,7 @@ describe('signals', () => {
       amount_minor: 300000,
       arrived_on: ['2026-11-27', '2026-10-27', '2026-09-28', '2026-08-27'],
     };
-    const signals = { heavier: null, missing: [], suggestion, cards: [] };
+    const signals = { heavier: null, missing: [], coming_up: [], suggestion, cards: [] };
     const { writes } = await show({ open: december({ main_income: null, signals }) });
     expect(screen.getByText(/27 Nov, 27 Oct,? and 28 Sept?/)).toBeInTheDocument();
 
@@ -579,7 +582,7 @@ describe('a salary the bank names no payer for', () => {
       amount_minor: 300000,
       arrived_on: ['2026-11-27', '2026-10-27', '2026-09-28'],
     };
-    const signals = { heavier: null, missing: [], suggestion, cards: [] };
+    const signals = { heavier: null, missing: [], coming_up: [], suggestion, cards: [] };
     await show({ open: december({ main_income: null, signals }) });
     expect(
       screen.getByText(/Credits “PAGAMENTO DE VENCIMENTO” on Current account brought/),
@@ -635,7 +638,7 @@ describe('marking credits by hand', () => {
   it('money back on a bill can be linked to it from the income', async () => {
     const refund = transaction('back', 'Phone Co', 1500, '2026-12-12');
     const month = december({
-      signals: { heavier: null, missing: ['Phone'], suggestion: null, cards: [] },
+      signals: { heavier: null, missing: ['Phone'], coming_up: [], suggestion: null, cards: [] },
     });
     month.items = month.items.map((i) => (i.id === 'Phone' ? { ...i, status: 'missing' } : i));
     const { writes } = await show({ open: { ...month, income: [...month.income, refund] } });
@@ -661,4 +664,62 @@ it('a session that ended leads to the sign-in, and forgets the month', async () 
   expect(await screen.findByLabelText('Password')).toBeInTheDocument();
   expect(location.pathname).toBe('/sign-in');
   expect(screen.queryByText('Free now')).not.toBeInTheDocument();
+});
+
+describe('what does not come every month', () => {
+  const COMING = {
+    id: 'Car insurance',
+    type: 'fixed' as const,
+    name: 'Car insurance',
+    amount_minor: 42000,
+    due: { on: '2027-01-12', until: '2027-01-12' },
+    put_aside_minor: 38500,
+  };
+  const NONE = { heavier: null, missing: [], coming_up: [], suggestion: null, cards: [] };
+  const withItems = (change: Partial<Month> = {}) => {
+    const month = december({ coming_next: [COMING], ...change });
+    month.items = [...month.items, ...IN_DECEMBER];
+    return month;
+  };
+  const TITLE = 'Coming up in January: Car insurance, €420.00 on 12 Jan.';
+
+  it('is pointed out once in the last days, and stays closed', async () => {
+    const open = withItems({ signals: { ...NONE, coming_up: ['Car insurance'] } });
+    await show({ open });
+    const said = screen.getByText(TITLE).closest('.mo-signal') as HTMLElement;
+    expect(said).toHaveTextContent('January puts aside the last €35.00.');
+    await fireEvent.click(within(said).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(localStorage.getItem('rahvo-coming-seen')).toContain('Car insurance/2027-01-12');
+  });
+
+  it('is not pointed out before, but the detail of Fixed has it', async () => {
+    await show({ open: withItems({ signals: NONE }) });
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(row('Fixed')).toHaveTextContent('2 of 4 paid · €290.00 to come · 1 part put aside');
+    await fireEvent.click(row('Fixed'));
+    expect(sheet().getByText('Not every month')).toBeInTheDocument();
+    expect(
+      sheet().getByText('A part put aside · €385.00 of €420.00 · due 12 Jan'),
+    ).toBeInTheDocument();
+    expect(sheet().getByText('Coming up next month: Car insurance €420.00.')).toBeInTheDocument();
+  });
+
+  it('late, it can be linked, called off, or moved in the plan', async () => {
+    const open = withItems({ signals: { ...NONE, missing: ['Dentist'] } });
+    open.items = open.items.map((one) =>
+      one.id === 'Dentist' ? { ...one, status: 'missing' } : one,
+    );
+    const { writes } = await show({ open });
+    expect(screen.getByText('Dentist, planned on 21 Dec, isn’t paid yet.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Link a payment' })).toBeInTheDocument();
+    await click('It won’t happen');
+    expect(sheet().getByText(/^It leaves the plan/)).toBeInTheDocument();
+    await fireEvent.click(sheet().getByRole('button', { name: 'It won’t happen' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.path).toBe(`/api/plan-items/Dentist/skips/2026-11-27?today=${TODAY}`);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await click('Move the date');
+    expect(location.pathname).toBe('/plan');
+  });
 });

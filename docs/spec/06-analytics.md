@@ -476,7 +476,8 @@ All decided on the PR. The numbers are those of the discussion.
 13. **Yearly and irregular expenses.** Not projected unless they are a plan
     item; the year projection says so. A plan item that doesn't come every
     month is projected in the period each occurrence falls in, not as a share
-    of every period (proposed in #132, decision 5 of its design PR).
+    of every period (#132). Under the projection, *Coming up* lists the next
+    four months with one of them, the open month left out.
 14. **Where it went on the Month screen.** 3 plus *the rest*, as a shortcut into
     Analytics.
 15. **The phone's bottom bar.** Month, Transactions, Analytics, Accounts; Review

@@ -239,15 +239,16 @@
   ];
 
   /** Loads what the place on screen shows, in the open month. */
-  function load() {
+  function load(): Promise<unknown> {
     const byHand = BY_HAND.includes(place);
-    if (place === 'month' || byHand) void openMonth(null);
+    const opened = place === 'month' || byHand ? openMonth(null) : null;
     // The accounts screen loads them itself: it waits for them.
     if (place === 'month' || place === 'card' || place === 'meal-card') void banks.load(api);
-    if (byHand) void desk.load();
+    const filled = byHand ? desk.load() : null;
     if (place === 'analytics') void analytics.load(api, day);
     // Its count is in the navigation, wherever one is.
     void desk.loadReview();
+    return Promise.all([opened, filled]);
   }
 
   /** The account to write a transaction in once the transactions are on screen. */
@@ -256,6 +257,14 @@
   function write(account: string) {
     writeIn = account;
     go('/transactions');
+  }
+
+  /** The plan item to open once the plan is on screen. */
+  let editFirst: string | null = null;
+
+  function editItem(id: string) {
+    editFirst = id;
+    go('/plan');
   }
 
   /** The category whose transactions to show once they are on screen. */
@@ -289,7 +298,15 @@
       desk.filter = seeOnly ?? (place === 'analytics' ? 'none' : 'all');
       if (place !== 'analytics') openFirst = null;
       seeOnly = null;
-      load();
+      const edit = place === 'plan' ? editFirst : null;
+      editFirst = null;
+      const loaded = load();
+      if (edit) {
+        void loaded.then(() => {
+          // Unless something else was opened meanwhile.
+          if (current() === 'plan' && !desk.mode) desk.show('edit-item', edit);
+        });
+      }
       if (writeIn) {
         desk.show('new-tx');
         desk.startIn(writeIn);
@@ -480,6 +497,7 @@
         questions={desk.questions?.length ?? 0}
         onOpen={openMonth}
         onAnalytics={analyse}
+        onEditItem={editItem}
       />
     {:else if place === 'analytics'}
       <Analytics {api} data={analytics} {desk} today={day} start={openFirst} onRetry={load} />

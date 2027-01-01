@@ -49,6 +49,9 @@ pub struct Month {
     /// Of the month after the open one. Null when nothing is, and in a closed
     /// month.
     pub committed_next: Option<CommittedNext>,
+    /// What falls in the month after the open one, of the items that don't come
+    /// every month; none in a closed month.
+    pub coming_next: Vec<ComingUp>,
     /// Savings linked to no plan item: they count on the Saving line.
     pub other_saving: Vec<MonthTransaction>,
     /// Money taken out of investments to spend: it lowers the Saving line. One
@@ -301,6 +304,158 @@ pub struct MonthItem {
     pub last_payment_on: Option<NaiveDate>,
     /// The transactions linked to it in this period, oldest first; refunds too.
     pub payments: Vec<MonthTransaction>,
+    /// Of an item that doesn't come every month, or that gives back what it had
+    /// put aside while it didn't.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub rhythm: Option<ItemRhythm>,
+}
+
+/// How often a plan item comes, when it isn't every month, and the date that goes
+/// with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub enum Repeat {
+    /// On the same day every so many months; 12 is every year.
+    EveryMonths {
+        every: u32,
+        /// The next time.
+        #[ts(type = "string")]
+        on: NaiveDate,
+    },
+    /// So many weeks after the last payment.
+    EveryWeeks {
+        every: u32,
+        /// The next time, until there is a payment.
+        #[ts(type = "string")]
+        on: NaiveDate,
+    },
+    /// Between so many and so many weeks after the last payment.
+    AboutWeeks {
+        every: u32,
+        to: u32,
+        /// The last time, until there is a payment.
+        #[ts(type = "string")]
+        on: NaiveDate,
+    },
+    /// Only on its date.
+    Once {
+        #[ts(type = "string")]
+        on: NaiveDate,
+    },
+}
+
+/// What a period has of an item that doesn't come every month.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct ItemRhythm {
+    /// Null when it comes every month now, or has ended, and only gives back what
+    /// it had put aside.
+    pub repeat: Option<Repeat>,
+    /// Each time.
+    #[ts(type = "number")]
+    pub amount_minor: i64,
+    /// The last day it may come, when `due_on` is the first one.
+    #[ts(type = "string | null")]
+    pub until: Option<NaiveDate>,
+    /// Put aside in the periods before for what this one pays or gives back: it
+    /// counted there.
+    #[ts(type = "number")]
+    pub before_minor: i64,
+    /// Put aside in this period for the next time.
+    pub part: Option<ItemPart>,
+    /// The next time after this period.
+    pub next: Option<Window>,
+    /// The last payment of it, in this period or before.
+    #[ts(type = "string | null")]
+    pub last_paid_on: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct ItemPart {
+    #[ts(type = "number")]
+    pub amount_minor: i64,
+    /// So far, this part too.
+    #[ts(type = "number")]
+    pub put_aside_minor: i64,
+    pub due: Window,
+}
+
+/// The days something comes between: the same one twice when its date is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct Window {
+    #[ts(type = "string")]
+    pub on: NaiveDate,
+    #[ts(type = "string")]
+    pub until: NaiveDate,
+}
+
+/// What falls in the month after the open one, of the items that don't come every
+/// month.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct ComingUp {
+    /// The plan item.
+    pub id: Uuid,
+    #[serde(rename = "type")]
+    pub kind: PlanItemType,
+    pub name: String,
+    #[ts(type = "number")]
+    pub amount_minor: i64,
+    pub due: Window,
+    #[ts(type = "number")]
+    pub put_aside_minor: i64,
+}
+
+/// Body of `GET /api/plan-items/outlook`: the next twelve months, the open one
+/// first, and what falls in them of the items that don't come every month.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct PlanOutlook {
+    pub months: Vec<PeriodRef>,
+    pub items: Vec<PlanItemOutlook>,
+    /// One-off items paid, or that won't happen: they have left the plan, and stay
+    /// in the months they had.
+    pub finished: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct PlanItemOutlook {
+    pub id: Uuid,
+    #[serde(rename = "type")]
+    pub kind: PlanItemType,
+    pub name: String,
+    pub repeat: Repeat,
+    pub spread: bool,
+    #[ts(type = "number")]
+    pub amount_minor: i64,
+    #[ts(type = "string | null")]
+    pub last_paid_on: Option<NaiveDate>,
+    /// The next one to be paid.
+    pub next: Option<Occurrence>,
+    pub occurrences: Vec<Occurrence>,
+    /// What each of the months puts aside.
+    #[ts(type = "Array<number>")]
+    pub parts_minor: Vec<i64>,
+}
+
+/// One time an item comes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../app/src/lib/api/generated/")]
+pub struct Occurrence {
+    /// Which of the months it falls in, from 0. Null when it is after them.
+    pub month: Option<u32>,
+    pub due: Window,
+    #[ts(type = "number")]
+    pub amount_minor: i64,
+    pub paid: bool,
+    /// So far, with the open month's part.
+    #[ts(type = "number")]
+    pub put_aside_minor: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -329,6 +484,12 @@ pub enum ItemStatus {
     Skipped,
     /// An envelope, or money expected: nothing to pay off.
     Envelope,
+    /// Comes in a later period: only a part is put aside in this one.
+    PutAside,
+    /// The period closed without it: it is still expected, in the next one.
+    Moved,
+    /// No longer in the plan: what it had put aside came back.
+    Ended,
 }
 
 /// What the screen points out; each is null or empty when there is nothing to say.
@@ -336,8 +497,12 @@ pub enum ItemStatus {
 #[ts(export, export_to = "../../../app/src/lib/api/generated/")]
 pub struct Signals {
     pub heavier: Option<Heavier>,
-    /// The fixed items whose usual day passed with no payment.
+    /// The fixed items whose usual day passed with no payment, and the ones of any
+    /// type that don't come every month and are late.
     pub missing: Vec<Uuid>,
+    /// Which of `coming_next` to point out: in the last days of the open period,
+    /// the ones worth it.
+    pub coming_up: Vec<Uuid>,
     /// A payer that looks like a salary, while no main income is confirmed.
     pub suggestion: Option<IncomeSuggestion>,
     /// The credit cards with something to pay; none in a closed period.
@@ -765,6 +930,16 @@ pub struct PlanItemVersion {
     #[serde(default)]
     #[ts(optional, as = "Option<bool>")]
     pub before_plan: bool,
+    /// How often it comes. Null, or left out: every month.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub repeat: Option<Repeat>,
+    /// Of a fixed or variable item that comes again, but not every month: whether a
+    /// part is put aside every month, instead of all of it in the month it comes.
+    /// Left out: yes from every three months on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub spread: Option<bool>,
 }
 
 /// Body of `PUT /api/plan-items/{id}/versions`: all of them, at least one.
@@ -806,6 +981,14 @@ pub struct NewPlanItem {
     /// As in a [`PlanItemVersion`].
     #[serde(default)]
     pub account_id: Option<Uuid>,
+    /// As in a [`PlanItemVersion`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub repeat: Option<Repeat>,
+    /// As in a [`PlanItemVersion`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub spread: Option<bool>,
     /// As in [`PlanItemVersions`].
     #[serde(default)]
     #[ts(optional, type = "string | null")]

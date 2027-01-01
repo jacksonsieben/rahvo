@@ -29,6 +29,7 @@
   import Svg from '../lib/ui/Svg.svelte';
   import CategoryDetail from './analytics/CategoryDetail.svelte';
   import CategoryRow from './analytics/CategoryRow.svelte';
+  import Coming from './analytics/Coming.svelte';
   import Compare from './analytics/Compare.svelte';
   import Headline from './analytics/Headline.svelte';
   import LineDetail from './analytics/LineDetail.svelte';
@@ -272,6 +273,9 @@
               />
             {/if}
           </section>
+        {/if}
+        {#if (isYear || (open && !several)) && data.accounts.length === 0 && desk.outlook}
+          <Coming outlook={desk.outlook} {currency} />
         {/if}
         {#if left_out.length > 0}
           <button type="button" class="an-out" onclick={() => (opened = { what: 'left_out' })}>

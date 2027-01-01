@@ -4,10 +4,12 @@
 //! An estimate, never a fact: the actual figures replace it at close.
 
 use chrono::{Datelike, Days, Months, NaiveDate};
+use uuid::Uuid;
 
 use super::cascade::{ItemLine, ItemStatus};
 use super::period::{Ending, Period};
 use super::plan::PlanItemType;
+use super::rhythm::{Outlook, Rhythms};
 use super::spending::{Analysis, Lines, usual_of};
 use super::{Ledger, day_before, median};
 
@@ -135,7 +137,12 @@ impl Analysis<'_> {
         let after: Vec<i64> = self
             .baseline(self.periods.len().checked_sub(1)?)
             .map(|period| {
-                let unplanned = |until| self.ledger.cascade(period, None, until).unplanned_minor;
+                // What a plan item takes changes nothing of what is outside the plan.
+                let unplanned = |until| {
+                    self.ledger
+                        .cascade(period, None, until, &Rhythms::default())
+                        .unplanned_minor
+                };
                 let by_day = match u64::try_from(day - 1) {
                     Ok(into) => unplanned(period.start + Days::new(into)),
                     Err(_) => 0,
@@ -190,10 +197,13 @@ impl Analysis<'_> {
                 close.unplanned_so_far_minor * open.len_days() / open.day_number(self.ledger.today)
             })
             .max(0);
+        // The open period comes first there.
+        let outlook = self.ledger.outlook(next.len() + 1);
         Some(
             next.iter()
-                .map(|period| {
-                    let planned = |kind| self.ledger.planned(kind, period);
+                .enumerate()
+                .map(|(at, period)| {
+                    let planned = |kind| self.ledger.planned(kind, period, &outlook, at + 1);
                     Lines {
                         came_in_minor: income + planned(PlanItemType::ExpectedIncome),
                         spent_minor: planned(PlanItemType::Fixed)
@@ -211,10 +221,18 @@ impl Analysis<'_> {
 /// What the plan still expects of an item: all of it until it is paid, what is
 /// left of an envelope, and nothing of a skipped one.
 fn still_to_come(item: &ItemLine) -> i64 {
+    // Whatever was put aside for it: that is not spent.
+    if let Some(of) = item.rhythm.as_ref().filter(|of| of.rhythm.is_some()) {
+        return of.to_come_minor;
+    }
     match item.status {
         ItemStatus::Due | ItemStatus::Missing => item.planned_minor,
         ItemStatus::Envelope => (item.planned_minor - item.actual_minor).max(0),
-        ItemStatus::Paid | ItemStatus::Skipped => 0,
+        ItemStatus::Paid
+        | ItemStatus::Skipped
+        | ItemStatus::PutAside
+        | ItemStatus::Moved
+        | ItemStatus::Ended => 0,
     }
 }
 
@@ -271,20 +289,38 @@ impl Ledger {
         Some(median(&amounts).unwrap_or(source.expected_minor))
     }
 
-    /// What the plan has of a kind in a period to come. An expected income that
-    /// is the main one is counted there already.
-    fn planned(&self, kind: PlanItemType, period: &Period) -> i64 {
+    /// What the plan has of a kind in a period to come, the one at `at` in
+    /// `outlook`. An item that doesn't come every month counts when it falls in it.
+    /// An expected income that is the main one is counted there already.
+    pub(super) fn planned(
+        &self,
+        kind: PlanItemType,
+        period: &Period,
+        outlook: &Outlook,
+        at: usize,
+    ) -> i64 {
         let arrivals = match &self.main_income {
             Some(source) if kind == PlanItemType::ExpectedIncome => source.arrivals(&self.txs),
             _ => Vec::new(),
         };
-        self.plan
+        let is_main = |item: Uuid| arrivals.iter().any(|tx| tx.plan_item == Some(item));
+        let monthly: i64 = self
+            .plan
             .iter()
-            .filter(|item| item.kind == kind)
-            .filter(|item| !arrivals.iter().any(|tx| tx.plan_item == Some(item.id)))
+            .filter(|item| item.kind == kind && !is_main(item.id))
             .filter_map(|item| item.in_period(period))
+            .filter(|version| version.rhythm.is_none())
             .map(|version| version.amount_minor)
-            .sum()
+            .sum();
+        let falls: i64 = outlook
+            .items
+            .iter()
+            .filter(|item| item.kind == kind && !is_main(item.id))
+            .flat_map(|item| &item.falls)
+            .filter(|(period, _)| *period == at)
+            .map(|(_, fall)| fall.amount_minor)
+            .sum();
+        monthly + falls
     }
 }
 

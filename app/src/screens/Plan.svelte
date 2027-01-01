@@ -12,7 +12,7 @@
   import { planMeta } from '../lib/entry/text';
   import { locale, t } from '../lib/i18n/index.svelte';
   import { money } from '../lib/money';
-  import { envelopeCells, mark } from '../lib/month/cascade';
+  import { envelopeCells, mark, putCells } from '../lib/month/cascade';
   import { amount, lineTitle, subtitle } from '../lib/month/text';
   import { navigate } from '../lib/router.svelte';
   import Amount from '../lib/ui/Amount.svelte';
@@ -23,6 +23,7 @@
   import Chip from './categories/Chip.svelte';
   import Panel from './entry/Panel.svelte';
   import Sum from './month/Sum.svelte';
+  import YearAhead from './plan/YearAhead.svelte';
 
   let { api, desk, error, onRetry }: { api: Api; desk: Desk; error: unknown; onRetry: () => void } =
     $props();
@@ -32,14 +33,21 @@
   const wide = new MediaQuery('(min-width: 1100px)');
   const month = $derived(desk.open);
 
+  /** What an item plans in the open month: a part, or nothing, when it isn't its time. */
+  function inMonth(item: PlanItem): number {
+    const now = itemState(item, desk.start)?.now;
+    if (!now) return 0;
+    return now.repeat ? (desk.itemInMonth(item.id)?.planned_minor ?? 0) : now.amount_minor;
+  }
+
   const sections = $derived(
     (['fixed', 'saving', 'variable'] as const).map((kind) => {
       const items = desk.planned.filter((item) => item.type === kind);
-      const total = items.reduce(
-        (sum, item) => sum + (itemState(item, desk.start)?.now?.amount_minor ?? 0),
-        0,
-      );
-      return { kind, items, total };
+      const total = items.reduce((sum, item) => sum + inMonth(item), 0);
+      // Those of every month first; the others under their own heading.
+      const apart = items.filter((item) => versionOf(item, desk.start)?.repeat);
+      const monthly = items.filter((item) => !apart.includes(item));
+      return { kind, items: [...monthly, ...apart], firstApart: apart[0]?.id, total };
     }),
   );
 
@@ -56,7 +64,13 @@
   function shape(item: PlanItem, kind: ItemDraft['kind']): string {
     const base = kind === 'fixed' ? 'square' : kind === 'saving' ? 'vbar' : 'triangle';
     const now = desk.itemInMonth(item.id);
-    if (!itemState(item, desk.start)?.now) return mark('ring', TINT[base]);
+    const planned = itemState(item, desk.start)?.now;
+    if (!planned) return mark('ring', TINT[base]);
+    if (planned.repeat) {
+      if (now?.status === 'put_aside') return mark('half', TINT[base]);
+      if (now?.status === 'missing') return mark('diamond', TINT.diamond);
+      if (!now) return mark('ring', TINT[base]);
+    }
     if (kind === 'variable') {
       const over = (now?.over_minor ?? 0) > 0;
       return over ? mark('diamond', TINT.diamond) : mark(base, TINT[base]);
@@ -87,8 +101,27 @@
         },
       ]}
     />
-    <p class="mo-detail__foot">{t('plan.foot')}</p>
+    <p class="mo-detail__foot">
+      {t('plan.foot')}
+      {#if month.items.some(({ status }) => status === 'put_aside')}{t('repeat.plan_foot')}{/if}
+    </p>
   {/if}
+{/snippet}
+
+{#snippet oneOff()}
+  <li>
+    <button
+      type="button"
+      class="lrow en-row"
+      onclick={() => desk.show('new-item', null, 'fixed', 'once')}
+    >
+      <span class="lrow__lead"><Icon name="plus" /></span>
+      <span class="lrow__body">
+        <span class="lrow__title d-block">{t('repeat.add_once')}</span>
+        <span class="lrow__meta d-block">{t('repeat.add_once_text')}</span>
+      </span>
+    </button>
+  </li>
 {/snippet}
 
 {#if error}<Failed {error} {onRetry} />{/if}
@@ -109,7 +142,7 @@
           />
         </section>
       {/if}
-      {#each sections as { kind, items, total } (kind)}
+      {#each sections as { kind, items, firstApart, total } (kind)}
         {@const texts = TEXTS[kind]}
         <section class="en-{kind}">
           <div class="section-title">
@@ -123,6 +156,8 @@
               {#each items as item (item.id)}
                 {@const version = versionOf(item, desk.start)}
                 {@const now = desk.itemInMonth(item.id)}
+                {@const ahead = version?.repeat ? desk.aheadOf(item.id) : undefined}
+                {#if item.id === firstApart}<li class="rc-sub cd-day">{t('repeat.sub')}</li>{/if}
                 <li>
                   <button
                     type="button"
@@ -135,7 +170,7 @@
                     <span class="lrow__lead"><Svg svg={shape(item, kind)} /></span>
                     <span class="lrow__body">
                       <span class="lrow__title d-block">{version?.name}</span>
-                      <span class="lrow__meta d-block">
+                      <span class="lrow__meta d-block" class:cd-wrap={version?.repeat}>
                         {planMeta(item, now, {
                           start: desk.start,
                           currency: desk.currency,
@@ -144,6 +179,8 @@
                           into: version?.account_id
                             ? desk.accountOf(version.account_id)?.name
                             : undefined,
+                          ahead,
+                          today: desk.today(),
                         })}
                       </span>
                       {#if version && version.categories.length > 0}
@@ -153,12 +190,22 @@
                           {/each}
                         </span>
                       {/if}
-                      {#if kind === 'variable' && now}<Svg svg={envelopeCells(now)} />{/if}
+                      {#if ahead?.spread && ahead.next}
+                        {@const { put_aside_minor, amount_minor } = ahead.next}
+                        <Svg svg={putCells(put_aside_minor, amount_minor)} />
+                      {:else if kind === 'variable' && now}
+                        <Svg svg={envelopeCells(now)} />
+                      {/if}
                     </span>
                     <span class="lrow__trail">
-                      <span class="amount">
-                        {amount(version?.amount_minor ?? 0, desk.currency)}
-                      </span>
+                      {#if now?.status === 'put_aside'}
+                        <span class="amount">{amount(now.planned_minor, desk.currency)}</span>
+                        <span class="rc-trail">{t('repeat.this_month')}</span>
+                      {:else}
+                        <span class="amount">
+                          {amount(version?.amount_minor ?? 0, desk.currency)}
+                        </span>
+                      {/if}
                     </span>
                   </button>
                 </li>
@@ -176,10 +223,14 @@
                   </span>
                 </button>
               </li>
+              {#if kind === 'fixed'}{@render oneOff()}{/if}
             </ul>
           </div>
         </section>
       {/each}
+      {#if desk.outlook && desk.outlook.items.length > 0}
+        <YearAhead outlook={desk.outlook} currency={desk.currency} />
+      {/if}
       {#if !wide.current}<section class="card">{@render leaves()}</section>{/if}
     </div>
 

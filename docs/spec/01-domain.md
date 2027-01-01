@@ -167,7 +167,7 @@ them from recurring transactions ([ROADMAP](../ROADMAP.md)).
 | `matches` | Category, rule or counterparty that links actual transactions to it |
 | `due_day` | Optional, for fixed and saving items that come every month: roughly when in the month |
 | `repeat` | How often it comes: `monthly` (the default) · `every_months` *n* (12 is every year) · `every_weeks` *n* · `about_weeks` *n*–*m* (about every *n* to *m* weeks) · `once`. See [below](#items-that-dont-come-every-month) |
-| `on` | For every `repeat` but `monthly`: the date of its next occurrence (for `about_weeks`, of the last payment; for `once`, its only date) |
+| `on` | For every `repeat` but `monthly`: the date of its next occurrence when it was written (for `about_weeks`, of the last payment; for `once`, its only date) |
 | `spread` | For fixed and variable items that don't come every month: whether a part is put aside every month (`true`) or it all counts in the month it falls in |
 | `account` | Saving items only, optional: the account the money goes into, one whose incoming transfers are `saving` (a `savings` account, or a tracked `investment` one). A `saving` transfer into it in the period, linked to nothing by hand, is the item's |
 
@@ -203,20 +203,25 @@ changed, can also be made to hold there, from a month the user picks.
 
 #### Items that don't come every month
 
-Proposed in issue #132; its open decisions are listed on the design PR
-([`docs/design/recurring/`](../design/recurring/)). This section describes the
-recommended option of each.
+Designed in issue #132 ([`docs/design/recurring/`](../design/recurring/)), where
+the operator took the recommended option of each decision.
 
 An item with a `repeat` other than `monthly` has **occurrences**: dates it is
 expected on, each with the item's amount. They are worked out from `repeat`,
 `on` and the transactions linked to the item, never stored.
 
 - **`every_months`** follows the calendar: `on`, then the same day every *n*
-  months (the last day of the month when that day doesn't exist).
+  months (the last day of the month when that day doesn't exist). An `on` before
+  the period the item starts in was the last time: the first occurrence is the
+  next one from that period on.
 - **`every_weeks`** and **`about_weeks`** follow the payments: the next
-  occurrence is *n* weeks after the last transaction linked to the item, or
-  after `on` before there is one. For `about_weeks` it is a window, *n* to *m*
-  weeks after it.
+  occurrence is *n* weeks after the last transaction linked to the item. Before
+  there is one, `on` is the first occurrence of `every_weeks`, and what
+  `about_weeks` counts from. For `about_weeks` it is a window, *n* to *m* weeks
+  after it. A new interval still counts from the last payment, unless its `on`
+  is later.
+- An item in weeks that is skipped counts the next one from the day it was
+  expected (the middle of its window).
 - **`once`** has one occurrence, on `on`. Once it is paid, skipped or ended,
   the item has nothing more to expect and leaves the plan screen; it stays in
   the months it had, like a deleted item.

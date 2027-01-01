@@ -12,8 +12,12 @@ O modelo: um campo a mais em todo item do plano, **Repete**. "Todo mês" continu
 o padrão, então o plano de hoje não muda. A despesa única é um item fixo com
 "Uma vez só". As ocorrências são calculadas, nunca guardadas.
 
-Cada decisão em aberto aparece lado a lado numa caixa tracejada, com a
-recomendação marcada. Nada foi escolhido:
+**Decidido (PR #133):** o operador escolheu a recomendação de cada decisão. O
+que vale está nos specs 01, 04 e 06; a implementação é a issue #138, sem as
+sugestões da decisão 4.
+
+Cada decisão aparece lado a lado numa caixa tracejada, com a recomendação
+marcada:
 
 1. **Como conta no mês.** Recomendo **C**: escolhido por item, com um padrão.
    Para o que vem a cada 3 meses ou menos vezes, reservar uma parte todo mês:

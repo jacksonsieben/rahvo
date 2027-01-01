@@ -3,4 +3,4 @@
 /**
  * Where a plan item stands in a period.
  */
-export type ItemStatus = "paid" | "due" | "missing" | "skipped" | "envelope";
+export type ItemStatus = "paid" | "due" | "missing" | "skipped" | "envelope" | "put_aside" | "moved" | "ended";

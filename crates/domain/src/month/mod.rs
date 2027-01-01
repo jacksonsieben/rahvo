@@ -9,6 +9,7 @@ pub mod cascade;
 pub mod period;
 pub mod plan;
 pub mod projection;
+pub mod rhythm;
 pub mod salary;
 pub mod signals;
 pub mod spending;
@@ -225,11 +226,12 @@ impl Ledger {
         let mut carried = None;
         let periods = self.periods();
         let open = periods.len().checked_sub(1);
+        let rhythms = self.rhythms(&periods, self.today);
         periods
             .into_iter()
             .enumerate()
             .map(|(index, period)| {
-                let mut cascade = self.cascade(&period, carried, self.today);
+                let mut cascade = self.cascade(&period, carried, self.today, &rhythms);
                 if Some(index) == open && period.contains(self.today) {
                     cascade.add_pending(&self.pending);
                 }
@@ -318,6 +320,7 @@ mod tests {
                 categories: Vec::new(),
                 account: None,
                 before_plan: false,
+                rhythm: None,
             }],
         }
     }

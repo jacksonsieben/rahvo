@@ -180,6 +180,18 @@ FROM identities
 WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
 ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
 
+-- Rita has plan items that don't come every month (issue #138).
+INSERT INTO users (id, name, email, email_confirmed_at)
+VALUES ('00000000-0000-4000-8000-000000000020', 'Rita Recurring', 'recurring@example.com',
+        '2026-01-01T00:00:00Z')
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
+INSERT INTO identities (user_id, provider, subject, secret_hash)
+SELECT '00000000-0000-4000-8000-000000000020', 'password',
+       '00000000-0000-4000-8000-000000000020', secret_hash
+FROM identities
+WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
+ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
+
 BEGIN;
 
 TRUNCATE categories, hidden_categories, connections, connection_starts, accounts, plan_items, income_sources, declined_payers,
@@ -326,6 +338,44 @@ BEGIN
             END IF;
         END IF;
     END LOOP;
+END;
+$$;
+
+-- The items of docs/design/recurring, in a month that started on `start`, three
+-- weeks ago: the insurance falls next month with €385.00 of €420.00 put aside, the
+-- domain in three months, the barber came two days ago, and the dentist is in
+-- three days. The vet was three days ago and isn't paid in the plan: a payment
+-- that may be it is outside it.
+CREATE OR REPLACE FUNCTION pg_temp.fake_recurring(who uuid, start date)
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    one record;
+BEGIN
+    FOR one IN SELECT * FROM (VALUES
+        (1, 'Car insurance', 42000, 10, 'every_months', 12, NULL::integer,
+         (start + interval '1 month')::date + 15, true),
+        (2, 'Website domain', 1500, 8, 'every_months', 12, NULL,
+         (start + interval '3 months')::date + 15, true),
+        (3, 'Barber', 2200, 6, 'about_weeks', 6, 8, current_date - 203, false),
+        (4, 'Dentist', 9000, 0, 'once', NULL, NULL, current_date + 3, false),
+        (5, 'Vet', 6000, 0, 'once', NULL, NULL, current_date - 3, false)
+    ) AS t (place, name, amount, months, repeat, every, until, on_day, spread) LOOP
+        WITH item AS (
+            INSERT INTO plan_items (user_id, type, created_at)
+            VALUES (who, 'fixed', '2026-01-02T00:00:00Z'::timestamptz
+                                      + one.place * interval '1 minute')
+            RETURNING id
+        )
+        INSERT INTO plan_item_versions
+            (plan_item_id, user_id, applies_from, name, amount_minor, repeat, repeat_every,
+             repeat_to, repeat_on, spread)
+        SELECT id, who, (start - one.months * interval '1 month')::date, one.name, one.amount,
+               one.repeat, one.every, one.until, one.on_day, one.spread
+        FROM item;
+    END LOOP;
+    PERFORM pg_temp.fake_tx(who, current_date - ago, -2200, 'Example Barber', 'Barber')
+    FROM unnest(ARRAY[154, 105, 49, 2]) AS ago;
+    PERFORM pg_temp.fake_tx(who, current_date - 1, -6400, 'Example Vet');
 END;
 $$;
 
@@ -1159,6 +1209,7 @@ DECLARE
     tess CONSTANT uuid := '00000000-0000-4000-8000-000000000007';
     ivy CONSTANT uuid := '00000000-0000-4000-8000-000000000011';
     hugo CONSTANT uuid := '00000000-0000-4000-8000-000000000019';
+    rita CONSTANT uuid := '00000000-0000-4000-8000-000000000020';
     start date;
     payday date;
 BEGIN
@@ -1224,6 +1275,13 @@ BEGIN
     USING plan_item_versions v
     WHERE l.user_id = hugo AND v.user_id = hugo AND v.plan_item_id = l.plan_item_id
       AND v.name = 'Rent';
+
+    start := current_date - 21;
+    PERFORM pg_temp.fake_history(rita, start, start, 11);
+    PERFORM pg_temp.fake_main_income(rita, start);
+    PERFORM pg_temp.fake_bills(rita, start);
+    PERFORM pg_temp.fake_spending(rita, start + 1, 26830, 11, 'Groceries', 'Corner Market');
+    PERFORM pg_temp.fake_recurring(rita, start);
 
     PERFORM pg_temp.fake_transfers(tess);
     -- Spent in reais: no total in euros has it.
