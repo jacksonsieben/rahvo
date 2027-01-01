@@ -42,7 +42,7 @@
       <h2 id="analytics-coming">{t('repeat.coming')}</h2>
       <a class="mo-act" href="/plan" onclick={(e) => navigate(e, '/plan')}>{t('nav.plan')}</a>
     </div>
-    <div class="card card--flush">
+    <div class="card card--flush rc-coming">
       {#each months as { month, falling } (month)}
         <h3 class="cd-day">{capital(monthName(month))}</h3>
         <ul class="list">

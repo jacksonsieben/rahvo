@@ -538,8 +538,22 @@ fieldset.en-set legend {
   align-items: start;
 }
 
+/* "Coming up" keeps the sides of its rows: its months go edge to edge. */
+.an-cols .rc-coming .lrow {
+  padding-inline: var(--s-4);
+}
+.mo-signal .icon-btn {
+  margin: -10px -10px 0 0;
+  color: inherit;
+}
+.mo-signal .icon-btn:hover {
+  background: color-mix(in srgb, currentColor 15%, transparent);
+}
+
 /* The next twelve months: a row an item, a column a month. It scrolls on a phone. */
 .rc-year {
+  /* Holds the words only screen readers get, which would widen the page. */
+  position: relative;
   padding: var(--s-3) var(--s-4);
   overflow-x: auto;
 }
