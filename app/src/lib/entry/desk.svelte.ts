@@ -17,6 +17,7 @@ import {
   type InstalmentPlan,
   type InstalmentsEnd,
   type MonthItem,
+  type NewPlanItem,
   type NewRule,
   type NewTransaction,
   type PlanItem,
@@ -53,7 +54,7 @@ import {
 } from '../category-rules';
 import { locale, t, tn } from '../i18n/index.svelte';
 import { isSplit, toCome } from '../instalments';
-import { parseMoney } from '../money';
+import { parseMoney, typedMoney } from '../money';
 import type { MonthData } from '../month/data.svelte';
 import { amount, recognises } from '../month/text';
 import { maySkip, skipWords } from '../rhythm';
@@ -103,7 +104,7 @@ import {
   wordsSayEnough,
   type RuleDraft,
 } from '../review';
-import { checkRepeat, emptyRepeat, type RepeatChoice } from './repeat';
+import { checkRepeat, emptyRepeat, suggestedRepeat, type RepeatChoice } from './repeat';
 import { editable } from './text';
 
 export type Mode =
@@ -141,6 +142,9 @@ export type Mode =
 
 /** Where the focus goes when the panel changes. */
 export type Focus = 'field' | 'panel' | 'error';
+
+/** Payments that repeat, which Review suggests a plan item for. */
+export type Suggested = Extract<ReviewQuestion, { question: 'plan_item' }>;
 
 /** "Between my accounts", of the open transaction. */
 export interface BetweenDraft {
@@ -199,6 +203,8 @@ export class Desk {
   id = $state<string | null>(null);
   tx = $state<TransactionDraft>(emptyTransaction('', ''));
   item = $state<ItemDraft>(emptyItem());
+  /** A payment of the ones the new item was suggested from: it answers Review. */
+  suggested = $state<string | null>(null);
   account = $state<AccountDraft>(emptyAccount());
   card = $state<CardDraft>(emptyCard('EUR'));
   category = $state<CategoryDraft>(emptyCategory());
@@ -554,6 +560,7 @@ export class Desk {
     }
     const before = this.id;
     this.id = id;
+    this.suggested = null;
     if (mode === 'new-tx') {
       this.tx = emptyTransaction(this.today(), this.handAccounts[0]?.id ?? '');
     } else if (mode === 'edit-tx' && this.transaction) {
@@ -606,6 +613,23 @@ export class Desk {
   /** A new transaction starts in this account, with what is known of it. */
   startIn(account: string, known: Partial<TransactionDraft> = {}): void {
     this.tx = { ...this.tx, ...known, account };
+    this.#was = this.#typed();
+  }
+
+  /** A new plan item, filled in from payments that repeat. */
+  startSuggested({ payments, name, amount_minor, repeat, due_day }: Suggested): void {
+    const [newest] = payments;
+    if (!newest) return;
+    this.show('new-item');
+    if (this.mode !== 'new-item' || this.leaving) return;
+    this.suggested = newest.id;
+    this.item = {
+      ...emptyItem(),
+      name: name.slice(0, NAME_MAX),
+      amount: typedMoney(amount_minor, this.currency),
+      repeat: suggestedRepeat(repeat),
+      due: due_day === null ? '' : String(due_day),
+    };
     this.#was = this.#typed();
   }
 
@@ -762,7 +786,10 @@ export class Desk {
         if (when === 'next' && !since) return null;
         const from = when === 'next' ? this.nextStart : this.start;
         const body = { ...itemBody(this.item, from, this.currency), name: '—' };
-        if (this.mode === 'new-item') return { change: 'add_plan_item', item: body };
+        if (this.mode === 'new-item')
+          return this.suggested
+            ? { change: 'answer_review', answer: suggestedAs(this.suggested, body) }
+            : { change: 'add_plan_item', item: body };
         const old = this.planItem;
         if (!old) return null;
         const versions = withVersion(old.versions, versionFrom(body));
@@ -1479,6 +1506,11 @@ export class Desk {
         (api) => api.setPlanItemVersions(today, old.id, old.versions),
         !later,
       );
+    } else if (this.suggested) {
+      const answer = suggestedAs(this.suggested, body);
+      const saved = await this.#run((api) => api.answerReview(answer));
+      if (!saved) return;
+      this.#say(said(t('plan.added')), (api) => api.undoAnswer(saved.done), !later);
     } else {
       const saved = await this.#run((api) => api.addPlanItem(today, body));
       if (!saved) return;
@@ -1655,6 +1687,14 @@ function emptyItem(): ItemDraft {
     categories: [],
     account: '',
   };
+}
+
+/** The longest name the form of a plan item takes. */
+const NAME_MAX = 80;
+
+/** "Add to the plan", of payments that repeat. */
+function suggestedAs(transaction_id: string, item: NewPlanItem): ReviewAnswer {
+  return { answer: 'plan_item', transaction_id, item };
 }
 
 /** Refused because what is on screen changed meanwhile. */

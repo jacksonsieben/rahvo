@@ -97,6 +97,24 @@ export function repeatDraft(
   return { ...draft, kept: { shown: shown(draft), repeat } };
 }
 
+/** What a suggestion fills in: how the payments it was found in repeat. */
+export function suggestedRepeat(repeat: Repeat | null): RepeatDraft {
+  if (!repeat) return emptyRepeat();
+  const { on } = repeat;
+  switch (repeat.kind) {
+    case 'every_months':
+      return repeat.every === YEAR
+        ? { ...emptyRepeat('year'), on }
+        : { ...emptyRepeat('months'), every: String(repeat.every), on };
+    case 'every_weeks':
+      return { ...emptyRepeat('weeks'), every: String(repeat.every), on };
+    case 'about_weeks':
+      return { ...emptyRepeat('about'), every: String(repeat.every), to: String(repeat.to), on };
+    case 'once':
+      return { ...emptyRepeat('once'), on };
+  }
+}
+
 function whole(text: string): number | null {
   const clean = text.trim();
   return /^\d{1,3}$/.test(clean) ? Number(clean) : null;

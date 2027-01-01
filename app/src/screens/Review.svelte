@@ -12,6 +12,7 @@
   import { mark } from '../lib/month/cascade';
   import { rejectedText, ruleText, shortIban, sideAmount } from '../lib/review';
   import { amount } from '../lib/month/text';
+  import { rhythmName } from '../lib/rhythm';
   import EmptyState from '../lib/ui/EmptyState.svelte';
   import ErrorBanner from '../lib/ui/ErrorBanner.svelte';
   import Icon from '../lib/ui/Icon.svelte';
@@ -21,11 +22,12 @@
   import Panel from './entry/Panel.svelte';
   import CardPayment from './review/CardPayment.svelte';
   import Instalments from './review/Instalments.svelte';
+  import PlanItem from './review/PlanItem.svelte';
   import Question from './review/Question.svelte';
 
   let { api, desk, onRetry }: { api: Api; desk: Desk; onRetry: () => void } = $props();
 
-  const MODES: Mode[] = ['new-rule', 'edit-rule', 'category-group', 'between-tx'];
+  const MODES: Mode[] = ['new-rule', 'edit-rule', 'category-group', 'between-tx', 'new-item'];
 
   const questions = $derived(desk.questions ?? []);
   const error = $derived(desk.reviewError ?? desk.error);
@@ -52,6 +54,8 @@
         return question.debits.map(({ id }) => id).join();
       case 'instalments':
         return question.transaction.id;
+      case 'plan_item':
+        return question.payments.map(({ id }) => id).join();
     }
   }
 
@@ -73,6 +77,16 @@
         title: question.name || '—',
         meta: `${t('review.line_instalments')} · ${which}`,
         amount: sideAmount(tx),
+      };
+    }
+    if (question.question === 'plan_item') {
+      const { name, repeat, amount_minor, payments } = question;
+      const [newest] = payments;
+      const rhythm = repeat ? rhythmName(repeat) : t('repeat.choice_month');
+      return {
+        title: name || '—',
+        meta: `${t('review.line_plan_item')} · ${rhythm}`,
+        amount: newest ? amount(-amount_minor, newest.currency) : '',
       };
     }
     if (question.question === 'card_payment') {
@@ -139,13 +153,17 @@
           {@const at = t('review.at', { at: place + 1, of: questions.length })}
           {#if open.question === 'instalments'}
             <Instalments {api} {desk} question={open} {at} onAnswered={focusCard} />
+          {:else if open.question === 'plan_item'}
+            <PlanItem {desk} question={open} {at} onAnswered={focusCard} />
           {:else if open.question === 'card_payment'}
             <CardPayment {api} {desk} question={open} {at} onAnswered={focusCard} />
           {:else}
             <Question {api} {desk} question={open} {at} onAnswered={focusCard} />
           {/if}
         {/key}
-        <p class="en-foot">{t('review.honest')}</p>
+        <p class="en-foot">
+          {t(open.question === 'plan_item' ? 'review.plan_honest' : 'review.honest')}
+        </p>
       {:else}
         <section class="card lattice">
           <EmptyState art="pair" title={t('review.empty_title')} text={t('review.empty_text')} />
