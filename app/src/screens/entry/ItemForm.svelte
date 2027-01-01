@@ -150,7 +150,8 @@
         options={[
           { value: 'fixed', label: t('plan.kind_fixed') },
           { value: 'variable', label: t('plan.kind_variable') },
-          { value: 'saving', label: t('plan.kind_saving') },
+          // What was paid to someone is not kept.
+          ...(desk.suggested ? [] : [{ value: 'saving' as const, label: t('plan.kind_saving') }]),
         ]}
         onChange={(chosen) => {
           desk.item.kind = chosen;

@@ -1,7 +1,7 @@
 //! The review queue (docs/spec/03-transfers.md): what Rahvo couldn't settle
-//! about the user's transfers. The questions are worked out by
-//! `rahvo_domain::transfer` each time they are asked for; only the answers are
-//! kept.
+//! about the user's transfers, and what repeats and may belong in the plan
+//! (`recurring`). The questions are worked out by `rahvo_domain` each time they
+//! are asked for; only the answers are kept.
 //!
 //! | Route | What |
 //! |---|---|
@@ -38,7 +38,7 @@ use crate::{
     instalments,
     json::JsonBody,
     record::open_account,
-    rules,
+    recurring, rules,
     transfers::{self, load, lock, recompute},
 };
 
@@ -63,10 +63,32 @@ async fn questions(
     for question in pool.matched().questions {
         asked.push(shown.question(question).ok_or_else(ApiError::internal)?);
     }
+    let about: HashSet<Uuid> = asked.iter().flat_map(|(_, one)| asked_about(one)).collect();
+    asked.extend(recurring::questions(&mut db, user.id, today, &about).await?);
     asked.sort_by_key(|(on, _)| Reverse(*on));
     Ok(Json(
         asked.into_iter().map(|(_, question)| question).collect(),
     ))
+}
+
+/// The transactions a question is about.
+fn asked_about(question: &api::ReviewQuestion) -> Vec<Uuid> {
+    use api::ReviewQuestion::*;
+    match question {
+        Pair { none, .. } => none
+            .iter()
+            .flat_map(|pair| [pair.debit_transaction_id, pair.credit_transaction_id])
+            .collect(),
+        NotArrived { debit, .. } => vec![debit.id],
+        OwnAccount { debits, .. } | CardPayment { debits, .. } => {
+            debits.iter().map(|debit| debit.id).collect()
+        }
+        Instalments { instalments, .. } => instalments
+            .iter()
+            .filter_map(|one| one.transaction_id)
+            .collect(),
+        PlanItem { payments, .. } => payments.iter().map(|one| one.id).collect(),
+    }
 }
 
 /// What the questions name by id.
@@ -357,6 +379,18 @@ pub(crate) async fn answer_in(
             instalments::decline(db, user_id, transaction_id, today).await?;
             answered.declined_instalment_id = Some(transaction_id);
         }
+        api::ReviewAnswer::PlanItem {
+            transaction_id,
+            item,
+        } => {
+            let today = Utc::now().date_naive();
+            recurring::accept(db, user_id, transaction_id, item, today, &mut answered).await?;
+        }
+        api::ReviewAnswer::NotPlanItem { transaction_id } => {
+            let today = Utc::now().date_naive();
+            let declined = recurring::decline(db, user_id, transaction_id, today).await?;
+            answered.declined_recurring_id = Some(declined);
+        }
         api::ReviewAnswer::Transfer {
             transaction_id,
             account_id,
@@ -580,6 +614,7 @@ async fn undo(
         answered.declined_instalment_id,
     )
     .await?;
+    recurring::forget_answer(&mut db, user.id, &answered).await?;
     if let Some(rule) = answered.rule_id {
         rules::delete(&mut db, user.id, rule).await?;
     }

@@ -58,6 +58,7 @@ ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash
 --             before it, where the rent is unplanned
 --   broker@   one deposit at a broker and two transfers out to savings kept by
 --             hand, all of the same amount: see fake_broker
+--   suggest@  payments that repeat and are not in the plan: see fake_repeating
 --
 -- And for each state of a bank connection (docs/spec/02-import.md, "Consent and
 -- renewal"):
@@ -192,9 +193,22 @@ FROM identities
 WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
 ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
 
+-- Sofia pays some things again and again that are not in her plan (issue #139).
+INSERT INTO users (id, name, email, email_confirmed_at)
+VALUES ('00000000-0000-4000-8000-000000000021', 'Sofia Suggest', 'suggest@example.com',
+        '2026-01-01T00:00:00Z')
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
+INSERT INTO identities (user_id, provider, subject, secret_hash)
+SELECT '00000000-0000-4000-8000-000000000021', 'password',
+       '00000000-0000-4000-8000-000000000021', secret_hash
+FROM identities
+WHERE provider = 'password' AND subject = '00000000-0000-4000-8000-000000000001'
+ON CONFLICT (provider, subject) DO UPDATE SET secret_hash = EXCLUDED.secret_hash;
+
 BEGIN;
 
 TRUNCATE categories, hidden_categories, connections, connection_starts, accounts, plan_items, income_sources, declined_payers,
+    declined_recurring,
     declined_ibans,
     period_starts, period_carries, transfer_passes, reference_rates CASCADE;
 
@@ -376,6 +390,28 @@ BEGIN
     PERFORM pg_temp.fake_tx(who, current_date - ago, -2200, 'Example Barber', 'Barber')
     FROM unnest(ARRAY[154, 105, 49, 2]) AS ago;
     PERFORM pg_temp.fake_tx(who, current_date - 1, -6400, 'Example Vet');
+END;
+$$;
+
+-- What Review suggests for the plan (docs/design/recurring/suggest.html): the
+-- barber about every 6 to 8 weeks, the last time two days ago, a web registry
+-- twice, 54 weeks apart, and a subscription every month. The bookshop is as
+-- regular, but never at a similar price: it is not suggested.
+CREATE OR REPLACE FUNCTION pg_temp.fake_repeating(who uuid, start date)
+RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM pg_temp.fake_tx(who, current_date - ago, -amount, 'Neighbourhood Barber')
+    FROM (VALUES (154, 2000), (105, 2000), (49, 2200), (2, 2200)) AS t (ago, amount);
+    PERFORM pg_temp.fake_tx(who, current_date - 638, -1400, 'Example Web Registry');
+    PERFORM pg_temp.fake_tx(who, current_date - 260, -1500, 'Example Web Registry');
+    PERFORM pg_temp.fake_tx(
+        who, (current_date - 5 - ago * interval '1 month')::date, -299, 'Example Cloud')
+    FROM generate_series(0, 3) AS ago;
+    PERFORM pg_temp.fake_tx(who, current_date - ago, -amount, 'Example Bookshop')
+    FROM (VALUES (90, 1200), (60, 3150), (30, 1890), (3, 890)) AS t (ago, amount);
+    -- What was spent before the first salary is not taken into her months.
+    INSERT INTO period_carries (user_id, day, carry)
+    VALUES (who, (start - interval '2 months')::date - 3, 'nothing');
 END;
 $$;
 
@@ -1210,6 +1246,7 @@ DECLARE
     ivy CONSTANT uuid := '00000000-0000-4000-8000-000000000011';
     hugo CONSTANT uuid := '00000000-0000-4000-8000-000000000019';
     rita CONSTANT uuid := '00000000-0000-4000-8000-000000000020';
+    sofia CONSTANT uuid := '00000000-0000-4000-8000-000000000021';
     start date;
     payday date;
 BEGIN
@@ -1259,6 +1296,8 @@ BEGIN
     start := current_date;
     PERFORM pg_temp.fake_history(cleo, start, start, 6);
     PERFORM pg_temp.fake_main_income(cleo, start);
+    -- Her shoes of every month are nothing to plan: Review has no question.
+    INSERT INTO declined_recurring (user_id, payer_key) VALUES (cleo, 'shoes');
 
     -- Six closed months, and a plan only from the last two on. The rent is known
     -- by its category alone.
@@ -1282,6 +1321,12 @@ BEGIN
     PERFORM pg_temp.fake_bills(rita, start);
     PERFORM pg_temp.fake_spending(rita, start + 1, 26830, 11, 'Groceries', 'Corner Market');
     PERFORM pg_temp.fake_recurring(rita, start);
+
+    PERFORM pg_temp.fake_history(sofia, start, start, 2);
+    PERFORM pg_temp.fake_main_income(sofia, start);
+    PERFORM pg_temp.fake_bills(sofia, start);
+    PERFORM pg_temp.fake_spending(sofia, start + 1, 26830, 11, 'Groceries', 'Corner Market');
+    PERFORM pg_temp.fake_repeating(sofia, start);
 
     PERFORM pg_temp.fake_transfers(tess);
     -- Spent in reais: no total in euros has it.

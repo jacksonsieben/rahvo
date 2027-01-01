@@ -40,7 +40,7 @@
     api: Api;
     desk: Desk;
     /** The others have a card of their own. */
-    question: Exclude<ReviewQuestion, { question: 'instalments' | 'card_payment' }>;
+    question: Exclude<ReviewQuestion, { question: 'instalments' | 'card_payment' | 'plan_item' }>;
     /** "1 of 3" */
     at: string;
     onAnswered: () => void;

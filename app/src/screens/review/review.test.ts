@@ -129,6 +129,9 @@ async function show(change: Partial<State> = {}, path: '/review' | '/transaction
     waiting_transaction_id: null,
     instalment_plan_id: null,
     declined_instalment_id: null,
+    plan_item_id: null,
+    planned_transaction_ids: [],
+    declined_recurring_id: null,
   };
   const before = [...state.questions];
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -409,6 +412,110 @@ describe('the questions about cards', () => {
         rule: null,
       }),
     );
+  });
+});
+
+describe('payments that repeat', () => {
+  const paid = (id: string, booked_on: string, amount_minor: number) => ({
+    ...side(id, 'main', amount_minor, 'BARBER'),
+    booked_on,
+  });
+  const barber: ReviewQuestion = {
+    question: 'plan_item',
+    payments: [
+      paid('newest', '2026-12-16', -2200),
+      paid('second', '2026-10-30', -2200),
+      paid('first', '2026-09-04', -2000),
+    ],
+    name: 'Barber',
+    amount_minor: 2200,
+    repeat: { kind: 'about_weeks', every: 6, to: 8, on: '2026-12-16' },
+    due_day: null,
+    next: { on: '2027-01-27', until: '2027-02-10' },
+  };
+  const registry: ReviewQuestion = {
+    question: 'plan_item',
+    payments: [paid('now', '2026-04-02', -1500), paid('then', '2025-03-14', -1400)],
+    name: 'Web registry',
+    amount_minor: 1500,
+    repeat: { kind: 'every_months', every: 12, on: '2027-03-14' },
+    due_day: null,
+    next: { on: '2027-03-14', until: '2027-03-14' },
+  };
+  const cloud: ReviewQuestion = {
+    question: 'plan_item',
+    payments: ['2026-12-05', '2026-11-05', '2026-10-05'].map((on) => paid(on, on, -299)),
+    name: 'Cloud',
+    amount_minor: 299,
+    repeat: null,
+    due_day: 5,
+    next: { on: '2027-01-05', until: '2027-01-05' },
+  };
+
+  it('are added to the plan from a form already filled in, and that is undone', async () => {
+    const { writes, answered } = await show({ questions: [barber] });
+    await asked('Barber');
+    expect(screen.getByText('7 weeks after the one before')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '3 payments, €20.00 to €22.00. Add it to the plan as about every 6–8 weeks, €22.00? ' +
+          'The next one would be planned between 27 Jan and 10 Feb.',
+      ),
+    ).toBeInTheDocument();
+    await press('Add to the plan…');
+    const form = dialog();
+    expect(form.getByLabelText('Name')).toHaveValue('Barber');
+    expect(form.getByLabelText('Repeats')).toHaveValue('about');
+    expect(form.getByLabelText('Last time')).toHaveValue('2026-12-16');
+    // What was spent is no saving.
+    expect(form.queryByRole('radio', { name: 'Saving' })).toBeNull();
+    expect(writes).toEqual([]);
+
+    await fireEvent.input(form.getByLabelText('Name'), { target: { value: 'Haircut' } });
+    await fireEvent.click(form.getByRole('button', { name: 'Add to the plan' }));
+    await asked('Nothing to review');
+    expect(writes).toEqual([
+      {
+        method: 'POST',
+        path: '/api/review/answers',
+        body: {
+          answer: 'plan_item',
+          transaction_id: 'newest',
+          item: expect.objectContaining({
+            type: 'fixed',
+            name: 'Haircut',
+            amount_minor: 2200,
+            repeat: { kind: 'about_weeks', every: 6, to: 8, on: '2026-12-16' },
+            spread: false,
+          }) as unknown,
+        },
+      },
+    ]);
+    await press('Undo');
+    await asked('Barber');
+    expect(writes.at(-1)).toEqual({ method: 'POST', path: '/api/review/undo', body: answered });
+  });
+
+  it('are no plan item, and the next question comes', async () => {
+    const { writes } = await show({ questions: [registry, cloud] });
+    await asked('Web registry');
+    expect(screen.getByText(/^Twice, a year apart, €14.00 to €15.00\./)).toBeInTheDocument();
+    expect(screen.getByText('In the plan? · Every month')).toBeInTheDocument();
+    await press('Not a plan item');
+    await asked('Cloud');
+    expect(writes[0]?.body).toEqual({ answer: 'not_plan_item', transaction_id: 'now' });
+    await waitFor(async () => expect(await button('Add to the plan…')).toBeEnabled());
+    await press('Add to the plan…');
+    expect(dialog().getByLabelText('Repeats')).toHaveValue('month');
+    expect(dialog().getByPlaceholderText('1–31')).toHaveValue('5');
+  });
+
+  it('in Portuguese', async () => {
+    setLocale('pt-BR');
+    await show({ questions: [barber] });
+    await asked('Barber');
+    expect(screen.getByText(/mais ou menos a cada 6–8 semanas/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Não é item do plano' })).toBeInTheDocument();
   });
 });
 

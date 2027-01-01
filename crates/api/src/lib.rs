@@ -29,6 +29,7 @@ pub mod open_banking;
 mod plan;
 pub mod rates;
 mod record;
+mod recurring;
 mod review;
 mod rules;
 pub mod sync;

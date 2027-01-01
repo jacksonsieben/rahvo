@@ -463,7 +463,7 @@ fn is_credit(tx: &Tx) -> bool {
     tx.flow == Flow::Income && tx.amount_minor > 0
 }
 
-fn within(amount: i64, expected: i64, tolerance_pct: u32) -> bool {
+pub(super) fn within(amount: i64, expected: i64, tolerance_pct: u32) -> bool {
     let away = i128::from(amount) - i128::from(expected);
     away.abs() * 100 <= i128::from(expected.abs()) * i128::from(tolerance_pct)
 }
