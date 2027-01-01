@@ -55,27 +55,27 @@ name: string, number: number,
 /**
  * All of them, the ones to come at the same amount.
  */
-instalments: Array<Instalment>, total_minor: number, } | { "question": "plan_item",
+instalments: Array<Instalment>, total_minor: number, } | { "question": "plan_item", 
 /**
  * The newest first, all to the same payee.
  */
-payments: Array<ReviewTransaction>,
+payments: Array<ReviewTransaction>, 
 /**
  * Whom they are to, or what their description says.
  */
-name: string,
+name: string, 
 /**
  * Of the newest one, above zero.
  */
-amount_minor: number,
+amount_minor: number, 
 /**
  * How often they come; null for every month.
  */
-repeat: Repeat | null,
+repeat: Repeat | null, 
 /**
  * The day of the month, when they come every month.
  */
-due_day: number | null,
+due_day: number | null, 
 /**
  * When the next one is expected.
  */
