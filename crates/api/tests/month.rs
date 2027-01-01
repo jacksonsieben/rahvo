@@ -380,6 +380,153 @@ async fn the_plan_is_reserved_paid_and_skipped(pool: PgPool) {
     assert_eq!(alex.month().await["cascade"]["free_now_minor"], 48_000);
 }
 
+fn repeating(name: &str, amount_minor: i64, repeat: Value) -> Value {
+    json!({
+        "type": "fixed",
+        "name": name,
+        "amount_minor": amount_minor,
+        "due_day": 9,
+        "applies_from": "2026-12-01",
+        "repeat": repeat,
+    })
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_item_may_come_less_often_than_every_month(pool: PgPool) {
+    let app = server(pool);
+    let (alex, rui) = two_users(&app).await;
+    let account = alex.account("EUR").await;
+    alex.book(&account, "2026-12-01", 100_000, "Northwind Ltd")
+        .await;
+    let domain = json!({ "kind": "every_months", "every": 12, "on": "2027-03-14" });
+    let domain = repeating("Website domain", 1_500, domain);
+    let domain = alex.add("/api/plan-items", domain).await;
+    let barber = json!({ "kind": "about_weeks", "every": 6, "to": 8, "on": "2026-10-30" });
+    let barber = alex
+        .add("/api/plan-items", repeating("Barber", 2_200, barber))
+        .await;
+    let dentist = json!({ "kind": "once", "on": "2027-01-21" });
+    let dentist = alex
+        .add("/api/plan-items", repeating("Dentist", 9_000, dentist))
+        .await;
+
+    // What was written comes back, with what was left to Rahvo.
+    let plan = alex.get("/api/plan-items").await;
+    let versions: Vec<&Value> = (0..3).map(|at| &plan[at]["versions"][0]).collect();
+    assert_eq!(
+        versions[0]["repeat"],
+        json!({ "kind": "every_months", "every": 12, "on": "2027-03-14" })
+    );
+    assert_eq!(
+        versions[0]["spread"], true,
+        "a part every month, by default"
+    );
+    assert_eq!(versions[0]["due_day"], Value::Null);
+    assert_eq!(
+        versions[1]["repeat"],
+        json!({ "kind": "about_weeks", "every": 6, "to": 8, "on": "2026-10-30" })
+    );
+    assert_eq!(versions[1]["spread"], false);
+
+    // December: a quarter of the domain, and the barber, from 11 December on.
+    let month = alex.month().await;
+    assert_eq!(month["cascade"]["fixed_minor"], 375 + 2_200);
+    assert_eq!(month["items"].as_array().unwrap().len(), 2);
+    assert_eq!(month["items"][0]["status"], "put_aside");
+    assert_eq!(
+        month["items"][0]["rhythm"]["part"],
+        json!({
+            "amount_minor": 375,
+            "put_aside_minor": 375,
+            "due": { "on": "2027-03-14", "until": "2027-03-14" },
+        })
+    );
+    assert_eq!(month["items"][1]["due_on"], "2026-12-11");
+    assert_eq!(month["items"][1]["rhythm"]["until"], "2026-12-25");
+    // Too early in the month to point it out.
+    assert_eq!(month["coming_next"][0]["id"], dentist);
+    assert_eq!(month["signals"]["coming_up"], json!([]));
+    let late = alex.get("/api/month?today=2026-12-22").await;
+    assert_eq!(late["month"]["signals"]["coming_up"], json!([dentist]));
+
+    // A payment of it, and the next window counts from there.
+    let paid = alex.book(&account, "2026-12-16", -2_200, "Barber").await;
+    let link = format!("/api/transactions/{paid}/plan-item");
+    alex.put(&link, json!({ "plan_item_id": barber })).await;
+    let outlook = format!("/api/plan-items/outlook?{TODAY}");
+    let ahead = alex.get(&outlook).await;
+    assert_eq!(ahead["months"].as_array().unwrap().len(), 12);
+    assert_eq!(ahead["months"][1]["start"], "2027-01-01");
+    assert_eq!(ahead["finished"], json!([]));
+    let next = &ahead["items"][1]["next"];
+    assert_eq!(
+        next["due"],
+        json!({ "on": "2027-01-27", "until": "2027-02-10" })
+    );
+    assert_eq!(next["month"], 1);
+    assert_eq!(ahead["items"][1]["last_paid_on"], "2026-12-16");
+    assert_eq!(ahead["items"][0]["occurrences"][0]["month"], 3);
+    assert_eq!(ahead["items"][0]["parts_minor"][4], 125);
+
+    // Paid early, the one-off leaves the plan and stays in its month.
+    let paid = alex.book(&account, "2026-12-17", -8_000, "Dentist").await;
+    let link = format!("/api/transactions/{paid}/plan-item");
+    alex.put(&link, json!({ "plan_item_id": dentist })).await;
+    assert_eq!(alex.get(&outlook).await["finished"], json!([dentist]));
+    let month = alex.month().await;
+    assert_eq!(month["cascade"]["fixed_minor"], 375 + 2_200 + 8_000);
+
+    // Every month from now on: its part comes back.
+    let versions = format!("/api/plan-items/{domain}/versions?{TODAY}");
+    let monthly = json!({
+        "applies_from": "2026-12-01", "name": "Website domain", "amount_minor": 200,
+        "due_day": 14, "active": true,
+    });
+    alex.put(&versions, json!({ "versions": [monthly] })).await;
+    let plan = alex.get("/api/plan-items").await;
+    assert_eq!(plan[0]["versions"][0].get("repeat"), None);
+    assert_eq!(plan[0]["versions"][0]["due_day"], 14);
+
+    // Nobody else's.
+    let theirs = rui.get(&outlook).await;
+    assert_eq!(theirs["items"], json!([]));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_rhythm_that_makes_no_sense_is_refused(pool: PgPool) {
+    let app = server(pool);
+    let (alex, _) = two_users(&app).await;
+    let on = "2026-12-20";
+    let mut wrong: Vec<Value> = [
+        json!({ "kind": "every_months", "every": 1, "on": on }),
+        json!({ "kind": "every_months", "every": 121, "on": on }),
+        json!({ "kind": "every_weeks", "every": 0, "on": on }),
+        json!({ "kind": "about_weeks", "every": 8, "to": 6, "on": on }),
+    ]
+    .into_iter()
+    .map(|repeat| repeating("Barber", 2_200, repeat))
+    .collect();
+    // Nothing to spread over, and nothing that is spent.
+    let mut once = repeating("Dentist", 9_000, json!({ "kind": "once", "on": on }));
+    once["spread"] = json!(true);
+    wrong.push(once);
+    let yearly = json!({ "kind": "every_months", "every": 12, "on": on });
+    let mut saving = repeating("Deposit", 9_000, yearly);
+    saving["type"] = json!("saving");
+    saving["spread"] = json!(true);
+    wrong.push(saving);
+    for body in wrong {
+        alex.refused(
+            Method::POST,
+            &format!("/api/plan-items?{TODAY}"),
+            Some(body),
+            StatusCode::BAD_REQUEST,
+            "repeat_invalid",
+        )
+        .await;
+    }
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_plan_item_changes_from_a_month_on(pool: PgPool) {
     let app = server(pool);
@@ -1254,10 +1401,30 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     assert_eq!(calendar["signals"]["suggestion"]["payer"], "Northwind Ltd");
     assert_eq!(calendar["gaps"][0]["account"], "Savings account");
 
-    // Nobody asked: the server does it on its own, for each of the 19 users.
+    // The items that don't come every month, as in their design.
+    let rita = view("recurring").await;
+    let named = |name: &str| {
+        let items = rita["items"].as_array().unwrap();
+        items.iter().find(|one| one["name"] == name).unwrap()
+    };
+    let part = |name: &str| named(name)["rhythm"]["part"].clone();
+    assert_eq!(named("Car insurance")["status"], "put_aside");
+    assert_eq!(part("Car insurance")["amount_minor"], 3_500);
+    assert_eq!(part("Car insurance")["put_aside_minor"], 38_500);
+    assert_eq!(part("Website domain")["put_aside_minor"], 1_125);
+    assert_eq!(named("Barber")["status"], "paid");
+    assert_eq!(named("Dentist")["status"], "due");
+    assert_eq!(rita["signals"]["missing"], json!([named("Vet")["id"]]));
+    assert_eq!(
+        rita["signals"]["coming_up"],
+        json!([named("Car insurance")["id"]])
+    );
+    assert_eq!(rita["coming_next"][0]["put_aside_minor"], 38_500);
+
+    // Nobody asked: the server does it on its own, for each of the 20 users.
     assert_eq!(
         rahvo_api::transfers::recompute_stale(&pool).await.unwrap(),
-        19
+        20
     );
 
     // Uma signed up and hasn't confirmed her email: Rahvo waits for the code.
