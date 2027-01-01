@@ -1423,10 +1423,28 @@ async fn the_preview_shows_every_state_of_the_month(pool: PgPool) {
     );
     assert_eq!(rita["coming_next"][0]["put_aside_minor"], 38_500);
 
-    // Nobody asked: the server does it on its own, for each of the 20 users.
+    // What repeats and is in no plan item, as in their design.
+    let sofia = sign_in(&app, "suggest@example.com", "rahvo preview only").await;
+    let asked = sofia.get("/api/review").await;
+    let asked: Vec<(&str, &Value)> = asked
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| (one["name"].as_str().unwrap(), &one["repeat"]["kind"]))
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            ("Neighbourhood Barber", &json!("about_weeks")),
+            ("Example Cloud", &Value::Null),
+            ("Example Web Registry", &json!("every_months")),
+        ]
+    );
+
+    // Nobody asked: the server does it on its own, for each of the 21 users.
     assert_eq!(
         rahvo_api::transfers::recompute_stale(&pool).await.unwrap(),
-        20
+        21
     );
 
     // Uma signed up and hasn't confirmed her email: Rahvo waits for the code.

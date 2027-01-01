@@ -12,4 +12,16 @@ rejection_ids: Array<string>, rule_id: string | null, account_id: string | null,
 /**
  * The line said to be no instalment.
  */
-declined_instalment_id: string | null, };
+declined_instalment_id: string | null,
+/**
+ * The plan item added for payments that repeat…
+ */
+plan_item_id: string | null,
+/**
+ * …and the payments linked to it.
+ */
+planned_transaction_ids: Array<string>,
+/**
+ * The payee whose payments were said to be no plan item.
+ */
+declined_recurring_id: string | null, };

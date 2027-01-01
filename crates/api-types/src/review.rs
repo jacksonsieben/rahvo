@@ -5,7 +5,11 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{category::MoneySide, instalment::Instalment, month::NewAccount};
+use crate::{
+    category::MoneySide,
+    instalment::Instalment,
+    month::{NewAccount, NewPlanItem, Repeat, Window},
+};
 
 /// A transaction as a question shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -126,6 +130,22 @@ pub enum ReviewQuestion {
         #[ts(type = "number")]
         total_minor: i64,
     },
+    /// Payments that repeat and are in no plan item: add one?
+    PlanItem {
+        /// The newest first, all to the same payee.
+        payments: Vec<ReviewTransaction>,
+        /// Whom they are to, or what their description says.
+        name: String,
+        /// Of the newest one, above zero.
+        #[ts(type = "number")]
+        amount_minor: i64,
+        /// How often they come; null for every month.
+        repeat: Option<Repeat>,
+        /// The day of the month, when they come every month.
+        due_day: Option<u32>,
+        /// When the next one is expected.
+        next: Window,
+    },
 }
 
 /// Body of `POST /api/review/answers`.
@@ -177,6 +197,17 @@ pub enum ReviewAnswer {
     NotInstalments {
         transaction_id: Uuid,
     },
+    /// The payments that repeat, this one among them, are of this new plan item:
+    /// a fixed one or an envelope.
+    PlanItem {
+        transaction_id: Uuid,
+        item: NewPlanItem,
+    },
+    /// The payments that repeat, this one among them, are no plan item: what is
+    /// paid to the same payee is not suggested again.
+    NotPlanItem {
+        transaction_id: Uuid,
+    },
     /// Of any transaction, asked about or not: it is money between it and this
     /// account of the user's. Rahvo looks for the other side there.
     Transfer {
@@ -207,6 +238,15 @@ pub struct Answered {
     /// The line said to be no instalment.
     #[serde(default)]
     pub declined_instalment_id: Option<Uuid>,
+    /// The plan item added for payments that repeat…
+    #[serde(default)]
+    pub plan_item_id: Option<Uuid>,
+    /// …and the payments linked to it.
+    #[serde(default)]
+    pub planned_transaction_ids: Vec<Uuid>,
+    /// The payee whose payments were said to be no plan item.
+    #[serde(default)]
+    pub declined_recurring_id: Option<Uuid>,
 }
 
 /// Body of `POST /api/rules` and `PUT /api/rules/{id}`: about money out of an

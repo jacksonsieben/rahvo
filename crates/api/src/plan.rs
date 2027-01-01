@@ -455,15 +455,24 @@ async fn remove(
     PathParam(id): PathParam<Uuid>,
 ) -> Result<StatusCode, ApiError> {
     let mut db = state.pool.acquire().await?;
-    must_exist(&mut db, user.id, id).await?;
+    take_back(&mut db, user.id, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn take_back(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    id: Uuid,
+) -> Result<(), ApiError> {
+    must_exist(db, user_id, id).await?;
     let removed = sqlx::query(
         "DELETE FROM plan_items i WHERE i.id = $1 AND i.user_id = $2
            AND NOT EXISTS (SELECT 1 FROM transaction_plan_items l
                            WHERE l.plan_item_id = i.id AND l.user_id = i.user_id)",
     )
     .bind(id)
-    .bind(user.id)
-    .execute(&mut *db)
+    .bind(user_id)
+    .execute(db)
     .await?
     .rows_affected();
     if removed == 0 {
@@ -472,7 +481,7 @@ async fn remove(
             "Transactions are linked to this plan item: end it instead",
         ));
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 async fn put_versions(

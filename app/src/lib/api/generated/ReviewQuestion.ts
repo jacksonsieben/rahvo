@@ -2,8 +2,10 @@
 import type { Instalment } from "./Instalment";
 import type { NewRule } from "./NewRule";
 import type { PairChoice } from "./PairChoice";
+import type { Repeat } from "./Repeat";
 import type { ReviewTransaction } from "./ReviewTransaction";
 import type { TransferPair } from "./TransferPair";
+import type { Window } from "./Window";
 
 /**
  * An item of `GET /api/review`, the newest money first.
@@ -53,4 +55,28 @@ name: string, number: number,
 /**
  * All of them, the ones to come at the same amount.
  */
-instalments: Array<Instalment>, total_minor: number, };
+instalments: Array<Instalment>, total_minor: number, } | { "question": "plan_item",
+/**
+ * The newest first, all to the same payee.
+ */
+payments: Array<ReviewTransaction>,
+/**
+ * Whom they are to, or what their description says.
+ */
+name: string,
+/**
+ * Of the newest one, above zero.
+ */
+amount_minor: number,
+/**
+ * How often they come; null for every month.
+ */
+repeat: Repeat | null,
+/**
+ * The day of the month, when they come every month.
+ */
+due_day: number | null,
+/**
+ * When the next one is expected.
+ */
+next: Window, };
