@@ -833,7 +833,8 @@ async fn a_card_comes_as_a_credit_card(pool: PgPool) {
     assert_eq!(gold["card"]["bank_limit_minor"], 200_000);
     assert_eq!(gold["card"]["settings"]["credit_limit_minor"], Value::Null);
     assert_eq!(gold["card"]["settings"]["closing_day"], Value::Null);
-    let month = format!("/api/month?today={}", today());
+    // Early in a month, the purchase is in the one before.
+    let month = format!("/api/month?today={}&period={}", today(), days_ago(3));
     let (_, month) = alex.try_to(Method::GET, &month, None).await;
     let spent = &month["month"]["unplanned"][0];
     assert_eq!(spent["booked_on"], days_ago(3), "the day of the purchase");
