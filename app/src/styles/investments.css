@@ -182,3 +182,61 @@
   justify-self: center;
   transform: rotate(90deg);
 }
+
+/* Edenred meal cards (docs/design/edenred): the three steps of the setup */
+.ed-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ed-step {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding-top: 6px;
+  border-top: 2px solid var(--line);
+  color: var(--ink-3);
+  font: 500 11px/1.3 var(--font-mono);
+}
+
+.ed-step svg {
+  flex: none;
+}
+
+.ed-step--running {
+  border-top-color: var(--ink);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.ed-step--done {
+  border-top-color: var(--ink-2);
+  color: var(--ink-2);
+}
+
+/* The end of a card's number tells two cards apart */
+.ed-row .lrow__title {
+  white-space: normal;
+}
+
+/* What Rahvo signs in as, and what it keeps */
+.ed-note {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border: 1px dashed var(--line);
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+}
+
+.ed-note p {
+  margin: 0;
+}
+
+.ed-note b {
+  color: var(--ink);
+}

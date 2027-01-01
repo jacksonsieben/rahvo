@@ -6,6 +6,7 @@ describe('router', () => {
     expect(placeOf('/')).toBe('month');
     expect(placeOf('/accounts/')).toBe('accounts');
     expect(placeOf('/account')).toBe('account');
+    expect(placeOf('/meal-card')).toBe('meal-card');
     expect(placeOf('/nope')).toBeNull();
     expect(placeOf('/accounts/a1')).toBe('investment');
     expect(placeOf('/accounts/a1/dividends/')).toBe('dividends');

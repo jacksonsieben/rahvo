@@ -73,4 +73,28 @@ describe('notifications of an access about to end', () => {
     for (let n = 0; n < 4; n++) await notifyEnding([CONNECTION], on('2026-12-17'), send);
     expect(send).toHaveBeenCalledTimes(3);
   });
+
+  it('say once that Edenred stopped, and again when it stops another time', async () => {
+    const send = vi.fn(async () => true);
+    const edenred: Connection = {
+      ...CONNECTION,
+      id: 'e1',
+      provider: 'edenred',
+      institution: 'Edenred',
+      status: 'reauth_required',
+      consent_expires_at: null,
+      last_error: 'reauth_required',
+    };
+    await notifyEnding([edenred], on('2026-12-11'), send);
+    await notifyEnding([edenred], on('2026-12-12'), send);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(
+      'Edenred asks you to sign in again.',
+      'Open Rahvo, in Accounts, to see what to do.',
+    );
+    await notifyEnding([{ ...edenred, status: 'active' }], on('2026-12-13'), send);
+    expect(send).toHaveBeenCalledTimes(1);
+    await notifyEnding([edenred], on('2026-12-20'), send);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
 });

@@ -19,6 +19,12 @@ import type { StatementStatus } from './generated/StatementStatus';
 import type { Connection } from './generated/Connection';
 import type { ConnectionProvider } from './generated/ConnectionProvider';
 import type { ConnectionStarted } from './generated/ConnectionStarted';
+import type { EdenredCardAccount } from './generated/EdenredCardAccount';
+import type { EdenredCode } from './generated/EdenredCode';
+import type { EdenredConnected } from './generated/EdenredConnected';
+import type { EdenredPin } from './generated/EdenredPin';
+import type { EdenredSetupStarted } from './generated/EdenredSetupStarted';
+import type { NewEdenredSetup } from './generated/NewEdenredSetup';
 import type { ConnectionStatus } from './generated/ConnectionStatus';
 import type { FirstSync } from './generated/FirstSync';
 import type { FirstSyncStep } from './generated/FirstSyncStep';
@@ -157,6 +163,7 @@ export type {
   TrendsView,
 };
 export type { AccessToken, AccessTokenCreated, AccessTokenStatus, AccessTokenUse, NewAccessToken };
+export type { EdenredCardAccount, EdenredConnected, EdenredSetupStarted, NewEdenredSetup };
 export type {
   ConnectionProvider,
   FirstSync,
@@ -950,6 +957,36 @@ export class Api {
   /** Erases the key; the account and what it brought stay. */
   async removeTrading212(id: string): Promise<void> {
     await this.send('DELETE', `/api/trading212/connections/${id}`);
+  }
+
+  /** Step 1 of connecting a meal card: Edenred then e-mails a code. */
+  startEdenred(body: NewEdenredSetup): Promise<EdenredSetupStarted> {
+    return this.json('POST', '/api/edenred/setup', body);
+  }
+
+  /** Step 1 again, with what the server still holds, for another code. */
+  resendEdenredCode(setup: string): Promise<EdenredSetupStarted> {
+    return this.json('POST', `/api/edenred/setup/${setup}/resend`);
+  }
+
+  /** Step 2: the code Edenred e-mailed. */
+  async giveEdenredCode(setup: string, body: EdenredCode): Promise<void> {
+    await this.send('POST', `/api/edenred/setup/${setup}/code`, body);
+  }
+
+  /** Step 3: the PIN. The cards are connected, and their first sync goes on at the server. */
+  giveEdenredPin(setup: string, body: EdenredPin): Promise<EdenredConnected> {
+    return this.json('POST', `/api/edenred/setup/${setup}/pin`, body);
+  }
+
+  /** The person stopped halfway: the server forgets the password. */
+  async cancelEdenred(setup: string): Promise<void> {
+    await this.send('DELETE', `/api/edenred/setup/${setup}`);
+  }
+
+  /** Erases what signs in at Edenred; the accounts and what they brought stay. */
+  async removeEdenred(id: string): Promise<void> {
+    await this.send('DELETE', `/api/edenred/connections/${id}`);
   }
 
   /** The app was opened: reads what the investments are worth, at most once a minute. */

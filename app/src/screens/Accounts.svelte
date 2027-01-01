@@ -3,12 +3,13 @@
   accounts kept by hand. Connecting a bank starts here and comes back here: the
   bank's return opens the new connection's accounts, or says why it failed.
   Trading 212 accounts have a group of their own, with what they are worth, and
-  credit cards another, with what is owed. On a server without open banking
+  credit cards another, with what is owed. Edenred meal cards have theirs too, with
+  how they sync. On a server without open banking
   credentials, the button says that this is why it does nothing. An account
   kept by hand is given its type here, as a connected one is in its sheet.
 -->
 <script lang="ts">
-  import { cardQuery } from '../lib/address';
+  import { cardQuery, mealCardQuery } from '../lib/address';
   import { onMount } from 'svelte';
   import type {
     Account,
@@ -33,6 +34,15 @@
   import type { Connections } from '../lib/connections.svelte';
   import { dayRange, isoDay, shortDay } from '../lib/dates';
   import { TINT } from '../lib/dm';
+  import {
+    catchingUp,
+    chipOf,
+    isMealCard,
+    isReading,
+    rowText,
+    stateOf,
+    type CatchingUp,
+  } from '../lib/edenred';
   import type { Desk, Mode } from '../lib/entry/desk.svelte';
   import { errorText } from '../lib/errors';
   import { locale, t, tn, type MessageKey } from '../lib/i18n/index.svelte';
@@ -51,6 +61,7 @@
   import AddAccount from './accounts/AddAccount.svelte';
   import ChooseBank from './accounts/ChooseBank.svelte';
   import ConnectionSheet from './accounts/ConnectionSheet.svelte';
+  import EdenredForm from './accounts/EdenredForm.svelte';
   import Trading212Form from './accounts/Trading212Form.svelte';
   import Trading212Sheet from './accounts/Trading212Sheet.svelte';
   import Warnings from './accounts/Warnings.svelte';
@@ -116,9 +127,13 @@
   const investments = $derived(connections.filter(({ provider }) => provider === 'trading212'));
   const isInvestment = (account: Account) =>
     account.investment !== null || investments.some(({ id }) => id === account.connection_id);
+  /** Meal cards, connected or not any more. */
+  const meals = $derived(desk.accounts.filter(isMealCard));
   /** Synced from a bank. */
   const synced = $derived(
-    desk.accounts.filter((account) => !account.by_hand && !isInvestment(account)),
+    desk.accounts.filter(
+      (account) => !account.by_hand && !isInvestment(account) && !isMealCard(account),
+    ),
   );
   /** Trading 212 accounts whose key was erased: what they held stays. */
   const disconnected = $derived(
@@ -205,6 +220,27 @@
   /** What the investments are worth together. */
   const invested = $derived(worthOf(desk.accounts.filter(({ investment }) => investment !== null)));
 
+  /* Edenred: the form for a new login, and what it is in the middle of. */
+  let connectingMeal = $state(false);
+  let after = $state.raw<CatchingUp | null>(null);
+
+  function signedIn(connection: Connection) {
+    after = catchingUp(connection, new Date());
+    desk.toast = { text: t('ed.signed_in'), undo: null };
+    void reload();
+  }
+
+  // The first sync of a meal card, and the one after signing in again, run at the server.
+  const readingMeals = $derived(isReading(connections, after, now));
+  $effect(() => {
+    if (!readingMeals) return;
+    const tick = setInterval(() => {
+      now = new Date();
+      void reload();
+    }, 2000);
+    return () => clearInterval(tick);
+  });
+
   function giveKey(connection: Connection | null) {
     investing = false;
     replacing = connection;
@@ -242,7 +278,10 @@
     }),
   );
 
-  const reload = () => Promise.all([desk.load(), loadConnections()]);
+  async function reload() {
+    await Promise.all([desk.load(), loadConnections()]);
+    now = new Date();
+  }
 
   // A first sync takes minutes: how far it is, until it ends.
   const reading = $derived(investments.some((c) => c.trading212?.first_sync));
@@ -397,6 +436,44 @@
   </li>
 {/snippet}
 
+{#snippet mealRow(account: Account)}
+  {@const connection = connections.find((c) => c.id === account.connection_id)}
+  {@const at = connection && stateOf(connection, now)}
+  {@const query = mealCardQuery(account.id)}
+  <span class="lrow__lead iv-tk" aria-hidden="true">ER</span>
+  <span class="lrow__body">
+    <a
+      class="lrow__title d-block"
+      href="/meal-card{query}"
+      onclick={(e) => navigate(e, '/meal-card', query)}
+    >
+      {account.name}
+    </a>
+    <span class="lrow__meta d-block">{rowText(account, connection, now)}</span>
+    {#each account.gaps as gap (gap.from + gap.to + gap.reason)}
+      <span class="lrow__meta d-block">
+        {t('ed.gap', { days: dayRange(gap.from, gap.to) })}
+      </span>
+    {/each}
+  </span>
+  <span class="lrow__trail">
+    {#if account.balance_minor !== null}
+      <span class="num d-block">
+        <Amount value={money(account.balance_minor, account.currency)} />
+      </span>
+    {/if}
+    {#if connection && (at === 'first' || at === 'reauth' || at === 'failing')}
+      <span class="chip chip--{chipOf(connection, now).tone}">
+        {at === 'failing' ? t('ed.failing') : chipOf(connection, now).text}
+      </span>
+    {:else if !connection && status?.edenred}
+      <button class="mo-act" type="button" onclick={() => (connectingMeal = true)}>
+        {t('ed.connect_again')}
+      </button>
+    {/if}
+  </span>
+{/snippet}
+
 {#snippet investmentRow(connection: Connection, account: Account | undefined)}
   <span class="lrow__lead" aria-hidden="true">T2</span>
   <span class="lrow__body">
@@ -425,7 +502,7 @@
   <div class="mo en-one stack-lg en-screen">
     <p class="topbar__sub mo-sub">{t('accounts.subtitle').toLocaleUpperCase(locale())}</p>
     <div class="stack-lg">
-      <Warnings {api} connections={banks} />
+      <Warnings {api} connections={banks} onSignedIn={signedIn} />
       {#if desk.accounts.length === 0}
         <section>
           <div class="section-title">
@@ -534,6 +611,23 @@
           </div>
         {/if}
       </section>
+
+      {#if meals.length > 0}
+        {@const held = worthOf(meals)}
+        <section>
+          <div class="section-title">
+            <h2>{t('ed.meal_card')}</h2>
+            {#if held}<span class="amount"><Amount value={held} /></span>{/if}
+          </div>
+          <div class="card card--flush">
+            <ul class="list">
+              {#each meals as account (account.id)}
+                <li class="lrow ed-row">{@render mealRow(account)}</li>
+              {/each}
+            </ul>
+          </div>
+        </section>
+      {/if}
 
       {#if investments.length > 0 || disconnected.length > 0 || status?.trading212}
         {@const more = investments.length > 0 || disconnected.length > 0}
@@ -712,8 +806,16 @@
     {status}
     onBank={choose}
     onTrading212={() => giveKey(null)}
+    onEdenred={() => (connectingMeal = true)}
     onByHand={() => desk.show('new-account')}
     onCard={() => desk.show('new-card')}
+  />
+  <EdenredForm
+    bind:open={connectingMeal}
+    {api}
+    {connections}
+    accounts={desk.accounts}
+    onDone={() => void reload()}
   />
   <Trading212Form bind:open={keying} {api} {replacing} onDone={keyGiven} />
   <Trading212Sheet

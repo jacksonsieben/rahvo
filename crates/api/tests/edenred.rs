@@ -937,7 +937,13 @@ async fn the_first_sync_brings_the_movements(pool: PgPool) {
     assert_eq!(lunch["manual"], false);
     // The merchant code says what it is, and alone it only asks.
     assert_eq!(lunch["suggestion"]["category"], "eating_out");
+    assert_eq!(
+        lunch["meal_card"],
+        json!({ "at": "2026-12-02T12:30:00Z", "balance_minor": 18_755, "mcc": "5812" })
+    );
     let top_up = find(17_600);
+    assert_eq!(top_up["meal_card"]["balance_minor"], 19_735);
+    assert_eq!(top_up["meal_card"]["mcc"], Value::Null);
     assert_eq!(top_up["flow"], "income");
     assert_eq!(top_up["counterparty_name"], Value::Null);
     let rules: i64 =
@@ -1402,6 +1408,8 @@ async fn a_top_up_is_income_and_never_a_transfer_nor_the_salary(pool: PgPool) {
     for tx in all {
         assert_eq!(tx["transfer"], Value::Null, "{tx}");
         let income = tx["amount_minor"] == 17_600;
+        // Only a meal card's movement says what was left on the card.
+        assert_eq!(tx.get("meal_card").is_some(), income, "{tx}");
         assert_eq!(tx["flow"], if income { "income" } else { "expense" });
     }
     let month = world.get("/api/month?today=2026-12-18").await;
