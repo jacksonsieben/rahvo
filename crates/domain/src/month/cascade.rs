@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::period::Period;
 use super::plan::{self, PlanItemType};
+use super::rhythm::{RhythmLine, Rhythms, given_back};
 use super::{Ledger, Tx};
 use crate::flow::Flow;
 
@@ -23,6 +24,12 @@ pub enum ItemStatus {
     Skipped,
     /// An envelope, or money expected.
     Envelope,
+    /// Comes in a later period: only a part is put aside in this one.
+    PutAside,
+    /// The period closed without it: it is still expected, in the next one.
+    Moved,
+    /// No longer in the plan: what it had put aside came back.
+    Ended,
 }
 
 /// A plan item in one period.
@@ -43,6 +50,8 @@ pub struct ItemLine {
     /// Oldest first.
     pub payments: Vec<Uuid>,
     pub last_payment_on: Option<NaiveDate>,
+    /// Of an item that doesn't come every month.
+    pub rhythm: Option<RhythmLine>,
 }
 
 /// The lines, in minor units. Spending is positive: the cascade subtracts it.
@@ -115,6 +124,7 @@ impl Ledger {
         period: &Period,
         carried: Option<i64>,
         until: NaiveDate,
+        rhythms: &Rhythms,
     ) -> Cascade {
         let mut txs: Vec<&Tx> = self
             .booked_by(until)
@@ -181,7 +191,7 @@ impl Ledger {
             .iter()
             .filter_map(|item| {
                 let payments = linked.remove(&item.id).unwrap_or_default();
-                self.item_line(item, period, &payments)
+                self.item_line(item, period, &payments, rhythms)
             })
             .collect();
 
@@ -210,8 +220,13 @@ impl Ledger {
         item: &super::plan::PlanItem,
         period: &Period,
         payments: &[&Tx],
+        rhythms: &Rhythms,
     ) -> Option<ItemLine> {
-        let plan = item.in_period(period)?;
+        let version = item.in_period(period);
+        let Some(plan) = version.filter(|version| version.rhythm.is_none()) else {
+            return rhythms.line(item, version, period, payments);
+        };
+        let returned = rhythms.returned(item.id, period);
         let planned = plan.amount_minor;
         let actual: i64 = -payments.iter().map(|tx| tx.amount_minor).sum::<i64>();
         let due_on = plan.due_on(period).or_else(|| match item.kind {
@@ -220,10 +235,7 @@ impl Ledger {
         });
         let closed = period.is_closed();
         let paid = !payments.is_empty();
-        let skipped = self
-            .skips
-            .iter()
-            .any(|skip| skip.plan_item == item.id && period.contains(skip.day));
+        let skipped = self.skips(item.id, period);
 
         let status = match item.kind {
             PlanItemType::ExpectedIncome => ItemStatus::Envelope,
@@ -257,12 +269,13 @@ impl Ledger {
             name: plan.name.clone(),
             planned_minor: planned,
             actual_minor: actual,
-            counted_minor: counted,
+            counted_minor: counted - returned,
             over_minor: (actual - planned).max(0),
             status,
             due_on,
             payments: payments.iter().map(|tx| tx.id).collect(),
             last_payment_on: payments.last().map(|tx| tx.booked_on),
+            rhythm: (returned != 0).then(|| given_back(returned)),
         })
     }
 

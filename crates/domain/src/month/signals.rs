@@ -37,11 +37,12 @@ impl Ledger {
         let (open, closed) = months.split_last()?;
         let day = open.period.day_number(self.today);
         let into = Days::new(u64::try_from(day - 1).ok()?);
+        let periods: Vec<Period> = months.iter().map(|month| month.period).collect();
         let usual: Vec<i64> = closed
             .iter()
             .rev()
             .take(RECENT)
-            .map(|month| self.outside_plan_by(&month.period, month.period.start + into))
+            .map(|month| self.outside_plan_by(&periods, &month.period, month.period.start + into))
             .collect();
         if usual.len() < USUAL_NEEDS {
             return None;
@@ -55,19 +56,23 @@ impl Ledger {
         })
     }
 
-    fn outside_plan_by(&self, period: &Period, until: NaiveDate) -> i64 {
-        self.cascade(period, None, until).outside_plan_minor()
+    fn outside_plan_by(&self, periods: &[Period], period: &Period, until: NaiveDate) -> i64 {
+        let rhythms = self.rhythms(periods, until);
+        self.cascade(period, None, until, &rhythms)
+            .outside_plan_minor()
     }
 }
 
 impl Month {
-    /// The fixed items whose usual date has passed with no payment, while there is
-    /// still something to do about it.
+    /// The fixed items whose usual date has passed with no payment, and whatever
+    /// doesn't come every month once its own has, while there is still something to
+    /// do about it.
     pub fn missing(&self) -> impl Iterator<Item = &ItemLine> {
         let open = !self.period.is_closed();
-        self.cascade
-            .items_of(PlanItemType::Fixed)
-            .filter(move |item| open && item.status == ItemStatus::Missing)
+        self.cascade.items.iter().filter(move |item| {
+            open && item.status == ItemStatus::Missing
+                && (item.kind == PlanItemType::Fixed || item.rhythm.is_some())
+        })
     }
 
     /// When the salary was expected, if it is late.

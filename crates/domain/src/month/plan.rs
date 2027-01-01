@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::median;
 use super::period::Period;
+use super::rhythm::Rhythm;
 use super::salary::{RECENT, on_day};
 use crate::category::CategoryId;
 
@@ -64,6 +65,8 @@ pub struct PlanVersion {
     pub amount_minor: i64,
     /// Roughly when in the month, 1 to 31.
     pub due_day: Option<u32>,
+    /// `None` when it comes every month.
+    pub rhythm: Option<Rhythm>,
     /// False from the period the item ends in.
     pub active: bool,
     /// The categories whose transactions count against it (spec 05).
@@ -197,6 +200,7 @@ mod tests {
             categories: Vec::new(),
             account: None,
             before_plan: false,
+            rhythm: None,
         }
     }
 

@@ -3,6 +3,8 @@
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 
+use crate::month::{plan::PlanItemType, rhythm::Rhythm};
+
 /// The most characters of a name or a description.
 pub const TEXT_MAX_CHARS: usize = 254;
 /// The largest amount, in minor units: far above any real one, and far below
@@ -65,6 +67,7 @@ pub enum Invalid {
     DueDayInvalid,
     ClosingDayInvalid,
     RuleInvalid,
+    RepeatInvalid,
     RuleEmpty,
     RuleDaysInvalid,
 }
@@ -82,6 +85,7 @@ impl Invalid {
             Self::DueDayInvalid => "due_day_invalid",
             Self::ClosingDayInvalid => "closing_day_invalid",
             Self::RuleInvalid => "rule_invalid",
+            Self::RepeatInvalid => "repeat_invalid",
             Self::RuleEmpty => "rule_empty",
             Self::RuleDaysInvalid => "rule_days_invalid",
         }
@@ -97,6 +101,9 @@ impl Invalid {
             Self::DateInvalid => "The date must be between 1970 and 2199",
             Self::DueDayInvalid => "The due day must be between 1 and 31",
             Self::ClosingDayInvalid => "The closing day must be between 1 and 31",
+            Self::RepeatInvalid => {
+                "How often it repeats must be up to 120 months or 104 weeks, with its date"
+            }
             Self::RuleInvalid => {
                 "A rule needs either an IBAN or at least 3 letters of the description"
             }
@@ -186,6 +193,15 @@ pub fn date(value: NaiveDate) -> Result<NaiveDate, Invalid> {
     } else {
         Err(Invalid::DateInvalid)
     }
+}
+
+/// How often a plan item comes, and the date that goes with it.
+pub fn rhythm(value: Rhythm, kind: PlanItemType) -> Result<Rhythm, Invalid> {
+    if !value.pace.is_valid() || (value.spread && !value.pace.may_spread(kind)) {
+        return Err(Invalid::RepeatInvalid);
+    }
+    date(value.on)?;
+    Ok(value)
 }
 
 pub fn due_day(value: Option<u32>) -> Result<Option<u32>, Invalid> {

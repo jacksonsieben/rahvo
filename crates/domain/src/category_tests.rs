@@ -273,6 +273,7 @@ fn item(name: &str, versions: &[(&str, bool, &[CategoryId])]) -> PlanItem {
                 categories: categories.to_vec(),
                 account: None,
                 before_plan: false,
+                rhythm: None,
             })
             .collect(),
     }
