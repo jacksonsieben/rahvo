@@ -156,8 +156,8 @@ rule removes its annotations and re-runs it; nothing it did survives it.
 ### Plan item
 
 What you expect each month, or at another pace: every year, every few weeks,
-or just once. Plan items are **entered by hand** first; later, Rahvo suggests
-them from recurring transactions ([ROADMAP](../ROADMAP.md)).
+or just once. Plan items are **entered by hand**, or added from what Rahvo
+[suggests](#suggested-plan-items) from payments that repeat.
 
 | Field | Notes |
 |---|---|
@@ -238,6 +238,43 @@ expected on, each with the item's amount. They are worked out from `repeat`,
 What an occurrence does to the month is in
 [04](04-month.md#items-that-dont-come-every-month). `repeat`, `on` and `spread`
 are versioned with the rest of the item.
+
+#### Suggested plan items
+
+Decision 4 of issue #132
+([`suggest.html`](../design/recurring/suggest.html)). Payments that repeat and
+are in no plan item are a question in Review
+([03](03-transfers.md#the-review-queue)). They are found each time it is opened,
+never stored. All of this must hold:
+
+- **Same payee**: the name or the IBAN, or the same description on the same
+  account when the bank names nobody, as for the [salary](04-month.md).
+- **Similar amounts**: within ±25% of the newest payment. Only the newest
+  payments in a row count: one of another amount ends the row, so a shop where
+  everything is bought is not suggested.
+- **Regular gaps**, over the newest payments that have them:
+  - *on the calendar*: 3 payments around the same day every *n* months, up to 7
+    days apart; or 2 a year apart, up to 21 days. Every month suggests a monthly
+    item with its day;
+  - *in weeks*: 3 payments, the longest gap at most 1.5 times the shortest, and
+    none under 6 days. Whole weeks, to a day, are `every_weeks`; the others are
+    `about_weeks`, from the shortest gap rounded down to the longest rounded up.
+
+  When both the calendar and whole weeks fit, the one that explains more
+  payments wins; on a tie, the calendar.
+- **Spending** that is no instalment, in the plan's currency, and that no other
+  question in Review is about.
+- **Not over**: the days since the newest payment are at most 1.5 times the
+  longest gap.
+
+The amount suggested is the newest payment's. On the calendar, the next date
+keeps the usual day: the domain paid on 14 March and then on 2 April is next due
+on 14 March.
+
+"Add to the plan…" opens the form filled in, and the user may change any of it
+but make it a saving. Saving it also links the payments it was found in to the
+item. "Not a plan item" is kept for that payee, which is not suggested again.
+Both can be undone.
 
 ### Income source
 

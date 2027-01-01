@@ -167,8 +167,9 @@ counterparty) and the reason for the doubt.
 | **Ambiguous** | "Which of these is the other side?" | One of the candidates · None |
 | **Arrival not seen** | "500 left BPI for ActivoBank on 3 Dec; nothing arrived." | Pick the credit · It went elsewhere (expense) · Wait longer |
 | **Unknown own account** | "200 went to PT50…1234 with your name. Is that account yours?" | Yes, declare it (external own account) · No |
+| **Payments that repeat** | "Looks like it repeats: add it to the plan?" ([01](01-domain.md#suggested-plan-items)) | Add to the plan · Not a plan item |
 
-The last one is raised when a debit has the user's own name as counterparty
+The unknown own account is raised when a debit has the user's own name as counterparty
 but its IBAN belongs to no account Rahvo knows.
 
 While an item is open, the transactions keep their default flows (a suggestion

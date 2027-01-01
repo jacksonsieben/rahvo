@@ -13,8 +13,8 @@ o padrão, então o plano de hoje não muda. A despesa única é um item fixo co
 "Uma vez só". As ocorrências são calculadas, nunca guardadas.
 
 **Decidido (PR #133):** o operador escolheu a recomendação de cada decisão. O
-que vale está nos specs 01, 04 e 06; a implementação é a issue #138, sem as
-sugestões da decisão 4.
+que vale está nos specs 01, 04 e 06; a implementação é a issue #138, e as
+sugestões da decisão 4 são a issue #139.
 
 Cada decisão aparece lado a lado numa caixa tracejada, com a recomendação
 marcada:
