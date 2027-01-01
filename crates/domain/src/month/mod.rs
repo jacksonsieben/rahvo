@@ -9,6 +9,7 @@ pub mod cascade;
 pub mod period;
 pub mod plan;
 pub mod projection;
+pub mod recurring;
 pub mod rhythm;
 pub mod salary;
 pub mod signals;
