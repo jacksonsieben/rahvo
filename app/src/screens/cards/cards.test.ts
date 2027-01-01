@@ -1,3 +1,4 @@
+import { NOTHING_AHEAD } from '../plan/fixture';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.svelte';
@@ -321,6 +322,7 @@ function server(change: Partial<State> = {}) {
         };
         return Response.json(view satisfies CardView);
       }
+      if (place === 'plan-items' && id === 'outlook') return Response.json(NOTHING_AHEAD);
       if (place === 'instalments')
         return Response.json({ plans: state.plans, declined: [] } satisfies InstalmentPlans);
       return Response.json([]);

@@ -3,10 +3,11 @@
   import type { Api, MonthPreview, PlanHistory } from '../../lib/api/client';
   import { capital, dayRange, monthYear } from '../../lib/dates';
   import type { Desk } from '../../lib/entry/desk.svelte';
-  import { versionOf } from '../../lib/entry/draft';
+  import { hasDay, versionOf } from '../../lib/entry/draft';
   import { t } from '../../lib/i18n/index.svelte';
   import { parseMoney } from '../../lib/money';
   import { amount } from '../../lib/month/text';
+  import { skipWords } from '../../lib/rhythm';
   import Actions from './Actions.svelte';
   import AmountField from './AmountField.svelte';
   import Choice from './Choice.svelte';
@@ -17,6 +18,7 @@
   import Chip from '../categories/Chip.svelte';
   import Options from '../categories/Options.svelte';
   import Months from './Months.svelte';
+  import RepeatFields from './RepeatFields.svelte';
 
   let { api, desk }: { api: Api; desk: Desk } = $props();
 
@@ -47,24 +49,25 @@
     const chosen = desk.accountOf(desk.item.account);
     return chosen && !open.includes(chosen) ? [...open, chosen] : open;
   });
+  const monthly = $derived(desk.item.repeat.choice === 'month');
+  const once = $derived(desk.item.repeat.choice === 'once' && fixed);
   const minor = $derived(parseMoney(desk.item.amount, desk.currency));
   const title = $derived(
-    edit && desk.planItem ? (versionOf(desk.planItem, desk.start)?.name ?? '') : t('plan.new'),
+    edit && desk.planItem
+      ? (versionOf(desk.planItem, desk.start)?.name ?? '')
+      : t(once ? 'repeat.new_once' : 'plan.new'),
   );
   const over = $derived(t(edit ? kind.item : 'plan.the_plan'));
   const range = $derived(
     desk.open ? dayRange(desk.open.period.start, desk.open.period.end) : desk.monthName,
   );
 
-  const note = $derived(
-    minor
-      ? t('plan.fx_next', {
-          month: desk.monthName,
-          next: capital(desk.nextName),
-          amount: amount(minor, desk.currency),
-        })
-      : t('plan.fx_type'),
-  );
+  const note = $derived.by(() => {
+    if (!minor) return t('plan.fx_type');
+    const months = { month: desk.monthName, next: capital(desk.nextName) };
+    if (monthly) return t('plan.fx_next', { ...months, amount: amount(minor, desk.currency) });
+    return desk.item.when === 'next' ? t('repeat.fx_next', months) : t('repeat.fx_date');
+  });
 
   function explain({ before, after }: MonthPreview): string {
     const now = edit ? desk.monthItem : undefined;
@@ -169,11 +172,12 @@
       {/snippet}
     </Field>
     <AmountField
-      label={t('plan.amount')}
+      label={t(monthly ? 'plan.amount' : once ? 'entry.amount' : 'repeat.amount')}
       currency={desk.currency}
       error={desk.errors.amount}
       bind:value={desk.item.amount}
     />
+    <RepeatFields {desk} />
     {#if saving}
       <Field
         id="entry-account"
@@ -191,7 +195,7 @@
         {/snippet}
       </Field>
     {/if}
-    {#if fixed || saving}
+    {#if hasDay(desk.item)}
       <Field
         id="entry-due"
         label={t('plan.due_day')}
@@ -320,7 +324,9 @@
               type="button"
               onclick={() => desk.show('skip-item', desk.id)}
             >
-              {t(desk.monthItem?.status === 'skipped' ? 'month.unskip' : 'plan.skip')}
+              {desk.monthItem?.status === 'skipped'
+                ? t('month.unskip')
+                : skipWords(desk.monthItem, '', desk.monthName).label}
             </button>
           {/if}
           <button

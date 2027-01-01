@@ -21,6 +21,7 @@ import {
   type NewTransaction,
   type PlanItem,
   type PlanItemVersion,
+  type PlanOutlook,
   type RejectedTransfer,
   type ReviewAnswer,
   type ReviewQuestion,
@@ -55,6 +56,7 @@ import { isSplit, toCome } from '../instalments';
 import { parseMoney } from '../money';
 import type { MonthData } from '../month/data.svelte';
 import { amount, recognises } from '../month/text';
+import { maySkip, skipWords } from '../rhythm';
 import {
   accountBody,
   bodyOf,
@@ -101,6 +103,7 @@ import {
   wordsSayEnough,
   type RuleDraft,
 } from '../review';
+import { checkRepeat, emptyRepeat, type RepeatChoice } from './repeat';
 import { editable } from './text';
 
 export type Mode =
@@ -163,6 +166,8 @@ export class Desk {
   accounts = $state.raw<Account[]>([]);
   transactions = $state.raw<Transaction[]>([]);
   items = $state.raw<PlanItem[]>([]);
+  /** When the items that don't come every month fall; null until it is known. */
+  outlook = $state.raw<PlanOutlook | null>(null);
   categories = $state.raw<Category[]>([]);
   /** The expenses and income without a category. */
   uncategorised = $state.raw<Transaction[]>([]);
@@ -273,12 +278,26 @@ export class Desk {
   }
   /** The fixed items and envelopes in the plan, now or from next month. */
   get planItems(): PlanItem[] {
-    return this.items.filter((item) => editable(item) && itemState(item, this.start));
+    return this.items.filter(
+      (item) => editable(item) && itemState(item, this.start) && !this.isFinished(item.id),
+    );
+  }
+  /** A one-off item that was paid, or won't happen: it has left the plan. */
+  isFinished(id: string): boolean {
+    return this.outlook?.finished.includes(id) ?? false;
+  }
+  /** When an item that doesn't come every month comes next. */
+  aheadOf(id: string | null) {
+    return this.outlook?.items.find((item) => item.id === id);
   }
   /** What the Plan screen shows: those and the savings. */
   get planned(): PlanItem[] {
     return this.items.filter(
-      (item) => (item.type === 'saving' || editable(item)) && itemState(item, this.start),
+      (item) =>
+        (item.type === 'saving' || editable(item)) &&
+        itemState(item, this.start) &&
+        // It stays in the month it was paid in.
+        (!this.isFinished(item.id) || this.itemInMonth(item.id)),
     );
   }
   /**
@@ -363,8 +382,7 @@ export class Desk {
   }
   /** A fixed item still to come can be left out of this month. */
   get canSkip(): boolean {
-    const now = this.monthItem;
-    return now?.type === 'fixed' && now.payments.length === 0;
+    return maySkip(this.monthItem);
   }
 
   async load(): Promise<void> {
@@ -382,6 +400,7 @@ export class Desk {
         groups,
         inCategory,
         { plans, declined },
+        outlook,
       ] = await Promise.all([
         api.accounts(),
         api.transactions(),
@@ -392,6 +411,7 @@ export class Desk {
         api.categoryQuestions(),
         filter === 'all' || filter === 'none' ? null : api.transactionsIn(filter),
         api.instalments(this.today()),
+        api.planOutlook(this.today()),
       ]);
       if (asked !== this.#asked) return;
       this.plans = plans;
@@ -404,6 +424,7 @@ export class Desk {
       this.accounts = accounts;
       this.transactions = transactions;
       this.items = items;
+      this.outlook = outlook;
       this.error = null;
       this.loaded = true;
     } catch (error) {
@@ -457,6 +478,7 @@ export class Desk {
     this.accounts = [];
     this.transactions = [];
     this.items = [];
+    this.outlook = null;
     this.plans = [];
     this.declined = [];
     this.categories = [];
@@ -514,7 +536,12 @@ export class Desk {
   }
 
   /** Opens a panel, unless there is something typed to ask about first. */
-  show(mode: Mode, id: string | null = null, kind: ItemDraft['kind'] = 'fixed'): void {
+  show(
+    mode: Mode,
+    id: string | null = null,
+    kind: ItemDraft['kind'] = 'fixed',
+    repeat: RepeatChoice = 'month',
+  ): void {
     if (this.busy) return;
     if (this.dirty) {
       this.leaving = true;
@@ -533,9 +560,9 @@ export class Desk {
       this.tx = transactionDraft(this.transaction);
     } else if (mode === 'new-item') {
       const account = kind === 'saving' ? (this.savingAccounts[0]?.id ?? '') : '';
-      this.item = { ...emptyItem(), kind, account };
+      this.item = { ...emptyItem(), kind, account, repeat: emptyRepeat(repeat) };
     } else if (mode === 'edit-item' && this.planItem) {
-      this.item = itemDraft(this.planItem, this.start, this.currency);
+      this.item = itemDraft(this.planItem, this.start, this.currency, this.aheadOf(this.id));
     } else if (mode === 'delete-item' && this.planItem) {
       // Its payments would fall outside the plan: by default it ends after them.
       const paid = (this.monthItem?.payments.length ?? 0) > 0;
@@ -730,6 +757,7 @@ export class Desk {
       case 'edit-item': {
         const { when, since } = this.item;
         if (!parseMoney(this.item.amount, this.currency)) return null;
+        if (Object.keys(checkRepeat(this.item.repeat, this.today())).length > 0) return null;
         // From next month on, only the months before the plan can change now.
         if (when === 'next' && !since) return null;
         const from = when === 'next' ? this.nextStart : this.start;
@@ -1426,9 +1454,9 @@ export class Desk {
   itemValid(): boolean {
     const except = this.mode === 'edit-item' ? this.id : null;
     const taken = this.planned
-      .filter(({ id }) => id !== except)
+      .filter(({ id }) => id !== except && !this.isFinished(id))
       .map((item) => versionOf(item, this.start)?.name ?? '');
-    return this.#valid(checkItem(this.item, this.currency, taken));
+    return this.#valid(checkItem(this.item, this.currency, taken, this.today()));
   }
 
   async saveItem(): Promise<void> {
@@ -1483,8 +1511,9 @@ export class Desk {
     const skip = (api: Api) => api.skipPlanItem(today, id, start);
     const expect = (api: Api) => api.unskipPlanItem(today, id, start);
     const skipped = now.status === 'skipped';
+    const { done } = skipWords(now, now.name, this.monthName);
     if (!(await this.#run(skipped ? expect : skip))) return;
-    this.#say(t(skipped ? 'plan.expected_again' : 'plan.skipped_now'), skipped ? skip : expect);
+    this.#say(skipped ? t('plan.expected_again') : done, skipped ? skip : expect);
     this.shut();
   }
 
@@ -1619,6 +1648,7 @@ function emptyItem(): ItemDraft {
     kind: 'fixed',
     name: '',
     amount: '',
+    repeat: emptyRepeat(),
     due: '',
     when: 'now',
     since: '',
@@ -1639,6 +1669,17 @@ function emptyAccount(currency = 'EUR'): AccountDraft {
 }
 
 function versionFrom(body: ReturnType<typeof itemBody>): PlanItemVersion {
-  const { applies_from, name, amount_minor, due_day, categories, account_id } = body;
-  return { applies_from, name, amount_minor, due_day, active: true, categories, account_id };
+  const { applies_from, name, amount_minor, due_day, categories, account_id, repeat, spread } =
+    body;
+  return {
+    applies_from,
+    name,
+    amount_minor,
+    due_day,
+    active: true,
+    categories,
+    account_id,
+    ...(repeat && { repeat }),
+    ...(spread !== undefined && { spread }),
+  };
 }

@@ -137,6 +137,25 @@ export function mark(shape: Shape, fill = 'currentColor'): string {
   return `<svg class="dm" viewBox="0 0 1 1" style="height:16px;width:16px" aria-hidden="true">${cell(shape, 0, 0, fill)}</svg>`;
 }
 
+/** A part put aside, in a table: a small dot. */
+export function partMark(): string {
+  return mark('circle', 'var(--ink-3)').replace('r=".42"', 'r=".18"');
+}
+
+const PARTS = 12;
+
+/** What was put aside of an amount, in 12 cells: ■ put aside, ○ still to put. */
+export function putCells(put: number, whole: number): string {
+  const share = whole > 0 ? Math.min(Math.max(put / whole, 0), 1) : 0;
+  let lit = Math.round(share * PARTS);
+  // All of it is only drawn when all of it is there, and a little still shows.
+  if (share > 0 && share < 1) lit = Math.min(PARTS - 1, Math.max(1, lit));
+  let body = '';
+  for (let x = 0; x < PARTS; x++)
+    body += x < lit ? cell('square', x, 0, TINT.square) : cell('ring', x, 0, 'var(--ink-3)');
+  return `<svg class="cd-inst" viewBox="0 0 ${PARTS} 1" style="width:${PARTS * 12}px" aria-hidden="true">${body}</svg>`;
+}
+
 const ENVELOPE = 20;
 
 /** An envelope in 20 cells: ■ spent, ○ left, and ◆ for what went over. */

@@ -1,3 +1,4 @@
+import { NOTHING_AHEAD } from './screens/plan/fixture';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
@@ -153,6 +154,8 @@ function server(
       case 'GET /api/review/categories':
       case 'GET /api/transfers/rejected':
         return me ? Response.json([]) : error(401, 'unauthorized');
+      case 'GET /api/plan-items/outlook':
+        return me ? Response.json(NOTHING_AHEAD) : error(401, 'unauthorized');
       case 'GET /api/instalments':
         return me ? Response.json({ plans: [], declined: [] }) : error(401, 'unauthorized');
       case 'GET /api/open-banking':

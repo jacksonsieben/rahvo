@@ -8,6 +8,7 @@ import { capital, dayRange, listOf, monthName, ordinal, shortDay } from '../date
 import { t, tn } from '../i18n/index.svelte';
 import { money, type MoneyOptions } from '../money';
 import { prefs } from '../prefs.svelte';
+import { monthRhythm } from '../rhythm';
 import type { LineKey } from './cascade';
 
 export const HIDDEN = '••••';
@@ -246,7 +247,10 @@ export function carryOutcome(
 /** "6 of 7 paid · €120.00 to come" */
 function reservedMeta(key: 'fixed' | 'saving', month: Month, currency: string): string {
   const moved = key === 'saving' ? month.other_saving.length : 0;
-  const items = itemsOf(month, key).filter((item) => item.status !== 'skipped');
+  const all = itemsOf(month, key);
+  // What only puts a part aside, or gives one back, has nothing to pay here.
+  const apart = ['skipped', 'put_aside', 'ended'];
+  const items = all.filter((item) => !apart.includes(item.status));
   const parts: string[] = [];
   if (items.length > 0) {
     const unpaid = items.filter((item) => item.status !== 'paid');
@@ -258,7 +262,10 @@ function reservedMeta(key: 'fixed' | 'saving', month: Month, currency: string): 
       }),
     );
     if (isClosed(month)) {
-      if (unpaid.length > 0) parts.push(t('month.meta_never_paid', { count: unpaid.length }));
+      const waiting = unpaid.filter((item) => item.status === 'moved').length;
+      const never = unpaid.length - waiting;
+      if (never > 0) parts.push(t('month.meta_never_paid', { count: never }));
+      if (waiting > 0) parts.push(t('repeat.meta_moved', { count: waiting }));
     } else if (missing > 0) {
       parts.push(t('month.meta_missing', { count: missing }));
     } else if (unpaid.length > 0) {
@@ -266,6 +273,8 @@ function reservedMeta(key: 'fixed' | 'saving', month: Month, currency: string): 
       parts.push(t('month.meta_to_come', { amount: left }));
     }
   }
+  const aside = all.filter((item) => item.status === 'put_aside').length;
+  if (aside > 0) parts.push(tn('repeat.meta_parts', aside));
   if (key === 'fixed' && month.instalments.length > 0)
     parts.push(tn('month.meta_instalments', month.instalments.length));
   if (moved > 0) parts.push(t('month.meta_moved', { count: moved }));
@@ -286,6 +295,7 @@ function sum(
 /** What one plan item did this month. */
 export function itemMeta(item: MonthItem, month: Month, currency: string): string {
   const figures = (minor: number) => amount(minor, currency);
+  if (item.rhythm) return monthRhythm(item, month, currency);
   if (item.status === 'skipped') return t('month.item_skipped');
   if (item.type === 'variable') {
     const parts = [

@@ -1,6 +1,6 @@
 <!--
   What the month points out: heavier than usual, a late salary, a bill nobody
-  paid, what is owed on a credit card.
+  paid, what falls next month, what is owed on a credit card.
 -->
 <script lang="ts">
   import { cardQuery } from '../../lib/address';
@@ -9,6 +9,8 @@
   import { t, tn } from '../../lib/i18n/index.svelte';
   import type { LineKey } from '../../lib/month/cascade';
   import { amount, dayList, ending, expectedRange, incomeName } from '../../lib/month/text';
+  import { setSeen, wasSeen } from '../../lib/month/seen.svelte';
+  import { comingText, lateText, skipWords } from '../../lib/rhythm';
   import { navigate } from '../../lib/router.svelte';
   import Signal from './Signal.svelte';
 
@@ -22,6 +24,7 @@
     onSetStart,
     onLink,
     onSkip,
+    onEdit,
     onSuggestion,
   }: {
     /** How many wait in Review: their answers may change the month. */
@@ -34,6 +37,8 @@
     onSetStart: () => void;
     onLink: (item: MonthItem) => void;
     onSkip: (item: MonthItem) => void;
+    /** Opens the item in the plan, to change its date or how often it comes. */
+    onEdit: (item: MonthItem) => void;
     onSuggestion: (transactionId: string, isSalary: boolean) => void;
   } = $props();
 
@@ -67,9 +72,25 @@
     return { warn: false, title: t('cards.month_title'), text };
   }
   const missing = $derived(month.items.filter((item) => month.signals.missing.includes(item.id)));
+  const coming = $derived(
+    month.coming_next.filter((one) => month.signals.coming_up.includes(one.id) && !wasSeen(one)),
+  );
+  const any = $derived(
+    late ||
+      heavier !== null ||
+      suggestion !== null ||
+      missing.length + coming.length + cards.length + questions > 0,
+  );
+
+  /** Another date for what follows the calendar; another rhythm for the weeks. */
+  function editLabel(item: MonthItem) {
+    const kind = item.rhythm?.repeat?.kind;
+    const weeks = kind === 'about_weeks' || kind === 'every_weeks';
+    return t(weeks ? 'repeat.change' : 'repeat.move_date');
+  }
 </script>
 
-{#if late || heavier || suggestion || missing.length > 0 || cards.length > 0 || questions > 0}
+{#if any}
   <div class="mo-signals">
     {#if questions > 0}
       <Signal
@@ -125,20 +146,42 @@
     {/if}
 
     {#each missing as item (item.id)}
+      {@const said = lateText(item, month, currency)}
       <Signal
-        title={t('month.missing_title', { name: item.name })}
-        text={t('month.missing_text', {
-          amount: amount(item.planned_minor, currency),
-          day: item.due_on ? ordinal(dayOfMonth(item.due_on)) : '—',
-        })}
+        title={said?.title ?? t('month.missing_title', { name: item.name })}
+        text={said?.text ??
+          t('month.missing_text', {
+            amount: amount(item.planned_minor, currency),
+            day: item.due_on ? ordinal(dayOfMonth(item.due_on)) : '—',
+          })}
       >
         {#snippet actions()}
           <button type="button" class="mo-act" onclick={() => onLink(item)}>
             {t('month.link_payment')}
           </button>
           <button type="button" class="mo-act" disabled={busy} onclick={() => onSkip(item)}>
-            {t('month.skip')}
+            {said ? skipWords(item, item.name, '').label : t('month.skip')}
           </button>
+          {#if said}
+            <button type="button" class="mo-act" onclick={() => onEdit(item)}>
+              {editLabel(item)}
+            </button>
+          {/if}
+        {/snippet}
+      </Signal>
+    {/each}
+
+    {#each coming as one (one.id)}
+      <Signal
+        warn={false}
+        shape="half"
+        {...comingText(one, month, currency)}
+        onClose={() => setSeen(one)}
+      >
+        {#snippet actions()}
+          <a class="mo-act" href="/plan" onclick={(e) => navigate(e, '/plan')}>
+            {t('repeat.see_plan')}
+          </a>
         {/snippet}
       </Signal>
     {/each}

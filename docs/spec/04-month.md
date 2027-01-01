@@ -143,9 +143,8 @@ the sum of each line over them before and after. Undo puts the item back.
 
 ### Items that don't come every month
 
-Proposed in issue #132, with its decisions open on the design PR
-([`docs/design/recurring/`](../design/recurring/)); this is the recommended
-option of each. An item whose `repeat` is not `monthly`
+Designed in issue #132 ([`docs/design/recurring/`](../design/recurring/)). An
+item whose `repeat` is not `monthly`
 ([01](01-domain.md#items-that-dont-come-every-month)) counts in a period by its
 occurrences, on its type's line, in one of two ways:
 
@@ -168,11 +167,18 @@ occurrences, on its type's line, in one of two ways:
   - Paid less than the amount, what was put aside and not used comes back to the
     period it is paid in, as a negative part on the line.
   - Skipping that occurrence, or ending the item, gives back what was put aside
-    for it, in that period, the same way.
+    for it, in that period, the same way. So does changing it to every month.
+    Moving its date keeps it: the parts that are left follow the new date.
+
+An occurrence **paid early**, in a period before its own, counts in the period it
+is paid in: up to the amount on the line, less what was put aside. Its own period
+then has nothing of it, and the parts of the next one begin after that period.
 
 An occurrence **not paid** in its period stays expected in the next period, on
 the same line, until it is paid or skipped; it is not counted 0 at close as a
-monthly fixed item is. A window of `about_weeks` that hasn't come by the close
+monthly fixed item is. The period it fell in keeps it reserved at close, so the
+next ones don't reserve it again, and a payment in them counts nowhere but for
+what goes above the amount, which is overrun. A window of `about_weeks` that hasn't come by the close
 of the period it starts in moves to the next one without a signal.
 
 A one-off expense ("I know I'll pay 90.00 on the 21st") is a `fixed` item with

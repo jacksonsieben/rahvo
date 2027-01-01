@@ -11,12 +11,14 @@ import {
   type NewTransaction,
   type PlanHistory,
   type PlanItem,
+  type PlanOutlook,
   type Transaction,
 } from '../../lib/api/client';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import { setHideAmounts } from '../../lib/prefs.svelte';
 import { go } from '../../lib/router.svelte';
 import { december, TODAY } from '../month/fixture';
+import { AHEAD, APART, IN_DECEMBER, NOTHING_AHEAD, REPEATS } from '../plan/fixture';
 
 const ALEX: Me = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -119,6 +121,8 @@ interface State {
   transactions: Transaction[];
   items: PlanItem[];
   month: Month | null;
+  /** When the items that don't come every month fall. */
+  outlook: PlanOutlook;
   /** The closed months from before the plan. */
   history: PlanHistory['months'];
   /** The closed months any change changes. */
@@ -142,6 +146,7 @@ function server(change: Partial<State> = {}) {
       planned('Emergency fund', 'saving', 30000),
     ],
     month: december(),
+    outlook: NOTHING_AHEAD,
     history: [],
     closed: [],
     refuse: null,
@@ -168,6 +173,7 @@ function server(change: Partial<State> = {}) {
       if (place === 'me') return Response.json(ALEX);
       if (place === 'month') return Response.json(view);
       if (place === 'accounts') return Response.json(state.accounts);
+      if (place === 'plan-items' && id === 'outlook') return Response.json(state.outlook);
       if (place === 'plan-items' && id === 'history')
         return Response.json({ months: state.history });
       if (place === 'plan-items') return Response.json(state.items);
@@ -843,5 +849,183 @@ describe('an account kept by hand', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(location.pathname).toBe('/transactions');
     expect(dialog().getByLabelText(/^Account/)).toHaveValue('new');
+  });
+});
+
+describe('plan items that do not come every month', () => {
+  const apart = () => {
+    const month = december();
+    month.items = [...month.items, ...IN_DECEMBER];
+    return { items: [planned('Phone', 'fixed', 20000), ...APART], month, outlook: AHEAD };
+  };
+  const date = (label: string | RegExp, value: string) => type(label, value);
+
+  it('come under their own heading, with their rhythm, date and what is put aside', async () => {
+    await show('/plan', apart());
+    expect(await screen.findByText('Not every month')).toBeInTheDocument();
+    const insurance = await button(/^Car insurance/);
+    expect(insurance).toHaveTextContent('Every year · next 12 Jan · €385.00 of €420.00 put aside');
+    // Its part of this month, not the whole.
+    expect(insurance).toHaveTextContent(/€35\.00\s*this month/);
+    expect(await button(/^Barber/)).toHaveTextContent('About every 6–8 weeks · paid 16 Dec');
+    expect(await button(/^Dentist/)).toHaveTextContent('Just once · 21 Dec · to come');
+    // What December plans: the phone, the part, the barber and the dentist.
+    const fixed = screen.getByRole('heading', { name: 'Fixed' }).parentElement;
+    expect(fixed).toHaveTextContent('€347.00');
+  });
+
+  it('shows the next twelve months, and what falls in each', async () => {
+    await show('/plan', apart());
+    const table = within(
+      await screen.findByRole('table', {
+        name: 'When each item falls, over the next twelve months',
+      }),
+    );
+    const cells = (name: RegExp) =>
+      within(table.getByRole('row', { name }))
+        .getAllByRole('cell')
+        .map((one) => one.textContent.trim());
+    expect(table.getAllByRole('columnheader')).toHaveLength(13);
+    expect(cells(/^Car insurance/).slice(0, 3)).toEqual([
+      'a part put aside',
+      'falls here',
+      'a part put aside',
+    ]);
+    expect(cells(/^Barber/).slice(0, 5)).toEqual([
+      'falls here',
+      '',
+      'around here',
+      '',
+      'around here',
+    ]);
+    expect(cells(/^Falls in the month, €/).slice(0, 5)).toEqual(['112', '420', '22', '–', '22']);
+  });
+
+  it('a plan where everything comes every month has no such table', async () => {
+    await show('/plan');
+    await button(/^Phone/);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText('Not every month')).toBeNull();
+  });
+
+  it('adds one that comes every year, a part every month unless said otherwise', async () => {
+    const { writes } = await show('/plan');
+    await press(/^Add a fixed item/);
+    await type('Name', 'Website domain');
+    await type(/^Amount a month/, '15');
+    await choose('Repeats', 'year');
+    // A day of the month is of no use now.
+    expect(dialog().queryByLabelText(/^Usual day/)).toBeNull();
+    expect(dialog().getByLabelText(/^Amount each time/)).toHaveValue('15');
+    await submit('Add to the plan');
+    expect(dialog().getByText('Choose a date.')).toBeInTheDocument();
+    expect(writes).toEqual([]);
+    await date('Next on', '2027-03-14');
+    expect(dialog().getByRole('radio', { name: /^Put a part aside every month/ })).toBeChecked();
+    expect(
+      dialog().getByText('€3.75 a month until 14 Mar, then €1.25 a month'),
+    ).toBeInTheDocument();
+    await submit('Add to the plan');
+    await closed();
+    expect(writes[0]).toEqual({
+      method: 'POST',
+      path: '/api/plan-items',
+      body: {
+        type: 'fixed',
+        applies_from: '2026-11-27',
+        name: 'Website domain',
+        amount_minor: 1500,
+        due_day: null,
+        categories: [],
+        account_id: null,
+        repeat: { kind: 'every_months', every: 12, on: '2027-03-14' },
+        spread: true,
+      },
+    });
+  });
+
+  it('adds one that comes about every few weeks, counted from the last time', async () => {
+    const { writes } = await show('/plan');
+    await press(/^Add a fixed item/);
+    await type('Name', 'Barber');
+    await type(/^Amount a month/, '22');
+    await choose('Repeats', 'about');
+    expect(dialog().getByLabelText('Every')).toHaveValue('6');
+    await type('to … weeks', '5');
+    await date('Last time', '2026-12-16');
+    await submit('Add to the plan');
+    expect(dialog().getByText(/^Two numbers of weeks/)).toBeInTheDocument();
+    await type('to … weeks', '8');
+    expect(dialog().getByText(/^Next: between 27 Jan and 10 Feb/)).toBeInTheDocument();
+    expect(dialog().getByRole('radio', { name: /^All in the month it falls in/ })).toBeChecked();
+    await submit('Add to the plan');
+    await closed();
+    expect(writes[0]?.body).toMatchObject({
+      repeat: { kind: 'about_weeks', every: 6, to: 8, on: '2026-12-16' },
+      spread: false,
+    });
+  });
+
+  it('adds a one-off expense from its own button', async () => {
+    const { writes } = await show('/plan');
+    await press(/^Add a one-off expense/);
+    expect(dialog().getByRole('heading', { name: 'New one-off expense' })).toBeInTheDocument();
+    expect(dialog().getByText(/^It is reserved from now until it is paid/)).toBeInTheDocument();
+    expect(dialog().queryByText('How it counts in the month')).toBeNull();
+    await type('Name', 'Dentist');
+    await type('Amount', '90');
+    await date('On', '2026-12-21');
+    await submit('Add to the plan');
+    await closed();
+    const body = writes[0]?.body as NewPlanItem;
+    expect(body.repeat).toEqual({ kind: 'once', on: '2026-12-21' });
+    expect(body).not.toHaveProperty('spread');
+  });
+
+  it('a new amount alone keeps the rhythm as it was', async () => {
+    const { writes } = await show('/plan', apart());
+    await press(/^Barber/);
+    expect(dialog().getByLabelText(/^Last time/)).toHaveValue('2026-12-16');
+    await type(/^Amount each time/, '24');
+    await submit('Save changes');
+    await closed();
+    const { versions } = writes[0]?.body as Pick<PlanItem, 'versions'>;
+    expect(versions.at(-1)).toMatchObject({
+      amount_minor: 2400,
+      repeat: REPEATS.barber,
+      spread: false,
+    });
+  });
+
+  it('a one-off item that won’t happen leaves the plan; a part put aside has nothing to skip', async () => {
+    const { writes } = await show('/plan', apart());
+    await press(/^Dentist/);
+    await submit('It won’t happen');
+    expect(dialog().getByText(/^It leaves the plan/)).toBeInTheDocument();
+    await submit('It won’t happen');
+    await closed();
+    expect(writes).toMatchObject([
+      { method: 'PUT', path: '/api/plan-items/Dentist/skips/2026-11-27' },
+    ]);
+    await press(/^Car insurance/);
+    expect(dialog().queryByRole('button', { name: 'Not this time' })).toBeNull();
+    expect(dialog().getByRole('button', { name: 'Delete from the plan' })).toBeInTheDocument();
+  });
+
+  it('one that was paid is gone once its month is over', async () => {
+    const was = apart();
+    was.month.items = was.month.items.filter(({ id }) => id !== 'Dentist');
+    await show('/plan', { ...was, outlook: { ...AHEAD, finished: ['Dentist'] } });
+    expect(await button(/^Barber/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Dentist/ })).toBeNull();
+  });
+
+  it('speaks Portuguese', async () => {
+    setLocale('pt-BR');
+    await show('/plan', apart(), 'Plano');
+    expect(await screen.findByText('Não é todo mês')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Próximos doze meses' })).toBeInTheDocument();
+    await press(/^Adicionar um gasto único/);
+    expect(dialog().getByLabelText('Repete')).toHaveValue('once');
   });
 });

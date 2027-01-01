@@ -5,6 +5,7 @@ import type {
   MonthItem,
   MonthView,
   PlanItem,
+  PlanItemOutlook,
   Transaction,
   TransactionEvent,
 } from '../api/client';
@@ -13,6 +14,7 @@ import { TINT, type Shape } from '../dm';
 import { locale, t } from '../i18n/index.svelte';
 import { mark } from '../month/cascade';
 import { amount } from '../month/text';
+import { planRhythm } from '../rhythm';
 import { countsIn, itemState, nameOf, versionOf } from './draft';
 
 /** Fixed items and envelopes: the two kinds of plan item edited by hand. */
@@ -276,6 +278,9 @@ export function planMeta(
     next: string;
     /** Of a saving: the name of the account it goes into. */
     into?: string | undefined;
+    /** When it comes next, for one that doesn't come every month. */
+    ahead?: PlanItemOutlook | undefined;
+    today: string;
   },
 ): string {
   const state = itemState(item, context.start);
@@ -285,7 +290,9 @@ export function planMeta(
   const parts: string[] = [];
   if (item.type === 'saving' && context.into) parts.push(t('plan.into', { account: context.into }));
   const planned = state.now.amount_minor;
-  if (item.type === 'variable') {
+  if (state.now.repeat) {
+    parts.push(...planRhythm(state.now.repeat, context.ahead, now, context));
+  } else if (item.type === 'variable') {
     const actual = now?.actual_minor ?? 0;
     const over = now?.over_minor ?? 0;
     parts.push(

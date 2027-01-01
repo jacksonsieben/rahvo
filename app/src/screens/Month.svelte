@@ -15,6 +15,7 @@
   import type { LineKey } from '../lib/month/cascade';
   import type { MonthData } from '../lib/month/data.svelte';
   import { lineTitle, subtitle, title } from '../lib/month/text';
+  import { skipWords } from '../lib/rhythm';
   import ErrorBanner from '../lib/ui/ErrorBanner.svelte';
   import Icon from '../lib/ui/Icon.svelte';
   import Sheet from '../lib/ui/Sheet.svelte';
@@ -40,6 +41,7 @@
     questions = 0,
     onOpen,
     onAnalytics,
+    onEditItem,
   }: {
     api: Api;
     data: MonthData;
@@ -52,6 +54,8 @@
     onOpen: (period: string | null) => Promise<void>;
     /** Goes to the analytics of the month on screen, with something open. */
     onAnalytics: (opened: Opened | null) => void;
+    /** Goes to the plan, with an item open. */
+    onEditItem: (id: string) => void;
   } = $props();
 
   const month = $derived(data.view?.month ?? null);
@@ -96,10 +100,12 @@
     if (!month) return;
     const { start } = month.period;
     const name = monthName(month.period.month);
+    const words = skipWords(item, item.name, name);
+    const label = item.rhythm?.repeat ? words.label : t('month.skip');
     ask({
-      title: t(skip ? 'plan.skip_ask' : 'plan.unskip_ask', { name: item.name, month: name }),
-      text: t(skip ? 'plan.skip_text' : 'plan.unskip_text', { month: name }),
-      label: t(skip ? 'month.skip' : 'month.unskip'),
+      title: skip ? words.title : t('plan.unskip_ask', { name: item.name, month: name }),
+      text: skip ? words.text : t('plan.unskip_text', { month: name }),
+      label: skip ? label : t('month.unskip'),
       change: { change: skip ? 'skip_plan_item' : 'unskip_plan_item', id: item.id, day: start },
       envelopes: [],
       plan: true,
@@ -275,6 +281,7 @@
           show('link');
         }}
         onSkip={(item) => askSkip(item, true)}
+        onEdit={(item) => onEditItem(item.id)}
         onSuggestion={(id, isSalary) =>
           change(() => (isSalary ? api.confirmMainIncome(id) : api.declineMainIncome(id)), null)}
       />

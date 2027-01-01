@@ -88,9 +88,15 @@ import type { NewPlanItem } from './generated/NewPlanItem';
 import type { NewTransaction } from './generated/NewTransaction';
 import type { PlanHistory } from './generated/PlanHistory';
 import type { PlanItem } from './generated/PlanItem';
+import type { PlanItemOutlook } from './generated/PlanItemOutlook';
 import type { PlanItemType } from './generated/PlanItemType';
 import type { PlanItemVersion } from './generated/PlanItemVersion';
 import type { PlanItemVersions } from './generated/PlanItemVersions';
+import type { PlanOutlook } from './generated/PlanOutlook';
+import type { ComingUp } from './generated/ComingUp';
+import type { Occurrence } from './generated/Occurrence';
+import type { Repeat } from './generated/Repeat';
+import type { Window } from './generated/Window';
 import type { Transaction } from './generated/Transaction';
 import type { TransactionEvent } from './generated/TransactionEvent';
 import type { Carry } from './generated/Carry';
@@ -278,17 +284,23 @@ export type {
   AccountUpdate,
   Change,
   ClosedMonthPreview,
+  ComingUp,
   Flow,
   MonthPreview,
   NewAccount,
   NewPlanItem,
   NewTransaction,
+  Occurrence,
   PlanHistory,
   PlanItem,
+  PlanItemOutlook,
   PlanItemType,
   PlanItemVersion,
+  PlanOutlook,
+  Repeat,
   Transaction,
   TransactionEvent,
+  Window,
 };
 
 /** Base URL of the API. Empty means the page's own origin (the dev proxy). */
@@ -781,6 +793,11 @@ export class Api {
 
   planItems(): Promise<PlanItem[]> {
     return this.json('GET', '/api/plan-items');
+  }
+
+  /** When the items that don't come every month fall, over the next twelve. */
+  planOutlook(today: string): Promise<PlanOutlook> {
+    return this.json('GET', `/api/plan-items/outlook?today=${today}`);
   }
 
   /** The closed months from before there was a plan: an item may be extended there. */
